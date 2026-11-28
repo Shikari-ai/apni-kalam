@@ -465,3 +465,138 @@ def test_trim_silence_cuts_edges_only():
     y = trim_silence(x)
     assert len(y) < len(x) - 3 * sr          # most of the 5 s of edge silence is gone
     assert len(y) >= 2.5 * sr                # both tones and the gap between them are kept
+
+
+def test_strip_bulletin_cuts_lone_shunya_and_full_opening():
+    from server.asr import strip_bulletin
+
+    def seg(t):
+        return {"text": t, "words": [{"w": w, "p": 0.9, "start": 0, "end": 0} for w in t.split()]}
+
+    # A lone "शून्य" opens the invented closing line: it is cut with it.
+    kept, cut = strip_bulletin([seg("इसमें ऑक्सीजन बाहर निकलती है शून्य इसी के साथ ये समाचार बुलेटिन समाप्त हुआ नमस्कार")])
+    assert kept[0]["text"] == "इसमें ऑक्सीजन बाहर निकलती है"
+    assert cut == ["शून्य इसी के साथ ये समाचार बुलेटिन समाप्त हुआ नमस्कार"]
+    # ... also when the model put it at the end of the segment before the phrase.
+    kept, cut = strip_bulletin([seg("मेरा नाम मीना है शून्य,"), seg("इसी के साथ ये समाचार बुलेटिन समाप्त हुआ")])
+    assert [s["text"] for s in kept] == ["मेरा नाम मीना है"] and cut[0].startswith("शून्य,")
+    kept, cut = strip_bulletin([seg("शून्य"), seg("इसी के साथ ये समाचार बुलेटिन समाप्त हुआ")])
+    assert kept == [] and cut == ["शून्य इसी के साथ ये समाचार बुलेटिन समाप्त हुआ"]
+    # "प्रादेशिक समाचार आप आकाशवाणी ..." is cut from its first word, not from "आकाशवाणी".
+    kept, cut = strip_bulletin([seg("मेरा नाम प्रिया शर्मा है प्रादेशिक समाचार आप आकाशवाणी रांची से सुन रहे हैं")])
+    assert kept[0]["text"] == "मेरा नाम प्रिया शर्मा है" and cut[0].startswith("प्रादेशिक")
+    # Her own "शून्य" stays when no newsreader phrase follows it.
+    for real in ("दो में से दो घटाने पर शून्य बचता है", "इसका उत्तर शून्य", "शून्य से छोटी संख्या ऋणात्मक होती है"):
+        kept, cut = strip_bulletin([seg(real)])
+        assert kept[0]["text"] == real and cut == []
+    # Only the word directly before the phrase: an earlier शून्य is hers.
+    kept, _ = strip_bulletin([seg("उत्तर शून्य है आपका फिर से स्वागत है")])
+    assert kept[0]["text"] == "उत्तर शून्य है"
+
+
+# ---- server timing guard (docs/ONE_KEY_V2.md): synthetic tone + silence -----------
+
+def voice_clip(lead=0.45, voice=2.0, tail=3.0, noise=0.0005, seed=0):
+    """Room noise, then her "voice" (a 220 Hz tone at -17 dBFS), then room noise again.
+    Her voice stops at lead + voice seconds."""
+    rng = np.random.default_rng(seed)
+
+    def bed(s):
+        return (rng.standard_normal(int(s * SR)) * noise).astype(np.float32)
+
+    tone = (0.2 * np.sin(2 * np.pi * 220 * np.arange(int(voice * SR)) / SR)).astype(np.float32)
+    return np.concatenate([bed(lead), tone + bed(voice), bed(tail)])
+
+
+def timed(*words, nsp=0.1, lp=-0.3):
+    """A fake Whisper segment from (word, start, end) triples."""
+    ws = [{"w": w, "p": 0.9, "start": a, "end": b} for w, a, b in words]
+    return {"text": " " + " ".join(w["w"] for w in ws), "no_speech_prob": nsp, "avg_logprob": lp,
+            "n_tokens": 2 * len(ws), "words": ws}
+
+
+def test_voice_end_is_the_last_loud_frame():
+    assert asr.voice_end(voice_clip()) == pytest.approx(2.45, abs=0.021)
+    # A clip that is voice from end to end has no floor to stand above: the guard stays off.
+    assert asr.voice_end(voice_clip(lead=0.0, tail=0.0)) is None
+    # the floor is the clip's own: a much noisier room gives the same answer
+    assert asr.voice_end(voice_clip(noise=0.01)) == pytest.approx(2.45, abs=0.021)
+    # A gap inside her answer does not end it early; only the last loud frame counts.
+    gap = np.concatenate([voice_clip(tail=1.5), voice_clip(lead=0.0, voice=1.0, tail=2.0, seed=1)])
+    assert asr.voice_end(gap) == pytest.approx(3.95 + 1.0, abs=0.021)
+    assert asr.voice_end(np.zeros(SR, np.float32)) is None              # nothing above the floor
+    assert asr.voice_end(np.random.default_rng(3).normal(0, 0.001, SR).astype(np.float32)) is None
+    assert asr.voice_end(sine(0.1)) is None                              # too short for a floor
+
+
+def test_timing_guard_drops_late_invented_words():
+    x = voice_clip()                     # her voice stops at 2.45 s, so the limit is 2.95 s
+    real = timed(("मानव", 0.5, 0.9), ("हृदय", 0.9, 1.3), ("में", 1.3, 1.5), ("चार", 1.5, 1.8),
+                 ("कक्ष", 1.8, 2.1), ("होते", 2.1, 2.3), ("हैं", 2.3, 2.45))
+    tail = timed(("प्रादेशिक", 3.4, 3.9), ("समाचार", 3.9, 4.3), ("आप", 4.3, 4.4))
+    segs, removed, end = asr.drop_late_words([real, tail], x)
+    assert end == pytest.approx(2.45, abs=0.021)
+    assert segs == [real] and removed == ["प्रादेशिक समाचार आप"]
+
+    # Same segment: the invented words go, her words stay, the text is rebuilt from them.
+    mixed = timed(*([(w["w"], w["start"], w["end"]) for w in real["words"]]
+                    + [("शून्य", 3.1, 3.3), ("नमस्कार", 3.3, 3.9)]))
+    segs, removed, _ = asr.drop_late_words([mixed], x)
+    assert segs[0]["text"] == "मानव हृदय में चार कक्ष होते हैं" and removed == ["शून्य नमस्कार"]
+    assert segs[0]["words"] == real["words"]
+    assert segs[0]["no_speech_prob"] == mixed["no_speech_prob"]          # segment stats kept
+
+    # Never a word that starts before her voice stopped, nor inside the 0.5 s grace,
+    # however oddly the model stretched it ("प्रादेशिक" 2.40 -> 4.1 s is kept).
+    stretched = timed(("हैं", 2.1, 2.4), ("प्रादेशिक", 2.40, 4.1), ("वाला", 2.92, 3.0), ("देर", 3.0, 3.2))
+    segs, removed, _ = asr.drop_late_words([stretched], x)
+    assert [w["w"] for w in segs[0]["words"]] == ["हैं", "प्रादेशिक", "वाला"] and removed == ["देर"]
+
+
+def test_timing_guard_changes_nothing_when_nothing_is_late():
+    x = voice_clip()
+    segs_in = [timed(("पौधे", 0.5, 0.9), ("धूप", 0.9, 1.3)),
+               timed(("से", 1.5, 1.7), ("खाना", 1.7, 2.1), ("बनाते", 2.1, 2.4), ("हैं।", 2.4, 2.9))]
+    segs, removed, _ = asr.drop_late_words(segs_in, x)
+    assert segs == segs_in and removed == []
+    assert segs[1]["text"] == " से खाना बनाते हैं।"                       # Whisper's own text, untouched
+    # No word timestamps: nothing to judge by, so nothing is dropped.
+    bare = [{"text": " कुछ भी", "no_speech_prob": 0.1, "avg_logprob": -0.3, "n_tokens": 3, "words": []}]
+    assert asr.drop_late_words(bare, x)[:2] == (bare, [])
+    # No voice found (silent clip): the guard stays out of it.
+    late = [timed(("कुछ", 0.1, 0.4), ("और", 2.5, 2.9))]
+    assert asr.drop_late_words(late, np.zeros(3 * SR, np.float32))[:2] == (late, [])
+
+
+class FakeWhisper:
+    """Stands in for a faster-whisper model: her words over the tone, and (when `invent`)
+    two made-up words starting 0.8 s and 1.2 s after her voice stopped in the clip it got."""
+
+    def __init__(self, invent=True):
+        self.invent, self.heard = invent, []
+
+    def transcribe(self, audio, **kw):
+        from types import SimpleNamespace as NS
+        self.heard.append(len(audio))
+        end = asr.voice_end(audio)
+        words = [("Plants", 0.5, 0.9), ("make", 0.9, 1.2), ("food.", 1.2, end)]
+        if self.invent:
+            words += [("Thank", end + 0.8, end + 1.1), ("you.", end + 1.2, end + 1.4)]
+        ws = [NS(word=" " + w, start=a, end=b, probability=0.9) for w, a, b in words]
+        text = "".join(w.word for w in ws)
+        return iter([NS(text=text, no_speech_prob=0.05, avg_logprob=-0.2, tokens=[1] * 8, words=ws)]), None
+
+
+@pytest.mark.parametrize("invent", [True, False])
+def test_stt_reports_late_words_removed(client, monkeypatch, invent):
+    fake = FakeWhisper(invent)
+    monkeypatch.setattr(asr._state, "model", fake)
+    for attr in ("answer_model", "hindi_model"):
+        monkeypatch.setattr(asr._state, attr, None)
+    r = client.post("/api/stt?lang=en&mode=answer", content=wav_bytes(voice_clip(tail=4.0)))
+    body = r.json()
+    assert r.status_code == 200 and not body["dropped"], body
+    assert body["text"] == "Plants make food."
+    assert [w["w"] for w in body["words"]] == ["Plants", "make", "food."]
+    assert body["late_words_removed"] == (["Thank you."] if invent else [])
+    assert fake.heard[0] < 4 * SR       # the model got the trimmed clip, not the 6.45 s one

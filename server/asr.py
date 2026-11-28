@@ -13,6 +13,10 @@ Drop filters, in order (drop_reason):
   hallucination      the whole text is a known silence phrase ("Thank you.", "धन्यवाद", "ॐ"...)
                      or a run of one repeated character / word
   prompt_echo, echo  the text is just the prompt, or the app's own last line, read back
+
+Before those filters two cutters remove INVENTED words only (never hers), and say so:
+  hallucination_removed  newsreader lines the Hindi specialist makes up in silence (strip_bulletin)
+  late_words_removed     words that start more than 0.5 s after her voice stopped (drop_late_words)
 """
 from __future__ import annotations
 
@@ -280,6 +284,22 @@ def level_dbfs(x: np.ndarray, frame: int = 320) -> float:
     return float(20 * np.log10(np.percentile(rms, 95) + 1e-10))
 
 
+VOICE_OVER_FLOOR_DB = 8.0   # a 20 ms frame is "her voice" when this much louder than the clip's noise floor
+LATE_WORD_GRACE_S = 0.5     # timing guard: words starting later than voice end + this are invented
+
+
+def frame_db(x: np.ndarray, frame: int = 320) -> np.ndarray:
+    """Loudness of each whole 20 ms frame (320 samples at 16 kHz), in dBFS."""
+    n = len(x) // frame
+    rms = np.sqrt(np.mean(x[: n * frame].astype(np.float64).reshape(n, frame) ** 2, axis=1))
+    return 20 * np.log10(rms + 1e-10)
+
+
+def noise_floor_db(db: np.ndarray) -> float:
+    """The clip's own noise floor: its quietest 10% of frames."""
+    return float(np.percentile(db, 10))
+
+
 def trim_silence(x: np.ndarray, frame: int = 320, pad_start: float = 0.45, pad_end: float = 0.4) -> np.ndarray:
     """Cut the quiet lead-in and tail of a clip (20 ms frames, relative to its own noise floor).
 
@@ -289,10 +309,8 @@ def trim_silence(x: np.ndarray, frame: int = 320, pad_start: float = 0.45, pad_e
     n = len(x) // frame
     if n < 10:
         return x
-    rms = np.sqrt(np.mean(x[: n * frame].astype(np.float64).reshape(n, frame) ** 2, axis=1))
-    db = 20 * np.log10(rms + 1e-10)
-    floor = float(np.percentile(db, 10))
-    thr = max(floor + 8.0, -55.0)
+    db = frame_db(x, frame)
+    thr = max(noise_floor_db(db) + VOICE_OVER_FLOOR_DB, -55.0)
     loud = np.flatnonzero(db > thr)
     if len(loud) == 0:
         return x
@@ -301,20 +319,82 @@ def trim_silence(x: np.ndarray, frame: int = 320, pad_start: float = 0.45, pad_e
     return x[a:b]
 
 
+def voice_end(x: np.ndarray, frame: int = 320) -> float | None:
+    """When her voice stopped, in seconds from the start of `x`: the end of the last 20 ms
+    frame louder than the clip's own noise floor + 8 dB (docs/ONE_KEY_V2.md, timing guard).
+
+    None when the clip is too short to have a floor (under 10 frames) or nothing in it
+    stands above the floor; the guard then does nothing.
+    """
+    if len(x) // frame < 10:
+        return None
+    db = frame_db(x, frame)
+    loud = np.flatnonzero(db > noise_floor_db(db) + VOICE_OVER_FLOOR_DB)
+    if len(loud) == 0:
+        return None
+    return float((loud[-1] + 1) * frame / SAMPLE_RATE)
+
+
+def drop_late_words(segs: list[dict], speech: np.ndarray,
+                    grace: float = LATE_WORD_GRACE_S) -> tuple[list[dict], list[str], float | None]:
+    """Server timing guard: drop words that START after her voice stopped + `grace` seconds.
+
+    Such words cannot be hers: there is no voice under them, so the model made them up to
+    fill the silence after she finished. Word times are relative to `speech`, the very
+    array the model heard, so the two clocks match. A word that starts before her voice
+    stopped is never dropped, however unlikely it looks. A segment without word timings
+    is kept as it is (nothing to judge it by); a partly late segment keeps its early
+    words and its text is rebuilt from them; a wholly late one is removed.
+    Returns (segments, removed texts, voice end in seconds or None).
+    """
+    end = voice_end(speech)
+    if end is None:
+        return segs, [], None
+    limit = end + grace
+    kept, removed = [], []
+    for s in segs:
+        words = s.get("words") or []
+        late = [w for w in words if w["start"] > limit]
+        if not late:
+            kept.append(s)
+            continue
+        removed.append(" ".join(w["w"] for w in late))
+        head = [w for w in words if w["start"] <= limit]
+        if head:
+            kept.append({**s, "words": head, "text": " ".join(w["w"] for w in head)})
+    return kept, removed, end
+
+
 # Phrases the Hindi specialist (trained partly on All India Radio news, Shrutilipi) invents
 # in silence: "प्रादेशिक समाचारों के इस बुलेटिन में आपका फिर से स्वागत है", "इसी के साथ ये
 # समाचार बुलेटिन समाप्त हुआ, नमस्कार". A segment is dropped only when it carries these
 # newsreader marks; a real answer about news would lack "बुलेटिन"/"आकाशवाणी" phrasing.
+#   "प्रादेशिक समाचार आप आकाशवाणी रांची से सुन रहे हैं" is caught from its first word (second
+# branch), not only from "आकाशवाणी", which left "प्रादेशिक समाचार आप" behind. (In the first
+# branch "समाचारों?" makes only the anusvara optional, so it needs "समाचारो"/"समाचारों".)
 _BULLETIN = re.compile(
     r"(?:(?:प्रादेशिक|मुख्य|ताज़ा|ताजा)\s+)?समाचारों?\s+(?:के\s+इस|का\s+यह|बुलेटिन|समाप्त|विस्तार)"
+    r"|(?:(?:प्रादेशिक|मुख्य|ताज़ा|ताजा)\s+)?समाचार(?:ों)?\s+आप\s+आकाशवाणी"
     r"|(?:इसी\s+के\s+साथ\s+)?(?:ये|यह)\s+समाचार\s+(?:बुलेटिन\s+)?समाप्त"
     r"|बुलेटिन|आकाशवाणी|आपका\s+फिर\s+से\s+स्वागत")
+
+# The closing line comes as "शून्य इसी के साथ ये समाचार बुलेटिन समाप्त हुआ, नमस्कार": a lone
+# "शून्य" ("zero") opens it. Only a single शून्य DIRECTLY before a newsreader phrase is cut.
+# Known trade-off: an answer that really ends in "शून्य" and is then followed by an
+# invented bulletin loses that word; the two can't be told apart from the text alone.
+_BULLETIN_LEAD = "शून्य"
+
+
+def _is_bulletin_lead(word: dict) -> bool:
+    return normalize(word["w"]) == _BULLETIN_LEAD
 
 
 def strip_bulletin(segs: list[dict]) -> tuple[list[dict], list[str]]:
     """Remove newsreader hallucinations. From the first word of such a phrase to the end of
     its segment is invented (it fills the silence after she stops), so that part is cut;
-    a segment that is only newsreader text is dropped. Returns (segments, removed texts)."""
+    a segment that is only newsreader text is dropped. A lone "शून्य" right before the
+    phrase (same segment, or the last word of the segment before) is cut with it.
+    Returns (segments, removed texts)."""
     kept, removed = [], []
     for s in segs:
         words = s.get("words") or []
@@ -333,7 +413,17 @@ def strip_bulletin(segs: list[dict]) -> tuple[list[dict], list[str]]:
                 cut = i
                 break
             pos += len(w["w"]) + 1
-        removed.append(" ".join(w["w"] for w in words[cut:]))
+        if cut > 0 and _is_bulletin_lead(words[cut - 1]):
+            cut -= 1                       # "... हैं शून्य इसी के साथ ..." -> "... हैं"
+        lead = None
+        if cut == 0 and kept and kept[-1].get("words") and _is_bulletin_lead(kept[-1]["words"][-1]):
+            # the phrase opens this segment and the segment before ends in the lone शून्य
+            prev = kept.pop()
+            lead = prev["words"][-1]["w"]
+            if len(prev["words"]) > 1:
+                head = prev["words"][:-1]
+                kept.append({**prev, "words": head, "text": " ".join(w["w"] for w in head)})
+        removed.append(" ".join(([lead] if lead else []) + [w["w"] for w in words[cut:]]))
         if cut > 0:
             head = words[:cut]
             kept.append({**s, "words": head, "text": " ".join(w["w"] for w in head)})
@@ -465,7 +555,8 @@ def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
     level = level_dbfs(audio)
     out = {"text": "", "words": [], "lang": lang, "duration": round(len(audio) / SAMPLE_RATE, 2),
            "ms": 0, "dropped": False, "drop_reason": None, "no_speech_prob": 0.0,
-           "avg_logprob": 0.0, "level_db": round(level, 1), "compression_ratio": 0.0}
+           "avg_logprob": 0.0, "level_db": round(level, 1), "compression_ratio": 0.0,
+           "late_words_removed": []}          # filled by the timing guard (drop_late_words)
 
     def done(**kw):
         out.update(kw)
@@ -536,6 +627,15 @@ def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
         if mode == "answer" and out["duration"] <= ALT_MAX_SECONDS:
             alt = run(VOCAB_PROMPT["command"].get(lang), 1, model)
             alt_text = " ".join(s["text"].strip() for s in alt).strip() or None
+
+    # Timing guard (any model, any mode): words that start well after her voice stopped
+    # in the clip the model heard are invented. The newsreader cutter above stays as a
+    # second layer; this one needs no phrase list.
+    segs, late, v_end = drop_late_words(segs, speech)
+    if late:
+        out["late_words_removed"] = late
+        log.info("STT removed late words (voice stopped at %.2f s of %.2f s): %r",
+                 v_end, len(speech) / SAMPLE_RATE, late)
 
     nsp = max((s["no_speech_prob"] for s in segs), default=0.0)
     kept, reason = judge(segs, prompt=prompt, echo=echo)
