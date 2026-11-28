@@ -5,8 +5,9 @@ import assert from 'node:assert/strict';
 
 import {
   createVad, createAudio, frameDb, percentile, encodeWav, parseWav, beepPlan, beepDuration, levelToUnit,
-  SAMPLE_RATE, FRAME_SAMPLES,
+  SAMPLE_RATE, FRAME_SAMPLES, classifyPress, createTurnBuffer, holdTonePlan, KEY_SEGMENT_END_MS,
 } from '../web/audio.js';
+import { createMachine, STATES } from '../web/core.js';
 import { Resampler } from '../web/pcm-worklet.js';
 import {
   splitRuns, splitSentences, unsureMask, browserResult, pickVoice, backoffDelay, normalizeResult,
@@ -399,6 +400,212 @@ test('createAudio: hold() gates the mic for outside sounds (browser speech)', as
   await wait(330);
   audio.feed(cat(noise(100, -55), tone(600, -25), noise(1600, -55)));
   assert.equal(got.utterances.length, 1);
+  audio.close();
+});
+
+// ---------------------------------------------------------------- one-key turns (docs/ONE_KEY_SPEC.md)
+
+test('classifyPress: shorter than the hold time = tap, at least the hold time = hold', () => {
+  assert.equal(classifyPress(0, 150, 1000), 'tap');
+  assert.equal(classifyPress(1000, 1999, 1000), 'tap');
+  assert.equal(classifyPress(1000, 2000, 1000), 'hold');
+  assert.equal(classifyPress(0, 5000, 1000), 'hold');
+  assert.equal(classifyPress(0, 700, 600), 'hold', 'hold time is adjustable (0.6 s)');
+  assert.equal(classifyPress(0, 1400, 1500), 'tap', '(1.5 s)');
+  assert.equal(classifyPress(0, 999), 'tap', 'default 1 s');
+  assert.equal(classifyPress(0, 1000), 'hold');
+  assert.equal(classifyPress(NaN, 2000, 1000), 'tap', 'bad input is never a send');
+  assert.equal(classifyPress(500, 100, 1000), 'tap');
+});
+
+test('turn buffer: pause keeps the partial, resume appends, combine gives one sentence', () => {
+  const tb = createTurnBuffer();
+  const a = tone(400, -20, 300);
+  const b = tone(300, -20, 500);
+  for (let i = 0; i < a.length; i += FRAME_SAMPLES) assert.equal(tb.append(a.subarray(i, i + FRAME_SAMPLES)), true);
+  tb.pause();
+  assert.equal(tb.paused, true);
+  assert.equal(tb.append(noise(20, -30)), false, 'nothing is recorded while paused');
+  assert.equal(tb.samples, a.length, 'the partial is kept');
+  tb.resume();
+  for (let i = 0; i < b.length; i += FRAME_SAMPLES) tb.append(b.subarray(i, i + FRAME_SAMPLES));
+  const out = tb.combine();
+  assert.equal(out.length, a.length + b.length);
+  assert.deepEqual(Array.from(out.subarray(0, 50)), Array.from(a.subarray(0, 50)));
+  assert.deepEqual(Array.from(out.subarray(a.length, a.length + 50)), Array.from(b.subarray(0, 50)), 'part 2 follows part 1 directly');
+  near(tb.ms, 700, 1, 'ms');
+  assert.equal(tb.heard, false, 'no speech marked yet');
+});
+
+test('turn buffer: a dropped segment (a spoken command) is cut out; marks are clamped', () => {
+  const tb = createTurnBuffer();
+  const parts = [tone(200, -20, 300), tone(200, -20, 700), tone(200, -20, 1100)];
+  for (const p of parts) tb.append(p);
+  const n = N(200);
+  const s1 = tb.mark(0, n, 180);
+  const cmd = tb.mark(n, 2 * n, 150);
+  assert.equal(tb.heard, true);
+  assert.equal(tb.segments, 2);
+  assert.equal(tb.drop(cmd), true);
+  assert.equal(tb.drop(cmd), false, 'dropped once');
+  assert.equal(tb.drop(999), false);
+  const out = tb.combine();
+  assert.equal(out.length, 2 * n);
+  assert.deepEqual(Array.from(out.subarray(n, n + 40)), Array.from(parts[2].subarray(0, 40)), 'the command audio is gone');
+  assert.equal(tb.samples, 2 * n);
+  assert.equal(tb.speechMs, 180);
+  assert.equal(tb.segments, 1);
+  assert.equal(tb.mark(10, 5), null, 'empty range');
+  const id = tb.mark(-100, 99999);
+  assert.equal(tb.drop(id), true);
+  assert.equal(tb.combine().length, 0, 'clamped to what was recorded');
+  assert.equal(s1, 1);
+});
+
+test('turn buffer: full at its cap', () => {
+  const tb = createTurnBuffer({ maxMs: 100 });
+  let ok = 0;
+  for (let i = 0; i < 10; i++) if (tb.append(new Float32Array(FRAME_SAMPLES))) ok++;
+  assert.equal(ok, 5);
+  assert.equal(tb.full, true);
+  near(tb.ms, 100, 1e-9, 'kept up to the cap');
+});
+
+test('earcons: "sent" chime and the rising hold tone', () => {
+  const sent = beepPlan('sent');
+  assert.equal(sent.length, 2);
+  assert.ok(sent[1].f0 > sent[0].f0, 'rising notes');
+  assert.ok(beepDuration(sent) < 0.4, 'short');
+  const hold = holdTonePlan(1000);
+  near(beepDuration(hold), 1, 1e-9, 'as long as the hold time');
+  assert.ok(hold[0].f1 > hold[0].f0, 'rising');
+  assert.ok(hold[0].gain < sent[0].gain, 'softer than the chime');
+  near(beepDuration(holdTonePlan(600)), 0.6, 1e-9, 'follows the setting');
+});
+
+test('createAudio key mode: one sentence across silence, pause and resume; sendTurn gives ONE clip', async () => {
+  const { audio, got } = fakeAudio();
+  const segments = [];
+  const silences = [];
+  audio.on('segment', (c) => segments.push(c));
+  audio.on('silence', (ms, info) => silences.push([ms, info.heard]));
+  await audio.listen({ mode: 'answer', end: 'key', keep: false, paused: false });
+
+  // Part 1, then 2 s of quiet: in auto mode this would end the sentence. Here it is one segment.
+  audio.feed(cat(noise(400, -55), tone(1000, -25), noise(2000, -55, 3)));
+  assert.equal(got.utterances.length, 0, 'silence never ends a key-mode turn');
+  assert.equal(segments.length, 1);
+  assert.ok(segments[0].seg != null, 'recorded segment');
+  near(segments[0].speechMs, 1000, 25, 'segment speech');
+  assert.equal(audio.state.turn.heard, true);
+  assert.ok(silences.length > 0 && silences.every(([, heard]) => heard === true), 'silence says she spoke');
+  near(audio.state.turn.ms, 3400, 1, 'everything recorded, quiet included');
+
+  // Tap: think-pause. 20 s of muttering and quiet are NOT recorded.
+  assert.equal(audio.pauseTurn(), true);
+  assert.ok(got.mic.some(([open, r]) => !open && r === 'paused'), 'the mic reports paused');
+  audio.mute(); // the app speaks "Ruk gaya. Sochiye." (mute keeps the sentence)
+  await audio.listen({ mode: 'answer', end: 'key', keep: true, paused: true });
+  audio.feed(cat(noise(10000, -55, 5), tone(600, -25), noise(9400, -55, 6)));
+  near(audio.state.turn.ms, 3400, 1, 'nothing added while paused');
+  assert.equal(segments.at(-1).seg, null, 'speech while paused is heard (for commands) but not recorded');
+  assert.equal(segments.at(-1).paused, true);
+
+  // Tap again: "Sun raha hoon", then part 2 appends to the same sentence.
+  await audio.listen({ mode: 'answer', end: 'key', keep: true, paused: false });
+  audio.feed(cat(noise(300, -55, 7), tone(800, -22, 500), noise(1000, -55, 8)));
+  near(audio.state.turn.ms, 5500, 1, 'part 2 appended');
+  assert.equal(got.utterances.length, 0);
+
+  // Hold: ONE combined clip with both parts and without the paused 20 s.
+  const clip = audio.sendTurn();
+  assert.equal(got.utterances.length, 1);
+  assert.equal(got.utterances[0], clip);
+  assert.equal(clip.reason, 'send');
+  assert.equal(clip.mode, 'answer');
+  near(clip.ms, 5500, 1, 'part 1 (3.4 s) + part 2 (2.1 s)');
+  assert.equal(clip.heard, true);
+  assert.equal(clip.segments, 2);
+  const w = parseWav(clip.wav);
+  assert.equal(w.channels[0].length, clip.samples.length, 'the WAV is exactly what is transcribed');
+  assert.ok(frameDb(clip.samples.subarray(N(400), N(420))) > -30, 'part 1 speech');
+  assert.ok(frameDb(clip.samples.subarray(N(3400 + 300), N(3400 + 320))) > -30, 'part 2 right after part 1');
+  assert.equal(audio.state.turn, null, 'sent: no open sentence');
+  assert.equal(audio.sendTurn(), null);
+  audio.close();
+});
+
+test('createAudio key mode: a spoken command segment is dropped from the sentence', async () => {
+  const { audio } = fakeAudio();
+  const segments = [];
+  audio.on('segment', (c) => segments.push(c));
+  await audio.listen({ mode: 'answer', end: 'key' });
+  audio.feed(cat(noise(300, -55), tone(1000, -25), noise(1200, -55, 2)));
+  const before = audio.state.turn.ms;
+  audio.feed(cat(tone(700, -20, 900), noise(1000, -55, 4))); // "Kalam, likho"
+  assert.equal(segments.length, 2);
+  assert.ok(segments[1].ms < 1500, 'a short segment: checked as a command');
+  assert.equal(audio.dropSegment(segments[1].seg), true);
+  const clip = audio.sendTurn();
+  assert.ok(clip.ms < before + KEY_SEGMENT_END_MS + 400, 'the command is not in the sentence');
+  assert.equal(clip.segments, 1);
+  // A new listen without keep starts a fresh sentence; an auto listen drops it.
+  await audio.listen({ mode: 'answer', end: 'key' });
+  audio.feed(noise(400, -55));
+  assert.ok(audio.state.turn.ms >= 380 && audio.state.turn.ms <= 420);
+  await audio.listen({ mode: 'reply' });
+  assert.equal(audio.state.turn, null);
+  audio.close();
+});
+
+test('virtual student (machine + audio): part 1, tap, 20 s silence, tap, part 2, hold 1 s -> one line', async () => {
+  // A tiny app: carries out the machine's effects on a real createAudio (fake AudioContext).
+  const { audio, got } = fakeAudio();
+  const m = createMachine({ questions: ['Photosynthesis kya hai?'], minutes: 30, practice: false });
+  let now = 1_700_000_000_000;
+  const spoken = [];
+  const run = (fx) => {
+    for (const e of fx) {
+      if (e.type === 'say' || e.type === 'say_text') { audio.mute(); spoken.push(e.key || e.keys.join('+')); }
+      else if (e.type === 'listen') {
+        if (e.end === 'key') audio.listen({ mode: e.mode, end: 'key', keep: e.keep, paused: e.paused });
+        else audio.listen({ mode: e.mode });
+      } else if (e.type === 'capture') {
+        if (e.op === 'pause') audio.pauseTurn();
+        else if (e.op === 'drop') audio.dropSegment(e.seg);
+        else if (e.op === 'send') audio.sendTurn();
+      }
+    }
+    if (m.state.name === STATES.SPEAKING) run(m.step({ type: 'tts_done', now }));
+  };
+  const step = (ev) => run(m.step({ now, ...ev }));
+  audio.on('silence', (ms, info) => step({ type: 'silence', ms, heard: info.heard }));
+  audio.on('utterance', (clip) => { got.sent = clip; });
+  step({ type: 'tick', now });
+  step({ type: 'start' });
+  step({ type: 'tts_done' });
+  step({ type: 'calibrated' });
+  assert.equal(m.state.name, STATES.LISTENING);
+
+  audio.feed(cat(noise(300, -55), tone(1500, -25), noise(1000, -55, 2))); // part 1
+  step({ type: 'key_tap' }); // pause
+  assert.equal(m.state.turn.paused, true);
+  audio.feed(noise(20000, -55, 3)); // 20 s of thinking
+  assert.deepEqual(spoken, ['calibrate', 'exam_start_direct+question', 'think_paused'], 'no prompt while she thinks');
+  step({ type: 'key_tap' }); // resume
+  audio.feed(cat(noise(300, -55, 4), tone(1200, -25, 450), noise(800, -55, 5))); // part 2
+  assert.equal(classifyPress(0, 1000, m.state.holdMs), 'hold'); // Space held 1 s
+  step({ type: 'key_hold' });
+  assert.ok(got.sent, 'one clip sent');
+  near(got.sent.ms, 2800 + 2300, 1, 'both parts, not the 20 s');
+  assert.equal(got.utterances.length, 1, 'exactly one utterance for the whole answer');
+  // The ear returns one text for the one clip; she confirms by voice.
+  step({ type: 'utterance', text: 'Paudhe dhoop se khana banate hain', words: [], clipId: 'c1' });
+  assert.equal(m.state.name, STATES.CONFIRMING);
+  step({ type: 'utterance', text: 'sahi hai', words: [], clipId: 'c2' });
+  assert.equal(m.state.lines.length, 1);
+  assert.equal(m.state.lines[0].text, 'Paudhe dhoop se khana banate hain');
+  assert.equal(m.state.lines[0].clip_id, 'c1');
   audio.close();
 });
 

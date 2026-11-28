@@ -6,11 +6,18 @@
 // Echo gate: every sound we make (TTS, beeps, replayed clips) goes through one playback queue.
 // While anything is queued or playing, and for 300 ms after (plus the output latency), mic frames
 // are not fed to the VAD as speech, and the pre-roll is thrown away, so the app never hears itself.
+//
+// Key mode ("manual end", docs/ONE_KEY_SPEC.md): listen({end:'key'}) records ONE sentence across
+// speech and silence until sendTurn(). The VAD still runs, but its ends are only 'segment' events
+// (short ones get checked for "Kalam, ruko / likho"); pauseTurn() stops feeding the sentence and
+// keeps it, listen({end:'key', keep:true}) appends on, sendTurn() emits one combined clip.
 
 import { Resampler } from './pcm-worklet.js';
 
 export const SAMPLE_RATE = 16000;
 export const FRAME_SAMPLES = 320; // 20 ms at 16 kHz
+export const KEY_SEGMENT_END_MS = 800; // key mode: quiet that closes a speech segment (never the turn)
+export const TURN_MAX_MS = 300000; // key mode: one sentence holds at most 5 min (~9.6 MB WAV)
 
 export const VAD_DEFAULTS = Object.freeze({
   sampleRate: SAMPLE_RATE,
@@ -56,6 +63,105 @@ export function percentile(values, p) {
 /** dBFS -> 0..1 for a level meter (-70 dB = empty, -10 dB = full). */
 export function levelToUnit(db) {
   return Math.min(1, Math.max(0, (db + 70) / 60));
+}
+
+/**
+ * One key, two meanings: a press shorter than holdMs is a 'tap' (pause / resume thinking), one
+ * at least holdMs long is a 'hold' (send). Times in ms from the same clock (key / pointer events).
+ */
+export function classifyPress(downMs, upMs, holdMs = 1000) {
+  const d = Number(upMs) - Number(downMs);
+  const h = Number(holdMs) > 0 ? Number(holdMs) : 1000;
+  return Number.isFinite(d) && d >= h ? 'hold' : 'tap';
+}
+
+// ---------------------------------------------------------------- the key-mode sentence (pure)
+
+/**
+ * One answer sentence in key mode. append(frame) adds 16 kHz audio while recording (frames are kept,
+ * not copied); pause() stops feeding it and keeps what is there; resume() appends on into the same
+ * sentence; combine() gives ONE Float32Array of everything kept, so the transcript and the sealed
+ * clip are the same audio. mark(start, end, speechMs) remembers a stretch of speech by sample
+ * position (position = samples appended so far); drop(id) cuts that stretch out again (a spoken
+ * "Kalam, ruko / likho" is never part of the answer). Full at maxMs: append() then returns false.
+ */
+export function createTurnBuffer({ sampleRate = SAMPLE_RATE, maxMs = TURN_MAX_MS } = {}) {
+  const maxSamples = Math.round((maxMs / 1000) * sampleRate);
+  const chunks = [];
+  let total = 0;
+  let paused = false;
+  let full = false;
+  const segs = new Map(); // id -> {start, end, speechMs, dropped}
+  let nextId = 1;
+
+  // Dropped ranges, sorted and merged.
+  function cuts() {
+    const list = [...segs.values()].filter((s) => s.dropped).map((s) => [s.start, s.end]).sort((a, b) => a[0] - b[0]);
+    const out = [];
+    for (const c of list) {
+      const last = out[out.length - 1];
+      if (last && c[0] <= last[1]) last[1] = Math.max(last[1], c[1]);
+      else out.push([...c]);
+    }
+    return out;
+  }
+  const kept = () => [...segs.values()].filter((s) => !s.dropped);
+
+  return {
+    append(frame) {
+      if (paused || full) return false;
+      if (total + frame.length > maxSamples) { full = true; return false; }
+      chunks.push(frame);
+      total += frame.length;
+      return true;
+    },
+    pause() { paused = true; },
+    resume() { paused = false; },
+    mark(start, end, speechMs = 0) {
+      const s = Math.max(0, Math.min(total, Math.round(start)));
+      const e = Math.max(s, Math.min(total, Math.round(end)));
+      if (e <= s) return null;
+      const id = nextId++;
+      segs.set(id, { start: s, end: e, speechMs: Math.max(0, speechMs || 0), dropped: false });
+      return id;
+    },
+    drop(id) {
+      const s = segs.get(id);
+      if (!s || s.dropped) return false;
+      s.dropped = true;
+      return true;
+    },
+    combine() {
+      const cs = cuts();
+      const out = new Float32Array(total - cs.reduce((n, [a, b]) => n + (b - a), 0));
+      let pos = 0;
+      let o = 0;
+      let ci = 0;
+      for (const ch of chunks) {
+        const start = pos;
+        const end = pos + ch.length;
+        let cur = start;
+        while (cur < end) {
+          while (ci < cs.length && cs[ci][1] <= cur) ci++;
+          if (ci < cs.length && cs[ci][0] <= cur) { cur = Math.min(end, cs[ci][1]); continue; }
+          const stop = ci < cs.length ? Math.min(end, cs[ci][0]) : end;
+          out.set(ch.subarray(cur - start, stop - start), o);
+          o += stop - cur;
+          cur = stop;
+        }
+        pos = end;
+      }
+      return out;
+    },
+    get paused() { return paused; },
+    get full() { return full; },
+    get position() { return total; }, // samples appended so far (mark() positions)
+    get samples() { return total - cuts().reduce((n, [a, b]) => n + (b - a), 0); }, // samples combine() gives
+    get ms() { return (this.samples / sampleRate) * 1000; },
+    get heard() { return kept().length > 0; }, // some speech kept in the sentence
+    get speechMs() { return kept().reduce((n, s) => n + s.speechMs, 0); },
+    get segments() { return kept().length; },
+  };
 }
 
 /** Float32 samples (-1..1) -> 16-bit PCM mono WAV file, as an ArrayBuffer. */
@@ -140,11 +246,20 @@ export const BEEPS = Object.freeze({
     { at: 0.2, dur: 0.12, f0: 220, type: 'square', gain: 0.1 },
   ],
   tick: [{ at: 0, dur: 0.03, f0: 1000, type: 'sine', gain: 0.06 }], // soft "working" tick
+  sent: [ // key mode: Space held long enough, the sentence is sent (two bright rising notes)
+    { at: 0, dur: 0.08, f0: 880, type: 'sine', gain: 0.3 },
+    { at: 0.1, dur: 0.18, f0: 1320, type: 'sine', gain: 0.3 },
+  ],
 });
 
 /** The tones of a beep kind, with f1 filled in (empty list for an unknown kind). */
 export function beepPlan(kind) {
   return (BEEPS[kind] || []).map((b) => ({ f1: b.f0, ...b }));
+}
+
+/** Key mode: the soft rising tone while Space is held, as long as the hold threshold. */
+export function holdTonePlan(holdMs = 1000) {
+  return [{ at: 0, dur: Math.max(0.1, (Number(holdMs) || 1000) / 1000), f0: 300, f1: 900, type: 'sine', gain: 0.12 }];
 }
 
 /** Total length of a beep plan in seconds. */
@@ -157,7 +272,7 @@ export function beepDuration(plan) {
 /**
  * Energy VAD with a calibrated, slowly adapting noise floor. Feed it 20 ms frames of 16 kHz
  * audio with push(frame, gated); it returns events:
- *   {type:'start', db}                      speech began (pre-roll already captured)
+ *   {type:'start', db, samples}             speech began (pre-roll already captured; samples = its length so far)
  *   {type:'end', samples, reason, ms, speechMs, totalMs, prerollMs, floorDb, peakDb, mode}
  *        reason: 'silence' | 'max' | 'forced' | 'gated'
  *   {type:'blip', ms}                       a burst shorter than minSpeechMs, ignored
@@ -325,7 +440,7 @@ export function createVad(options = {}) {
     } else if (armed && db >= start) {
       begin(false);
       add(frame, db, keep);
-      events.push({ type: 'start', db });
+      events.push({ type: 'start', db, samples: utt.samples }); // samples = pre-roll + this frame
     } else {
       pushPreroll(frame);
       if (armed) {
@@ -417,8 +532,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
  *   onNoisy(noisy)     the room got noisy (floor above -35 dBFS for 5 s) or quiet again
  * Extra events through audio.on(): 'mic' (open: boolean, reason, listenOpts) and 'blip', 'calibrated'.
  * 'mic' says whether the mic is effectively open (listening and not gated); reason when it closes:
- * 'utterance' (VAD ended one), 'gated' (our playback), 'muted' (mute()). listenOpts = the last
- * listen() options, e.g. {mode, lang}: the browser recognizer takes its language from there.
+ * 'utterance' (VAD ended one), 'gated' (our playback), 'muted' (mute()), 'paused' (pauseTurn()).
+ * listenOpts = the last listen() options, e.g. {mode, lang}: the browser recognizer takes its
+ * language from there.
+ * Key mode (listen({end:'key'})): no 'utterance' until sendTurn(); instead
+ *   'segment' (clip + {seg, paused})  a stretch of speech ended (800 ms quiet); seg = its id in the
+ *                                     sentence (null if it was not recorded, e.g. while paused)
+ *   'silence' (ms, {heard})           heard = the sentence already holds some speech
+ *   'turnfull' ({ms})                 the 5-minute cap: nothing more is recorded until it is sent
  */
 export function createAudio(options = {}) {
   const opts = { tailMs: 300, levelEveryMs: 40, tickEveryMs: 700, volume: 1, ...options };
@@ -463,6 +584,16 @@ export function createAudio(options = {}) {
   let frame = new Float32Array(FRAME_SAMPLES);
   let fill = 0;
 
+  // ---- key mode: one sentence across speech, silence and think-pauses (createTurnBuffer)
+  let turn = null; // the open sentence, or null
+  let turnLive = false; // frames go into it now (listening, not paused, not muted)
+  let keyArmed = false; // the VAD is armed for a key-mode turn: its ends are segments
+  let recBase = 0; // position where recording last (re)started; a segment never reaches before it
+  let segOpen = null; // {start} of the speech stretch in progress (turn positions), if recorded
+  let turnStartedAt = 0;
+  let turnPeakDb = -140;
+  let fullReported = false;
+
   const now = () => performance.now();
 
   // ---- echo gate
@@ -480,12 +611,13 @@ export function createAudio(options = {}) {
     clearTimeout(reopenTimer);
     reopenTimer = setTimeout(() => updateMic('open'), Math.max(0, gateUntil - now()) + 20);
   }
-  /** Emit 'mic' when "listening and not gated" changes. */
+  /** Emit 'mic' when "listening and not gated" changes (a think-paused sentence is not listening). */
   function updateMic(reason) {
-    const open = vad.armed && !isGated();
+    const paused = keyArmed && !!turn && turn.paused;
+    const open = vad.armed && !isGated() && !paused;
     if (open === micOpen) return;
     micOpen = open;
-    emit('mic', open, open ? 'open' : reason, listenOpts);
+    emit('mic', open, open ? 'open' : paused ? 'paused' : reason, listenOpts);
   }
 
   // ---- capture
@@ -506,7 +638,14 @@ export function createAudio(options = {}) {
 
   function handleFrame(f) {
     const gated = isGated();
+    // Key mode: every un-gated frame while recording goes into the sentence, speech or not.
+    const kept = !!turn && turnLive && !gated && turn.append(f);
+    if (turn && turnLive && !gated && !kept && turn.full && !fullReported) {
+      fullReported = true;
+      emit('turnfull', { ms: turn.ms });
+    }
     dispatch(vad.push(f, gated));
+    if (kept) turnPeakDb = Math.max(turnPeakDb, vad.lastDb);
     levelPeak = Math.max(levelPeak, vad.lastDb);
     const t = now();
     if (t - lastLevelAt >= opts.levelEveryMs) {
@@ -523,12 +662,17 @@ export function createAudio(options = {}) {
 
   function dispatch(events) {
     for (const e of events) {
-      if (e.type === 'start') emit('speechstart', e);
-      else if (e.type === 'end') {
+      if (e.type === 'start') {
+        if (keyArmed && turn && turnLive) segOpen = { start: Math.max(recBase, turn.position - (e.samples || 0)) };
+        emit('speechstart', e);
+      } else if (e.type === 'end') {
+        if (keyArmed) { segmentEnded(e); continue; } // key mode: silence never ends the turn
         updateMic('utterance'); // close first, so a browser recognizer can finalise
         emit('utterance', makeClip(e));
-      } else if (e.type === 'blip') emit('blip', e);
-      else if (e.type === 'silence') emit('silence', e.ms);
+      } else if (e.type === 'blip') {
+        if (keyArmed) segOpen = null;
+        emit('blip', e);
+      } else if (e.type === 'silence') emit('silence', e.ms, { heard: turnHeard() });
       else if (e.type === 'noisy') emit('noisy', e.noisy, e);
       else if (e.type === 'calibrated') {
         const r = { floorDb: e.floorDb, noisy: e.noisy, timedOut: false };
@@ -698,15 +842,141 @@ export function createAudio(options = {}) {
    */
   function listen(o = {}) {
     listenOpts = o;
-    vad.arm(o);
+    if (o.end === 'key') {
+      // Key mode: {mode:'answer', end:'key', keep, paused}. keep = append to the open sentence.
+      if (!o.keep || !turn) startTurn();
+      keyArmed = true;
+      segOpen = null;
+      if (o.paused) {
+        turn.pause();
+        turnLive = false;
+      } else {
+        turn.resume();
+        turnLive = true;
+        recBase = turn.position;
+      }
+      vad.arm(segmentArmOpts(o)); // armed while paused too: "Kalam, likho / suno" still heard
+    } else {
+      dropTurn();
+      vad.arm(o);
+    }
     updateMic('open');
     return init().then(() => true, () => false);
   }
 
-  /** Stop listening now (the echo gate for "we are about to talk"); drops a half utterance. */
+  /** Stop listening now (the echo gate for "we are about to talk"); drops a half utterance.
+   *  A key-mode sentence is kept (recording stops; listen({end:'key', keep:true}) goes on). */
   function mute() {
     vad.disarm();
+    if (keyArmed) {
+      closeSegment();
+      turnLive = false;
+      keyArmed = false;
+    }
     updateMic('muted');
+  }
+
+  // ---- key mode: one sentence until she sends it
+  function segmentArmOpts(o = listenOpts) {
+    return { mode: o.mode || 'answer', endMs: o.segmentEndMs ?? KEY_SEGMENT_END_MS, maxMs: o.maxMs, minSpeechMs: o.minSpeechMs };
+  }
+
+  function startTurn() {
+    turn = createTurnBuffer({ sampleRate: SAMPLE_RATE, maxMs: opts.turnMaxMs ?? TURN_MAX_MS });
+    turnStartedAt = Date.now();
+    turnPeakDb = -140;
+    fullReported = false;
+    segOpen = null;
+    recBase = 0;
+  }
+
+  function dropTurn() {
+    turn = null;
+    turnLive = false;
+    keyArmed = false;
+    segOpen = null;
+  }
+
+  const turnHeard = () => !!turn && (turn.heard || !!segOpen);
+
+  /** Close the speech stretch in progress as a segment of the sentence; returns its id or null. */
+  function closeSegment(speechMs = 0) {
+    const s = segOpen;
+    segOpen = null;
+    if (!s || !turn) return null;
+    return turn.mark(s.start, turn.position, speechMs);
+  }
+
+  function segmentEnded(e) {
+    const seg = closeSegment(e.speechMs);
+    const paused = !!turn && turn.paused;
+    vad.arm(segmentArmOpts()); // keep listening: a key-mode turn never ends on silence
+    emit('segment', { ...makeClip(e), seg, paused });
+  }
+
+  /** Think-pause: stop feeding the sentence now; what it holds is kept. The VAD keeps listening
+   *  for voice commands (segments are not recorded while paused). */
+  function pauseTurn() {
+    if (!turn) return false;
+    closeSegment();
+    turn.pause();
+    turnLive = false;
+    updateMic('paused');
+    return true;
+  }
+
+  /** Resume: new frames are appended to the same sentence (listen({end:'key', keep:true}) does this too). */
+  function resumeTurn() {
+    if (!turn) return false;
+    turn.resume();
+    if (keyArmed) {
+      turnLive = true;
+      recBase = turn.position;
+    }
+    segOpen = null;
+    updateMic('open');
+    return true;
+  }
+
+  /** Cut a recorded segment (a spoken "Kalam, ruko / likho") out of the sentence. */
+  function dropSegment(id) {
+    return !!turn && id != null && turn.drop(id);
+  }
+
+  /** Send: close the sentence and emit ONE combined clip as 'utterance' (reason 'send'). */
+  function sendTurn() {
+    if (!turn) return null;
+    closeSegment();
+    const t = turn;
+    const samples = t.combine();
+    const endedAt = Date.now();
+    const clip = {
+      wav: encodeWav(samples, SAMPLE_RATE),
+      samples,
+      sampleRate: SAMPLE_RATE,
+      ms: Math.round((samples.length / SAMPLE_RATE) * 1000),
+      speechMs: Math.round(t.speechMs),
+      reason: 'send',
+      mode: listenOpts.mode || 'answer',
+      floorDb: Math.round(vad.floorDb * 10) / 10,
+      peakDb: Math.round(turnPeakDb * 10) / 10,
+      heard: t.heard,
+      segments: t.segments,
+      startedAt: turnStartedAt,
+      endedAt,
+    };
+    dropTurn();
+    vad.disarm();
+    updateMic('utterance'); // close politely, so a browser recognizer finalises her last words
+    emit('utterance', clip);
+    return clip;
+  }
+
+  /** Throw the open sentence away (nothing is sent). */
+  function discardTurn() {
+    const had = !!turn;
+    dropTurn();
+    return had;
   }
 
   /** Push-to-talk: start capturing now, whatever the level (ends with endNow()). */
@@ -808,16 +1078,39 @@ export function createAudio(options = {}) {
     });
   }
 
-  /** Earcon: 'listen' | 'saved' | 'error' | 'tick'. Resolves at its end. */
+  /** Earcon: 'listen' | 'saved' | 'error' | 'tick' | 'sent'. Resolves at its end. */
   function beep(kind) {
     if (kind !== 'tick') stopTicking();
-    return enqueue((item) => playBeep(kind, item));
+    return enqueue((item) => playPlan(beepPlan(kind), item));
   }
 
-  async function playBeep(kind, item) {
-    const plan = beepPlan(kind);
+  /**
+   * Key mode: the rising tone while Space (or the big button) is held, holdMs long. Returns
+   * stop(): call it on release or at the threshold. It plays through the queue, so the mic is
+   * gated and the tone never lands in her sentence.
+   */
+  function holdTone(holdMs = 1000) {
+    stopTicking();
+    const task = { stopped: false, item: null };
+    enqueue((item) => {
+      if (task.stopped) return 'stopped';
+      task.item = item;
+      return playPlan(holdTonePlan(holdMs), item);
+    });
+    return () => {
+      task.stopped = true;
+      const it = task.item;
+      if (it && !it.stopped) {
+        it.stopped = true;
+        if (it.stop) it.stop();
+      }
+    };
+  }
+
+  async function playPlan(plan, item) {
     if (!plan.length) return 'ended';
     const c = await ensureContext();
+    if (item.stopped) return 'stopped'; // e.g. Space released before the hold tone started
     const t0 = c.currentTime + 0.02;
     const oscs = [];
     for (const b of plan) {
@@ -908,6 +1201,7 @@ export function createAudio(options = {}) {
     stopTicking();
     stopPlayback();
     vad.disarm();
+    dropTurn();
     clearTimeout(reopenTimer);
     if (mic) {
       try { mic.node.port && mic.node.port.postMessage({ type: 'stop' }); } catch { /* gone */ }
@@ -924,6 +1218,7 @@ export function createAudio(options = {}) {
 
   return {
     init, unlock, calibrate, listen, mute, startNow, endNow, feed,
+    pauseTurn, resumeTurn, sendTurn, dropSegment, discardTurn, holdTone,
     playWav, beep, startTicking, stopTicking, stopPlayback, hold, enqueue, setVolume, close,
     on, encodeWav,
     vad,
@@ -932,6 +1227,8 @@ export function createAudio(options = {}) {
         micReady: !!mic, micKind: mic ? mic.kind : null, context: ctx ? ctx.state : 'none',
         armed: vad.armed, mode: vad.mode, speaking: vad.speaking, gated: isGated(), playing: !!current,
         queued: queue.length, floorDb: vad.floorDb, noisy: vad.noisy, micOpen,
+        // key mode: the open sentence, or null
+        turn: turn ? { paused: turn.paused, live: turnLive, ms: Math.round(turn.ms), heard: turnHeard(), segments: turn.segments, full: turn.full } : null,
       };
     },
     isPlaying: () => !!current || queue.length > 0,

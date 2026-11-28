@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { createMachine, STATES } from '../web/core.js';
 import {
   LINES, t, fmtTime, normalize, tokens, editDistance, isWakeWord,
-  parseReply, parseCommand, markUnsure, spokenWithMarks,
+  parseReply, parseCommand, markUnsure, spokenWithMarks, TURN_COMMANDS,
 } from '../web/lang.js';
 
 const Q = ['Photosynthesis kya hai?', 'पानी का फ़ॉर्मूला क्या है?', 'Name two gases.'];
@@ -854,6 +854,304 @@ test('events before start or with bad shapes do nothing', () => {
   assert.equal(m.state.total, 3);
   const m2 = createMachine({ paper: { questions: [{ text: 'Q one' }] } });
   assert.equal(m2.state.question, 'Q one');
+});
+
+// ===========================================================================
+// One-key turns (docs/ONE_KEY_SPEC.md)
+// ===========================================================================
+
+const caps = (fx) => fx.filter((e) => e.type === 'capture').map((e) => e.op);
+const beeps = (fx) => fx.filter((e) => e.type === 'beep').map((e) => e.kind);
+const lastListen = (fx) => fx.filter((e) => e.type === 'listen').at(-1);
+const keyListen = (keep, paused = false) => ({ type: 'listen', mode: 'answer', end: 'key', keep, paused });
+const quiet = (fx) => fx.filter((e) => e.type !== 'render');
+
+test('parseCommand: one-key turn commands "Kalam, ruko / likho / suno", strict', () => {
+  assert.deepEqual(TURN_COMMANDS, ['think_pause', 'send', 'think_resume']);
+  for (const s of ['Kalam, ruko', 'कलम, रुको', 'कलम रुकिए', 'Kalam ruk jao', 'Kalam, ek minute ruko', 'Calm, wait.', 'Kalam pause', 'क़लम, रुको।']) {
+    assert.equal(parseCommand(s)?.cmd, 'think_pause', s);
+  }
+  for (const s of ['Kalam, likho', 'कलम, लिखो', 'Kalam likh do', 'कलम लिख दो', 'Kalam, bhej do', 'Kalam send', 'Kalam, ab likho', 'Qalam, likhiye']) {
+    assert.equal(parseCommand(s)?.cmd, 'send', s);
+  }
+  for (const s of ['Kalam, suno', 'कलम, सुनो', 'Kalam chalo', 'कलम चलो', 'Kalam, resume']) {
+    assert.equal(parseCommand(s)?.cmd, 'think_resume', s);
+  }
+  assert.deepEqual(parseCommand('Kalam, likho'), { cmd: 'send', arg: 'likho' });
+  // "Do not write" is never "send"; two turn words are no clear command.
+  assert.equal(parseCommand('Kalam, likho mat').cmd, 'unknown');
+  assert.equal(parseCommand('Kalam, mat likho').cmd, 'unknown');
+  assert.equal(parseCommand('Kalam ruko likho').cmd, 'unknown');
+  // Without the wake word it is her answer.
+  assert.equal(parseCommand('likho'), null);
+  assert.equal(parseCommand('ruko aur socho'), null);
+  // The old commands are unchanged.
+  assert.equal(parseCommand('Kalam, padh ke sunao').cmd, 'read');
+  assert.equal(parseCommand('Kalam, phir se bolo').cmd, 'repeat');
+});
+
+test('key mode is the default: the answer listen is a key turn; replies and practice stay plain', () => {
+  const m = createMachine({ questions: Q });
+  assert.equal(m.state.turnMode, 'key');
+  assert.equal(m.state.holdMs, 1000);
+  assert.equal(createMachine({ questions: Q, holdMs: 5000 }).state.holdMs, 1500, 'hold time clamped to 0.6-1.5 s');
+  assert.equal(createMachine({ questions: Q, holdMs: 100 }).state.holdMs, 600);
+  const h = exam();
+  h.send({ type: 'start' }); h.step({ type: 'tts_done' });
+  let fx = h.send({ type: 'calibrated' });
+  assert.deepEqual(lastListen(fx), { type: 'listen', mode: 'answer' }, 'practice auto-ends');
+  h.say('Priya'); h.say('sahi hai');
+  fx = h.say('कलम, मदद');
+  assert.deepEqual(lastListen(fx), keyListen(false));
+  assert.deepEqual(beeps(fx).at(-1), 'listen');
+  assert.equal(h.s.turn.paused, false);
+  assert.equal(h.logs('started')[0].turn_mode, 'key');
+  assert.equal(h.logs('started')[0].hold_ms, 1000);
+  fx = h.say('Paudhe hare hote hain');
+  assert.deepEqual(lastListen(fx), { type: 'listen', mode: 'reply' }, 'sahi hai / galat auto-end');
+  assert.equal(h.s.turn, null);
+});
+
+test('tap pauses (partial kept, soft line, no prompts); tap again resumes into the same sentence', () => {
+  const h = boot();
+  let fx = h.send({ type: 'key_tap', now: 1 });
+  assert.deepEqual(caps(fx), ['pause'], 'recording stops; nothing is sent or thrown away');
+  assert.equal(spoken(fx), 'रुक गया। सोचिए।');
+  assert.deepEqual(lastListen(fx), keyListen(true, true), 'the same sentence, paused');
+  assert.ok(!beeps(fx).includes('listen'), 'no "speak now" beep while she thinks');
+  assert.equal(h.s.name, STATES.LISTENING);
+  assert.equal(h.s.turn.paused, true);
+  assert.equal(h.s.pending, null, 'nothing read back, nothing written');
+  // Thinking: no silence prompts, no timeouts, however long.
+  for (const ms of [8000, 15000, 60000, 600000]) assert.deepEqual(h.step({ type: 'silence', ms, heard: true }), []);
+  fx = h.send({ type: 'key_tap' });
+  assert.equal(spoken(fx), 'सुन रहा हूँ।');
+  assert.deepEqual(beeps(fx), ['listen']);
+  assert.deepEqual(lastListen(fx), keyListen(true, false), 'new speech appends to the same sentence');
+  assert.equal(h.s.turn.paused, false);
+  assert.deepEqual(h.logs('think_paused').map((d) => d.via), ['key']);
+  assert.equal(h.logs('think_resumed').length, 1);
+  assert.equal(h.s.lines.length, 0);
+});
+
+test('hold sends: "sent" chime, ONE combined sentence read back, saved as one line', () => {
+  const h = boot();
+  h.send({ type: 'key_tap' });
+  h.send({ type: 'key_tap' });
+  let fx = h.send({ type: 'key_hold' });
+  assert.deepEqual(beeps(fx), ['sent']);
+  assert.deepEqual(caps(fx), ['send']);
+  assert.equal(h.s.name, STATES.LISTENING);
+  assert.equal(h.s.turn.sending, true);
+  assert.equal(h.s.waitingFor, 'transcript');
+  // While the ear works the key, voice commands and silence do nothing.
+  assert.deepEqual(h.step({ type: 'key_tap' }), []);
+  assert.deepEqual(h.step({ type: 'key_hold' }), []);
+  assert.deepEqual(h.step({ type: 'segment', text: 'Kalam, ruko', seg: 9 }), []);
+  assert.deepEqual(h.step({ type: 'silence', ms: 20000, heard: true }), []);
+  const both = 'Paudhe dhoop se khana banate hain aur oxygen chhodte hain';
+  fx = h.say(both);
+  assert.equal(h.s.name, STATES.CONFIRMING);
+  assert.equal(spoken(fx), `मैंने लिखा: ${both}। सही है?`);
+  assert.equal(h.s.turn, null);
+  assert.deepEqual(h.logs('heard').find((d) => d.kind === 'answer').turn, { via: 'key', pauses: 1 });
+  fx = h.say('sahi hai');
+  assert.deepEqual(h.s.lines.map((l) => l.text), [both]);
+  assert.deepEqual(lastListen(fx), keyListen(false), 'the next answer is a fresh sentence');
+  assert.deepEqual(h.logs('turn_sent').map((d) => [d.via, d.pauses]), [['key', 1]]);
+});
+
+test('key mode: silence never ends or sends; one reminder after 15 s once she has spoken', () => {
+  const h = boot();
+  assert.deepEqual(keys(h.silence(60000)), [], 'thinking before speaking: no prompt');
+  assert.deepEqual(keys(h.send({ type: 'silence', ms: 30000, heard: false })), []);
+  assert.deepEqual(keys(h.send({ type: 'silence', ms: 14000, heard: true })), []);
+  let fx = h.send({ type: 'silence', ms: 15000, heard: true });
+  assert.deepEqual(keys(fx), ['send_reminder']);
+  assert.equal(spoken(fx), 'भेजना हो तो स्पेस दबाकर रखिए।');
+  assert.deepEqual(lastListen(fx), keyListen(true), 'her sentence is kept');
+  assert.deepEqual(caps(fx), [], 'never an auto-send');
+  for (const ms of [15000, 30000, 120000, 600000]) assert.deepEqual(keys(h.send({ type: 'silence', ms, heard: true })), [], 'only once');
+  assert.equal(h.s.name, STATES.LISTENING);
+  assert.equal(h.s.pending, null);
+  assert.ok(!h.all.some((e) => e.type === 'capture' && e.op === 'send'));
+  assert.deepEqual(h.logs('turn_reminder').map((d) => d.reason), ['silence']);
+  // Once per sentence: the next sentence may be reminded again.
+  h.send({ type: 'key_hold' });
+  h.say('Paudhe hare hote hain');
+  h.say('sahi hai');
+  assert.deepEqual(keys(h.send({ type: 'silence', ms: 15000, heard: true })), ['send_reminder']);
+  // Never while she is paused.
+  const g = boot();
+  g.send({ type: 'key_tap' });
+  assert.deepEqual(keys(g.send({ type: 'silence', ms: 60000, heard: true })), []);
+  // The 5-minute recording cap asks too, never sends.
+  const f = boot();
+  assert.deepEqual(keys(f.send({ type: 'turn_full' })), ['send_reminder']);
+  assert.ok(!f.all.some((e) => e.type === 'capture'));
+});
+
+test('voice: "Kalam, ruko" pauses, "Kalam, suno" resumes, "Kalam, likho" sends; the command audio is dropped', () => {
+  const h = boot();
+  assert.deepEqual(h.step({ type: 'segment', text: 'Paudhe hare hote hain', seg: 1 }), [], 'her answer stays in the sentence');
+  assert.deepEqual(h.step({ type: 'segment', text: 'Kalam, agla sawaal', seg: 2 }), [], 'other commands go with the sentence');
+  let fx = h.send({ type: 'segment', text: 'Kalam, ruko', seg: 3, clipId: 'k1' });
+  assert.deepEqual(fx.filter((e) => e.type === 'capture'), [{ type: 'capture', op: 'drop', seg: 3 }, { type: 'capture', op: 'pause' }]);
+  assert.equal(spoken(fx), 'रुक गया। सोचिए।');
+  assert.equal(h.s.turn.paused, true);
+  assert.equal(h.logs('command').at(-1).cmd, 'think_pause');
+  assert.equal(h.logs('command').at(-1).clip_id, 'k1');
+  assert.equal(h.logs('think_paused').at(-1).via, 'voice');
+  fx = h.send({ type: 'segment', text: 'कलम, सुनो', seg: null });
+  assert.equal(spoken(fx), 'सुन रहा हूँ।');
+  assert.equal(h.s.turn.paused, false);
+  fx = h.send({ type: 'segment', text: 'कलम, लिखो।', seg: 5 });
+  assert.deepEqual(caps(fx), ['drop', 'send']);
+  assert.deepEqual(beeps(fx), ['sent']);
+  assert.equal(h.s.turn.sending, true);
+  assert.equal(h.logs('turn_sent').at(-1).via, 'voice');
+  h.say('Paudhe hare hote hain');
+  assert.equal(h.s.name, STATES.CONFIRMING);
+  assert.ok(h.s.lines.every((l) => !/likho|ruko|लिखो/i.test(l.text)));
+
+  // While paused, "Kalam, likho" sends too.
+  const g = boot();
+  g.send({ type: 'key_tap' });
+  assert.deepEqual(caps(g.send({ type: 'segment', text: 'Kalam likho', seg: null })), ['drop', 'send']);
+
+  // Heard as a whole utterance (no early check, e.g. the browser ear): same, nothing written.
+  const k = boot();
+  assert.deepEqual(keys(k.say('Kalam, ruko')), ['think_paused']);
+  assert.equal(k.s.turn.paused, true);
+  assert.deepEqual(caps(k.say('Kalam, likho')), ['send']);
+  assert.equal(k.s.lines.length, 0);
+  assert.equal(k.logs('command').length, 3); // practice "madad" + ruko + likho
+});
+
+test('turn commands outside a key-mode answer mean what they always did', () => {
+  const h = boot();
+  h.say('Paudhe hare hote hain');
+  h.say('Kalam, likho');
+  assert.equal(h.s.lines.length, 1, '"Kalam, likho" while a line waits is still a yes');
+  h.say('Paudhe hare hote hain');
+  assert.deepEqual(keys(h.say('Kalam, ruko')), ['ask_reply']);
+  assert.deepEqual(keys(h.say('Kalam, likho mat')), ['rejected'], '"likho mat" = galat');
+  // Auto mode: words after Kalam, as before ("Maine suna: ... Answer mein likhun?").
+  const a = boot({ turnMode: 'auto' });
+  assert.deepEqual(keys(a.say('Kalam, ruko')), ['unknown_command']);
+  assert.equal(a.s.name, STATES.CONFIRM_ACTION);
+  // Practice: "Kalam, likho" is not a command there either.
+  const p = exam();
+  p.send({ type: 'start' }); p.step({ type: 'tts_done' }); p.send({ type: 'calibrated' });
+  assert.deepEqual(keys(p.say('Kalam, likho')), ['practice_readback']);
+});
+
+test('a sent sentence with nothing in it: two low buzzes, then a fresh sentence', () => {
+  const h = boot();
+  h.send({ type: 'key_hold' });
+  let fx = h.step({ type: 'utterance', text: '', words: [], clipId: null });
+  assert.deepEqual(beeps(fx), ['error', 'listen']);
+  assert.deepEqual(lastListen(fx), keyListen(false));
+  h.send({ type: 'key_hold' });
+  fx = h.say('Kalam, likho'); // the ear heard only the command
+  assert.deepEqual(beeps(fx), ['error', 'listen']);
+  assert.equal(h.s.lines.length, 0);
+  assert.equal(h.s.name, STATES.LISTENING);
+  // A dropped clip that was not sent restarts the same sentence silently.
+  fx = h.step({ type: 'utterance', text: '', clipId: 'drop' });
+  assert.deepEqual(quiet(fx), [keyListen(true)]);
+});
+
+test('the think-pause does not stop the exam clock; the invigilator pause (Esc) still does', () => {
+  const h = boot({ minutes: 20 });
+  const start = h.s.remainingMs;
+  h.send({ type: 'key_tap' });
+  h.advance(60000);
+  assert.equal(h.s.remainingMs, start - 60000, 'thinking time is exam time');
+  assert.equal(h.s.name, STATES.LISTENING);
+  assert.deepEqual(keys(h.send({ type: 'pause' })), ['paused']);
+  h.advance(60000);
+  assert.equal(h.s.remainingMs, start - 60000, 'the invigilator pause is not');
+  const fx = h.send({ type: 'resume' });
+  assert.deepEqual(keys(fx), ['resumed', 'resume_at']);
+  assert.equal(h.s.turn.paused, false, 'after the invigilator she records again');
+  assert.deepEqual(lastListen(fx), keyListen(true), 'into the same sentence');
+});
+
+test('time warnings in key mode: at her pause, during a think-pause, or with "Ruk gaya"', () => {
+  const h = boot({ minutes: 16 });
+  h.send({ type: 'key_tap' });
+  h.advance(61000);
+  assert.equal(h.s.pendingWarning, 15);
+  let fx = h.send({ type: 'silence', ms: 2000, heard: true });
+  assert.deepEqual(keys(fx), ['time_left']);
+  assert.equal(h.s.turn.paused, true, 'still paused');
+  assert.deepEqual(lastListen(fx), keyListen(true, true));
+
+  const g = boot({ minutes: 16 });
+  g.advance(61000);
+  assert.deepEqual(keys(g.send({ type: 'key_tap' })), ['think_paused', 'time_left']);
+
+  const k = boot({ minutes: 16 });
+  k.advance(61000);
+  fx = k.send({ type: 'silence', ms: 2000, heard: true });
+  assert.deepEqual(keys(fx), ['time_left']);
+  assert.deepEqual(lastListen(fx), keyListen(true), 'her sentence survives the warning');
+});
+
+test('Esc while her sent sentence is with the ear: it is read back after resume, not lost', () => {
+  const h = boot();
+  h.send({ type: 'key_hold' });
+  h.send({ type: 'pause' });
+  assert.equal(h.s.name, STATES.PAUSED);
+  assert.deepEqual(h.step({ type: 'utterance', text: 'Paudhe hare hote hain', words: words('Paudhe hare hote hain'), clipId: 'late' }), []);
+  const fx = h.send({ type: 'resume' });
+  assert.deepEqual(keys(fx), ['resumed', 'readback']);
+  assert.equal(h.s.name, STATES.CONFIRMING);
+  assert.equal(h.s.pending.clipId, 'late');
+  h.say('sahi hai');
+  assert.deepEqual(h.s.lines.map((l) => l.text), ['Paudhe hare hote hain']);
+});
+
+test('auto mode keeps the old behaviour: plain listens, keys ignored, pauses never prompt', () => {
+  const h = boot({ turnMode: 'auto' });
+  assert.equal(h.s.turnMode, 'auto');
+  assert.deepEqual(lastListen(h.all), { type: 'listen', mode: 'answer' });
+  assert.equal(h.s.turn, null);
+  for (const type of ['key_tap', 'key_hold', 'turn_full']) assert.deepEqual(h.step({ type }), [], type);
+  assert.deepEqual(h.step({ type: 'segment', text: 'Kalam, likho', seg: 1 }), []);
+  assert.deepEqual(keys(h.send({ type: 'silence', ms: 60000, heard: true })), []);
+  h.say('Paudhe hare hote hain');
+  assert.equal(h.s.name, STATES.CONFIRMING);
+  const fx = h.say('sahi hai');
+  assert.deepEqual(lastListen(fx), { type: 'listen', mode: 'answer' });
+  assert.equal(h.s.lines.length, 1);
+  assert.equal(h.logs('started')[0].turn_mode, 'auto');
+  assert.ok(!h.all.some((e) => e.type === 'capture'));
+});
+
+test('virtual student: part 1, tap, 20 s quiet, tap, part 2, hold -> one saved line; confirmed by voice', () => {
+  const h = boot();
+  const part1 = 'Prakash sanshleshan mein paudhe';
+  const part2 = 'dhoop se apna khana banate hain';
+  // Part 1: the app records; a pause in her speech is not the end.
+  assert.deepEqual(h.step({ type: 'segment', text: part1, seg: 1 }), []);
+  assert.deepEqual(keys(h.send({ type: 'silence', ms: 3000, heard: true })), []);
+  h.send({ type: 'key_tap' });
+  for (let ms = 500; ms <= 20000; ms += 500) assert.deepEqual(h.step({ type: 'silence', ms, heard: true }), []);
+  h.advance(20000);
+  h.send({ type: 'key_tap' });
+  assert.deepEqual(h.step({ type: 'segment', text: part2, seg: 2 }), []);
+  const fx = h.send({ type: 'key_hold' });
+  assert.deepEqual(caps(fx), ['send']);
+  // The app transcribes the ONE combined clip: both parts in one text.
+  h.send({ type: 'utterance', text: `${part1} ${part2}`, words: words(`${part1} ${part2}`), clipId: 'turn1' });
+  assert.equal(h.s.name, STATES.CONFIRMING);
+  h.say('सही है');
+  assert.equal(h.s.lines.length, 1);
+  assert.equal(h.s.lines[0].text, `${part1} ${part2}`);
+  assert.equal(h.s.lines[0].clip_id, 'turn1', 'the sealed clip is the one that was transcribed');
+  assert.equal(h.logs('line_saved').length, 1);
 });
 
 // Last: every speech effect seen in all tests above is a real line in both

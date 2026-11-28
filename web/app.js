@@ -12,6 +12,10 @@ const TICK_MS = 250;              // how often time goes into the machine
 const CALIBRATE_MS = 3000;        // "teen second chup rahiye"
 const WORK_TICK_MS = 900;         // soft tick while the ear is transcribing
 const STT_WAIT_MS = 180000;       // keep retrying while the model is still loading (503)
+// One-key turns (docs/ONE_KEY_SPEC.md)
+const KEY_REPLY_END_MS = 1000;    // key mode: "sahi hai" / "galat" ends after ~1 s of quiet
+const CMD_SEGMENT_MS = 2500;      // key mode: speech up to this long is checked for "Kalam, ruko / likho"
+const MIN_SEND_MS = 300;          // key mode: a sent sentence shorter than this holds nothing to write
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -187,11 +191,13 @@ function audioObj() {
   audio = make({
     onUtterance: (clip) => onUtterance(clip),
     onLevel: (level, info) => onLevel(level, info),
-    onSilence: (ms) => onSilence(ms),
+    onSilence: (ms, info) => onSilence(ms, info),
     onNoisy: (noisy) => { lvl.noisy = !!noisy; meterSoon(); },
     onError: (err) => onAudioError(err),
   });
   audio.on?.('mic', (open) => { micOpen = !!open; renderSoon(); });
+  audio.on?.('segment', (clip) => onSegmentClip(clip));   // key mode: maybe "Kalam, ruko / likho"
+  audio.on?.('turnfull', () => { if (machine && !finished) feed({ type: 'turn_full', now: vnow() }); });
   stt?.attach(audio);   // the browser ear (live link) follows the mic through this
   tts?.attach(audio);
   return audio;
@@ -216,9 +222,10 @@ function onLevel(level, info) {
 }
 
 // audio.js reports quiet time while it waits for speech; the machine decides what it means.
-function onSilence(ms) {
+// Key mode: info.heard = her sentence already holds speech (only then the "hold to send" reminder).
+function onSilence(ms, info) {
   if (!machine || finished || !listening || transcribing || stateName() === 'PAUSED') return;
-  feed({ type: 'silence', ms });
+  feed(listening.key ? { type: 'silence', ms, heard: !!info?.heard } : { type: 'silence', ms });
 }
 
 function onAudioError(err) {
@@ -366,19 +373,24 @@ function readSetup() {
     const v = Math.round(Number($(id).value));
     return Number.isFinite(v) && $(id).value !== '' ? Math.min(max, Math.max(min, v)) : d;
   };
+  // Hold time in seconds on the form (0.6-1.5, default 1.0), milliseconds for the machine.
+  const hold = Number($('hold').value);
   return {
     student: $('student').value.trim(),
     paper: currentPaper(),
     minutes: num('minutes', 60, 1, 300),
     extra: num('extra', 0, 0, 180),
     lang: $('lang').value === 'en' ? 'en' : 'hi',
+    turnMode: $('turn-mode').value === 'auto' ? 'auto' : 'key',
+    holdMs: Number.isFinite(hold) && $('hold').value !== '' ? Math.round(Math.min(1.5, Math.max(0.6, hold)) * 10) * 100 : 1000,
   };
 }
 
 function savePrefs() {
   const s = readSetup();
-  prefs.set('setup', { student: s.student, minutes: s.minutes, extra: s.extra, lang: s.lang });
+  prefs.set('setup', { student: s.student, minutes: s.minutes, extra: s.extra, lang: s.lang, turnMode: s.turnMode, holdMs: s.holdMs });
   if (s.paper) prefs.set('paper', s.paper.id);
+  syncTurnFields();
 }
 function restorePrefs() {
   const s = prefs.get('setup', null);
@@ -387,7 +399,12 @@ function restorePrefs() {
   if (s.minutes) $('minutes').value = s.minutes;
   if (s.extra != null) $('extra').value = s.extra;
   if (s.lang) $('lang').value = s.lang;
+  if (s.turnMode === 'auto' || s.turnMode === 'key') $('turn-mode').value = s.turnMode;
+  if (s.holdMs) $('hold').value = (s.holdMs / 1000).toFixed(1);
+  syncTurnFields();
 }
+// The hold time only matters in key mode.
+function syncTurnFields() { $('hold').disabled = $('turn-mode').value === 'auto'; }
 
 function note(tone, text) { const n = $('start-note'); n.className = 'note ' + (tone || ''); n.textContent = text || ''; }
 function micStatus(tone, text) { const n = $('mic-status'); n.className = 'mic-status ' + (tone || ''); n.textContent = text; }
@@ -536,7 +553,8 @@ function runEffect(fx) {
     case 'say': return speak(fx.text || lineText(fx.key, fx.vars), fx.rate);
     case 'say_text': return speak(fx.text || '', fx.rate);
     case 'beep': return beep(fx.kind);
-    case 'listen': return startListening(fx.mode === 'reply' ? 'reply' : 'answer');
+    case 'listen': return startListening(fx.mode === 'reply' ? 'reply' : 'answer', fx);
+    case 'capture': return runCapture(fx);
     case 'finish': return finishExam('machine');
     default: console.warn('[kalam] unknown effect', fx); return null;
   }
@@ -599,10 +617,33 @@ let transcribing = false;
 let pushToTalk = false;   // Space held while listening
 let noMic = false;        // debug run without a microphone
 
-function startListening(mode) {
-  listening = { mode, since: vnow() };
-  // audio.js opens the mic 300 ms after anything still playing, for exactly one utterance.
-  if (audio && !noMic) audio.listen({ mode });
+// fx = the machine's listen effect. Key mode answers: {end:'key', keep, paused}: one sentence is
+// recorded across pauses until she sends it (keep = append to the sentence recorded so far).
+function startListening(mode, fx = {}) {
+  const key = fx.end === 'key';
+  if (key && !fx.keep) turnGen++;   // a fresh sentence: late command checks of the old one are dropped
+  listening = { mode, since: vnow(), key, paused: key && !!fx.paused };
+  // audio.js opens the mic 300 ms after anything still playing, for exactly one utterance
+  // (key mode: until sendTurn()).
+  if (audio && !noMic) {
+    if (key) audio.listen({ mode, end: 'key', keep: !!fx.keep, paused: !!fx.paused });
+    else if (mode === 'reply' && keyTurns()) audio.listen({ mode, endMs: KEY_REPLY_END_MS });
+    else audio.listen({ mode });
+  }
+  renderSoon();
+}
+
+// The machine steers the key-mode sentence: pause (keep it), drop a spoken command, send it.
+function runCapture(fx) {
+  const a = audio;
+  if (fx.op === 'pause') a?.pauseTurn?.();
+  else if (fx.op === 'drop') a?.dropSegment?.(fx.seg);
+  else if (fx.op === 'send') {
+    turnGen++;
+    if (a?.state?.turn) a.sendTurn();   // emits the ONE combined clip as 'utterance' -> onUtterance
+    else if (noMic) { view.heard = '(debug: kalamDebug.utter("...") delivers the sent sentence)'; }
+    else feed({ type: 'utterance', text: '', words: [], now: vnow() });   // nothing was recorded
+  }
   renderSoon();
 }
 
@@ -612,7 +653,36 @@ function onUtterance(clip) {
   const mode = listening.mode;
   listening = null;
   pushToTalk = false;
+  // Key mode: she sent, but the sentence is (almost) empty: nothing to write, the machine buzzes.
+  if (clip?.reason === 'send' && !(clip.ms >= MIN_SEND_MS)) { processWav(null, mode, clip); return; }
   toWav(clip).then((wav) => processWav(wav, mode, clip)).catch((e) => console.error('[kalam] utterance failed', e));
+}
+
+// Key mode: a short stretch of speech inside the sentence. Transcribed early (server ear only) to
+// spot "Kalam, ruko / likho / suno"; anything else is her answer and simply stays in the sentence.
+let turnGen = 0;          // bumps on each new sentence and each send: late checks are ignored
+let checking = 0;         // command checks in flight
+async function onSegmentClip(clip) {
+  if (!machine || finished || !listening?.key || stateName() !== 'LISTENING' || transcribing) return;
+  const serverEar = stt ? stt.kind === 'server' : !!health;   // the browser ear (online demo): keys only
+  if (!serverEar || !(clip?.speechMs > 0 && clip.speechMs <= CMD_SEGMENT_MS)) return;   // long = dictation
+  const gen = turnGen;
+  const lang = curLang();
+  let res = null;
+  checking++;
+  try { res = await transcribe(clip, 'command', lang); } catch (e) { console.warn('[kalam] command check failed', e); } finally { checking--; }
+  if (gen !== turnGen || finished || !res?.text) return;
+  let cmd = null;
+  try { cmd = mods.lang?.parseCommand?.(res.text) || null; } catch { cmd = null; }
+  if (!cmd || !(mods.lang?.TURN_COMMANDS || []).includes(cmd.cmd)) return;
+  const wav = await toWav(clip);
+  const clipId = wav ? await uploadClip(wav, 'command') : null;
+  if (gen !== turnGen || finished) return;
+  logEvent('stt', {
+    text: res.text, words: res.words, unsure: [], clip_id: clipId, mode: 'command', kind: 'turn_command', lang,
+    dropped: res.dropped, drop_reason: res.drop_reason, t: examSeconds(), clip_ms: clip.ms ?? null, end: 'segment',
+  });
+  feed({ type: 'segment', text: res.text, seg: clip.seg ?? null, clipId, now: vnow() });
 }
 
 // One utterance: transcribe, store the clip, log the ear's raw result, give it to the machine.
@@ -724,6 +794,7 @@ function togglePause(reason = 'invigilator') {
   if (stateName() !== 'PAUSED') {
     if (!PAUSABLE.includes(stateName())) { flashFoot('Pause works once the room check is done.'); return; }
     queue.length = 0;                 // drop what was about to be said; it is said again on resume
+    clearPress();
     stopAllPlayback();
     interruptSpeechNow?.();
     listening = null;
@@ -775,9 +846,13 @@ async function onStart(ev) {
     if (id) prefs.set('lastSession', id);
     machine = mods.core.createMachine({
       lang: cfg.lang, questions: cfg.paper.questions.slice(), minutes: cfg.minutes, extra: cfg.extra, student: exam.student,
+      turnMode: cfg.turnMode, holdMs: cfg.holdMs,
     });
     showScreen('exam');
     $('session-label').textContent = exam.local ? 'not stored on a server' : `session ${exam.id}`;
+    $('key-hint').innerHTML = cfg.turnMode === 'key'
+      ? `<kbd>Space</kbd> tap: pause · hold ${esc((cfg.holdMs / 1000).toFixed(1))} s: send`
+      : '<kbd>Space</kbd> interrupt';
     $('debug').hidden = !DEBUG;
     try { await navigator.wakeLock?.request('screen'); } catch { /* fine without */ }
     window.addEventListener('beforeunload', guardUnload);
@@ -798,6 +873,7 @@ async function finishExam(by) {
   finished = true;
   listening = null;
   clearInterval(loopTimer);
+  clearPress();
   stopAllPlayback();
   try { audio?.mute?.(); } catch { /* ignore */ }
   if (by === 'invigilator') {
@@ -820,16 +896,17 @@ const BADGES = {
   SETUP: ['तैयारी', 'Setup'], CALIBRATING: ['चुप रहिए', 'Quiet please'], PRACTICE: ['अभ्यास', 'Practice'],
   SPEAKING: ['बोल रहा हूँ', 'Speaking'], LISTENING: ['सुन रहा हूँ', 'Listening'], CONFIRMING: ['सही है?', 'Confirm?'],
   CONFIRM_ACTION: ['पक्का?', 'Confirm action?'], WORKING: ['लिख रहा हूँ', 'Writing'], PAUSED: ['रुका है', 'Paused'],
-  FINISHED: ['समाप्त', 'Finished'],
+  THINKING: ['रुका है, सोचिए', 'Paused - thinking'], FINISHED: ['समाप्त', 'Finished'],
 };
 
 function displayState() {
   const s = stateName();
   if (finished || s === 'FINISHED') return 'FINISHED';
   if (s === 'PAUSED') return 'PAUSED';
-  if (transcribing) return 'WORKING';
+  if (transcribing || (s === 'LISTENING' && S().turn?.sending)) return 'WORKING';
   if (calibrating || s === 'CALIBRATING') return 'CALIBRATING';
   if (speaking) return 'SPEAKING';
+  if (s === 'LISTENING' && S().turn?.paused) return 'THINKING';   // key mode: her think-pause
   if (s === 'PRACTICE') return listening ? 'LISTENING' : 'PRACTICE';
   return BADGES[s] ? s : 'SPEAKING';
 }
@@ -880,7 +957,9 @@ function renderExam() {
   timer.classList.toggle('stopped', !started || ds === 'PAUSED');
   setText($('timer-note'), ds === 'PAUSED' ? 'Paused by invigilator'
     : !started ? (finished ? '' : 'Timer starts after practice')
-      : `${exam.minutes} + ${exam.extra} extra min`);
+      : ds === 'THINKING' ? 'Thinking pause: the clock keeps running'
+        : `${exam.minutes} + ${exam.extra} extra min`);
+  renderTurnButton(ds, hi);
 
   const qs = exam.paper.questions;
   const qn = Math.min(qs.length, Math.max(1, st.q || 1));
@@ -924,9 +1003,34 @@ function renderExam() {
   if (DEBUG) {
     const dbg = $('debug');
     const tail = debugTrail.slice(-14).map((x) => `${JSON.stringify(x.in)}\n  -> ${JSON.stringify(x.out)}`).join('\n');
-    setText(dbg, `state=${stateName()} shown=${ds} q=${st.q} listening=${listening?.mode || '-'} mic=${micOpen} queue=[${queue.map((f) => f.type).join(',')}] floor=${lvl.floor?.toFixed?.(1) ?? '-'}dB\n${tail}`);
+    const at = audio?.state?.turn;
+    const turn = st.turn ? ` turn=${st.turn.paused ? 'paused' : st.turn.sending ? 'sending' : 'rec'}${at ? `(${at.ms}ms,${at.segments}seg)` : ''}` : '';
+    setText(dbg, `state=${stateName()} shown=${ds} q=${st.q} listening=${listening?.mode || '-'}${turn} mic=${micOpen} queue=[${queue.map((f) => f.type).join(',')}] floor=${lvl.floor?.toFixed?.(1) ?? '-'}dB\n${tail}`);
     dbg.scrollTop = dbg.scrollHeight;
   }
+}
+
+// The big one-key button (key mode only): what a tap / hold does right now.
+const TURN_LABELS = {
+  recording: ['टैप: रुकिए · दबाकर रखिए: भेजिए', 'Tap: pause · Hold: send'],
+  paused: ['टैप: आगे बोलिए · दबाकर रखिए: भेजिए', 'Tap: go on · Hold: send'],
+  holding: ['दबाए रखिए… भेज रहा हूँ', 'Keep holding to send…'],
+  speaking: ['टैप: आवाज़ रोकिए', 'Tap: stop the voice'],
+  off: ['रुकिए…', 'Wait…'],
+};
+function renderTurnButton(ds, hi) {
+  const b = $('turn-btn');
+  const on = keyTurns() && !finished && ds !== 'FINISHED';
+  b.hidden = !on;
+  $('exam').classList.toggle('one-key', on);
+  if (!on) return;
+  const open = keyTurnOpen();
+  const mode = press.at != null ? 'holding' : speaking ? 'speaking' : !open ? 'off' : S().turn?.paused ? 'paused' : 'recording';
+  b.dataset.mode = mode;
+  b.disabled = mode === 'off';
+  b.style.setProperty('--hold-ms', holdTime() + 'ms');
+  const [h, e] = TURN_LABELS[mode];
+  setText(b.querySelector('.txt'), hi ? `${h} · ${e}` : e);
 }
 
 function showScreen(name) {
@@ -1147,12 +1251,61 @@ async function playLine(li) {
 // ---------------------------------------------------------------------------------------------
 // Keys and buttons
 // ---------------------------------------------------------------------------------------------
+// ---- One key (key mode, docs/ONE_KEY_SPEC.md): tap Space = pause / resume thinking, hold = send.
+// The big on-screen button does the same with pointer timing. A press while Kalam is talking only
+// stops the talking. Key repeat is ignored; the hold is sent the moment it reaches the threshold.
+const keyTurns = () => (S().turnMode || exam?.turnMode) === 'key';
+const holdTime = () => S().holdMs || exam?.holdMs || 1000;
+// An answer turn the key steers: listening for her answer, not already sent.
+const keyTurnOpen = () => stateName() === 'LISTENING' && !!S().turn && !S().turn.sending && !transcribing;
+const press = { at: null, src: null, timer: null, stopTone: null, sent: false };
+
+function pressStart(src) {
+  if (press.at != null) return;                      // already down (key and button together)
+  if (speaking) { interruptSpeech(); return; }       // stop the voice; that press does nothing else
+  if (!keyTurnOpen()) return;                        // replies auto-end: no key needed
+  press.at = performance.now();
+  press.src = src;
+  press.sent = false;
+  press.stopTone = QUIET ? null : audio?.holdTone?.(holdTime()) || null;   // rising tone while held
+  press.timer = setTimeout(() => {                   // threshold reached, still held: send now
+    if (press.at == null) return;
+    press.sent = true;
+    stopHoldTone();
+    feed({ type: 'key_hold', now: vnow() });         // the machine plays the "sent" chime
+    renderSoon();
+  }, holdTime());
+  renderSoon();
+}
+
+function pressEnd(src) {
+  if (press.at == null || (src && press.src !== src)) return;
+  const classify = mods.audio?.classifyPress || ((d, u, h) => (u - d >= h ? 'hold' : 'tap'));
+  const kind = press.sent ? null : classify(press.at, performance.now(), holdTime());
+  clearPress();
+  if (kind === 'tap') feed({ type: 'key_tap', now: vnow() });
+  else if (kind === 'hold') feed({ type: 'key_hold', now: vnow() });   // the threshold timer was late
+  renderSoon();
+}
+
+function stopHoldTone() {
+  const stop = press.stopTone;
+  press.stopTone = null;
+  try { stop?.(); } catch { /* ignore */ }
+}
+function clearPress() {
+  clearTimeout(press.timer);
+  stopHoldTone();
+  Object.assign(press, { at: null, src: null, timer: null, sent: false });
+}
+
 function onKeyDown(e) {
   if (!exam || finished || $('exam').hidden) return;
   if (e.key === 'Escape') { e.preventDefault(); togglePause(); return; }
   if (e.code === 'Space' || e.key === ' ') {
     e.preventDefault();
     if (e.repeat || stateName() === 'PAUSED') return;
+    if (keyTurns()) { pressStart('key'); return; }
     if (speaking) interruptSpeech();
     else if (listening && audio && !noMic) {   // push-to-talk: capture from now until Space is released
       pushToTalk = true;
@@ -1163,16 +1316,35 @@ function onKeyDown(e) {
 }
 function onKeyUp(e) {
   if (!exam || finished || $('exam').hidden) return;
-  if ((e.code === 'Space' || e.key === ' ') && pushToTalk) {
+  if (!(e.code === 'Space' || e.key === ' ')) return;
+  if (keyTurns()) { e.preventDefault(); pressEnd('key'); return; }
+  if (pushToTalk) {
     pushToTalk = false;
     audio?.endNow?.();
   }
 }
 
+// The big button: pointer down / up timing, same as Space. No click handler on purpose, so a
+// focused button never fires twice from the keyboard.
+function wireTurnButton() {
+  const b = $('turn-btn');
+  b.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || !exam || finished || stateName() === 'PAUSED') return;
+    e.preventDefault();
+    try { b.setPointerCapture(e.pointerId); } catch { /* fine without */ }
+    pressStart('pointer');
+  });
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    b.addEventListener(type, () => pressEnd('pointer'));
+  }
+  b.addEventListener('contextmenu', (e) => e.preventDefault());   // long touch: no menu
+}
+
 function wireUi() {
   $('setup-form').addEventListener('submit', onStart);
   $('paper').addEventListener('change', () => onPaperChange(true));
-  for (const id of ['student', 'minutes', 'extra', 'lang']) $(id).addEventListener('change', savePrefs);
+  for (const id of ['student', 'minutes', 'extra', 'lang', 'turn-mode', 'hold']) $(id).addEventListener('change', savePrefs);
+  wireTurnButton();
   $('lang').addEventListener('change', renderPills);   // the voice pill is per language
   $('mic-btn').addEventListener('click', toggleMicTest);
   $('voice-btn').addEventListener('click', testVoice);
@@ -1219,6 +1391,7 @@ function snapshot() {
     heard: view.heard, saying: view.saying, listening: listening?.mode || null, speaking, transcribing, calibrating, paused: stateName() === 'PAUSED',
     finished, queue: queue.map((f) => f.type), sessionId: exam?.id || null, local: !!exam?.local,
     remainingMs: S().remainingMs ?? null, timerStarted: !!S().timer?.started, log: localLog.map((r) => ({ type: r.type, data: r.data, seq: r.seq })),
+    turnMode: S().turnMode ?? null, turn: S().turn ?? null, audioTurn: audio?.state?.turn ?? null, pressing: press.at != null, checking,
   };
 }
 
@@ -1235,15 +1408,20 @@ function exposeDebug() {
       return processWav(buf, m);
     },
     // Play a 16 kHz WAV into the capture path (VAD, echo gate, utterance) as if the mic heard it.
+    // Key mode: the WAV goes into her open sentence; send it with kalamDebug.key('hold').
     hear: async (src) => {
       const a = audioObj();
       const buf = typeof src === 'string' ? await (await fetch(src)).arrayBuffer() : await asArrayBuffer(src);
       const samples = mods.audio.parseWav(buf).channels[0];
-      if (noMic && listening) a.listen({ mode: listening.mode });   // arm the VAD (no mic to open)
+      if (noMic && listening) {   // arm the VAD (no mic to open)
+        a.listen(listening.key ? { mode: listening.mode, end: 'key', keep: true, paused: listening.paused } : { mode: listening.mode });
+      }
       const all = new Float32Array(samples.length + 16000 * 2);    // + 2 s of quiet ends the utterance
       all.set(samples);
       for (let i = 0; i < all.length; i += 3200) { a.feed(all.subarray(i, i + 3200)); await sleep(0); }
     },
+    // One-key turns: 'tap' = pause / resume thinking, 'hold' = send (as if Space was pressed).
+    key: (kind = 'tap') => feed({ type: kind === 'hold' ? 'key_hold' : 'key_tap', now: vnow() }),
     advance: (ms) => { debugOffset += Number(ms) || 0; },   // jump the exam clock forward
     // Say a sentence without a mic: words get p=0.95, or 0.3 at the `unsure` indices.
     utter: (text, { unsure = [], clipId = null } = {}) => {
@@ -1261,6 +1439,8 @@ function exposeDebug() {
       if (opts.minutes != null) $('minutes').value = opts.minutes;
       if (opts.extra != null) $('extra').value = opts.extra;
       if (opts.lang) $('lang').value = opts.lang;
+      if (opts.turnMode) $('turn-mode').value = opts.turnMode === 'auto' ? 'auto' : 'key';   // 'key' (default) | 'auto'
+      if (opts.holdMs) $('hold').value = (opts.holdMs / 1000).toFixed(1);
       return onStart();
     },
     idle: async (timeout = 15000) => {              // resolves when nothing is queued or running
