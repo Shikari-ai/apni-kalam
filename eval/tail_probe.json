@@ -1,0 +1,26 @@
+{
+ "faster-whisper-turbo-int8:raw": {
+  "invented": "0/26",
+  "wer_folded": 0.101
+ },
+ "faster-whisper-turbo-int8:trimmed": {
+  "invented": "0/26",
+  "wer_folded": 0.101
+ },
+ "faster-whisper-hindi-large-v2-vasista22:raw": {
+  "invented": "26/26",
+  "wer_folded": 1.721
+ },
+ "faster-whisper-hindi-large-v2-vasista22:trimmed": {
+  "invented": "26/26",
+  "wer_folded": 1.732
+ },
+ "faster-whisper-hindi-large-v3-vaani:raw": {
+  "invented": "18/26",
+  "wer_folded": 1.106
+ },
+ "faster-whisper-hindi-large-v3-vaani:trimmed": {
+  "invented": "18/26",
+  "wer_folded": 1.084
+ }
+}
