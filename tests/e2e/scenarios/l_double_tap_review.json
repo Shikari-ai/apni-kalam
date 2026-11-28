@@ -1,0 +1,15 @@
+{
+  "id": "l_double_tap_review",
+  "title": "Key mode double tap (docs/ONE_KEY_V2.md): a double tap while confirming repeats the read-back; then mid-answer a double tap reviews (saved line of this question, progress, time left, 'tap Space to go on'), she stays paused, a tap goes on, part 2, hold -> ONE saved line with both parts",
+  "setup": {"student": "Divya", "paper": "science-hi", "minutes": 30, "extra": 0, "lang": "hi", "turnMode": "key"},
+  "voice": "hi",
+  "room": {"noise": null, "echo_db": -10, "echo_delay_ms": 50},
+  "notes": "Double tap = two real Space presses of ~120 ms, ~150 ms apart (the app's window is 400 ms). The first answer gives question 1 a saved line for the review to read.",
+  "steps": [
+    {"do": "practice", "name": "दिव्या", "command": "कलम, कितना टाइम बचा", "command_alts": ["कलम, मदद"], "expect_cmd": "time"},
+    {"do": "answer", "text": "प्रकाश संश्लेषण में पौधे सूरज की रोशनी से अपना खाना बनाते हैं", "confirm_double_tap": true},
+    {"do": "answer", "parts": ["इसमें पत्तियाँ कार्बन डाइऑक्साइड लेती हैं", "और ऑक्सीजन बाहर निकालती हैं"], "pause": {"via": "double", "ms": 4000}},
+    {"do": "finish", "text": "कलम, एग्ज़ाम ख़त्म", "alts": ["कलम, एग्ज़ाम ख़त्म करो", "कलम, परीक्षा समाप्त"], "expect": "finish", "confirm": "yes"}
+  ],
+  "expect": {"lines_per_q": {"1": 2}, "finished_reason": "student", "review": true, "readback_again": true, "think_pause": true, "one_line_all_parts": true}
+}

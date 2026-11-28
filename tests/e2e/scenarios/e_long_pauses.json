@@ -1,7 +1,8 @@
 {
   "id": "e_long_pauses",
-  "title": "Key mode pauses: 4-6 s of silence before answering (no prompt), 12 s silent while confirming (one re-ask), 18 s waiting to send (exactly one 'hold Space to send', never an auto-send)",
-  "setup": {"student": "Kavya", "paper": "science-hi", "minutes": 30, "extra": 0, "lang": "hi", "turnMode": "key"},
+  "title": "Key mode pauses: 4-6 s of silence before answering (no prompt), 12 s silent while confirming (one re-ask), 18 s waiting to send with 'Auto-send after silence' set to 30 s (exactly one 'hold Space to send' at 8 s, no auto-send before her hold)",
+  "setup": {"student": "Kavya", "paper": "science-hi", "minutes": 30, "extra": 0, "lang": "hi", "turnMode": "key", "autoSend": 30},
+  "notes": "docs/ONE_KEY_V2.md: the reminder now comes at 8 s and the guard auto-sends at the setup value (default 15 s). This scenario sets 30 s, so her 18 s wait gets the one reminder and she still sends with the key; m_forget_to_send covers the default 15 s auto-send.",
   "voice": "hi",
   "room": {"noise": null, "echo_db": -10, "echo_delay_ms": 50},
   "steps": [

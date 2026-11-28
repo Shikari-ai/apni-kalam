@@ -16,7 +16,8 @@ Drop filters, in order (drop_reason):
 
 Before those filters two cutters remove INVENTED words only (never hers), and say so:
   hallucination_removed  newsreader lines the Hindi specialist makes up in silence (strip_bulletin)
-  late_words_removed     words that start more than 0.5 s after her voice stopped (drop_late_words)
+  late_words_removed     words that start more than 0.5 s after her voice stopped, or 3+ words crammed
+                         in after it at under 80 ms a word (drop_late_words)
 """
 from __future__ import annotations
 
@@ -344,7 +345,9 @@ def drop_late_words(segs: list[dict], speech: np.ndarray,
     array the model heard, so the two clocks match. A word that starts before her voice
     stopped is never dropped, however unlikely it looks. A segment without word timings
     is kept as it is (nothing to judge it by); a partly late segment keeps its early
-    words and its text is rebuilt from them; a wholly late one is removed.
+    words and its text is rebuilt from them; a wholly late one is removed. Then the second
+    rule (_drop_squeezed_tail): 3+ trailing words that all start after her voice stopped,
+    crammed into under 80 ms a word, are removed too.
     Returns (segments, removed texts, voice end in seconds or None).
     """
     end = voice_end(speech)
@@ -362,7 +365,49 @@ def drop_late_words(segs: list[dict], speech: np.ndarray,
         head = [w for w in words if w["start"] <= limit]
         if head:
             kept.append({**s, "words": head, "text": " ".join(w["w"] for w in head)})
+    kept, squeezed = _drop_squeezed_tail(kept, end)
+    if squeezed:
+        removed.append(squeezed)
     return kept, removed, end
+
+
+# Second rule of the timing guard. The Hindi model sometimes crams a whole invented sentence
+# into the last instant of the clip, just after her voice stopped and inside the 0.5 s grace:
+# "कलम एग्जाम खत्म | प्रधानमंत्री नरेन्द्र मोदी इस महीने की उनतीस तारीख को" had 9 words in
+# 0.12 s (2.07-2.19 s, her voice stopped at 1.94 s; e2e run 2026-11-29). Nobody speaks 3+ words
+# at 80 ms a word, and none of them starts while she is still speaking, so such a trailing run
+# is not hers. Words that start before her voice stopped are never touched.
+SQUEEZED_MIN_WORDS = 3
+SQUEEZED_S_PER_WORD = 0.08
+
+
+def _drop_squeezed_tail(segs: list[dict], end: float) -> tuple[list[dict], str | None]:
+    """Remove the trailing run of words that all start at or after `end` (her voice end) when
+    there are at least SQUEEZED_MIN_WORDS of them packed faster than SQUEEZED_S_PER_WORD each.
+    Returns (segments, removed text or None); segments are rebuilt as drop_late_words does."""
+    flat = [(i, w) for i, s in enumerate(segs) for w in (s.get("words") or [])]
+    run = 0
+    while run < len(flat) and flat[len(flat) - 1 - run][1]["start"] >= end:
+        run += 1
+    if run < SQUEEZED_MIN_WORDS:
+        return segs, None
+    tail = [w for _, w in flat[len(flat) - run:]]
+    if (tail[-1]["end"] - tail[0]["start"]) / run >= SQUEEZED_S_PER_WORD:
+        return segs, None
+    first_seg = flat[len(flat) - run][0]
+    cut = {id(w) for w in tail}
+    out = []
+    for i, s in enumerate(segs):
+        words = s.get("words") or []
+        if i < first_seg or not words:   # before the run, or no timings to judge by: kept as it is
+            out.append(s)
+            continue
+        head = [w for w in words if id(w) not in cut]
+        if len(head) == len(words):
+            out.append(s)
+        elif head:
+            out.append({**s, "words": head, "text": " ".join(w["w"] for w in head)})
+    return out, " ".join(w["w"] for w in tail)
 
 
 # Phrases the Hindi specialist (trained partly on All India Radio news, Shrutilipi) invents

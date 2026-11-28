@@ -24,7 +24,12 @@ The setup option "Turn ending" decides how a sentence ends (`docs/ONE_KEY_SPEC.m
 
 - **Key** (the app's default; `"turnMode": "key"` in a scenario's `setup`): she speaks, then HOLDS
   Space ~1.2 s (real `keyboard.down` / `keyboard.up`, never `kalamDebug.key`) to send; a 150 ms TAP
-  pauses / resumes her thinking. Replies and the practice round end on quiet. `"hands_free": true`
+  pauses / resumes her thinking (the app acts ~0.4 s after the release: its double-tap window).
+  A DOUBLE TAP (two 120 ms presses, 150 ms apart; `docs/ONE_KEY_V2.md`) asks for the review while
+  answering (`"pause": {"via": "double"}`) or the read-back again while confirming
+  (`"confirm_double_tap": true`). `"send": "forget"` never presses after her answer: the app's guard
+  must remind her at 8 s and send at the setup's "Auto-send after silence" (`"autoSend"` in `setup`,
+  seconds or `"off"`, default 15). Replies and the practice round end on quiet. `"hands_free": true`
   never touches a key: "कलम, रुको" / "कलम, सुनो" / "कलम, लिखो" (`common.TURN_PHRASES`).
 - **Automatic** (`"turnMode": "auto"`, the `k_auto_*` family): 1.5 s of quiet ends a sentence.
 
@@ -47,4 +52,11 @@ Scenario steps: `practice` (name + a Kalam command), `answer` (`text` or `parts`
 `confirm_silence_ms`, `reply` to force a galat, `speed`, `voice`), `command` / `finish` (`expect`,
 `alts` to rephrase, `confirm`), `room` (change the noise), `wait_warning`, `wait_finish`.
 Expectations include `think_pause`, `one_line_all_parts`, `pause_not_recorded`, `reminder_before_send`,
-`voice_controls`, `no_keys`. Method and limits are written at the end of every report.
+`voice_controls`, `no_keys`, and for one-key v2 `review` (the double-tap review said the saved lines,
+progress, time left and "tap Space to go on", and she stayed paused), `readback_again` (a double tap
+while confirming repeated the read-back) and `auto_send` (`remind_s` / `send_s` windows from her last
+word, exactly one reminder, `turn_auto_sent`, the clip cut at her speech: `max_extra_clip_ms`).
+Method and limits are written at the end of every report.
+
+`run_parallel.sh` writes one run directory per scenario group; merge them into one report with
+`python tests/e2e/report.py eval/e2e/<run>_a_ eval/e2e/<run>_b_ ...`.

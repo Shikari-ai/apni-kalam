@@ -553,6 +553,31 @@ def test_timing_guard_drops_late_invented_words():
     assert [w["w"] for w in segs[0]["words"]] == ["हैं", "प्रादेशिक", "वाला"] and removed == ["देर"]
 
 
+def test_timing_guard_drops_a_squeezed_tail_after_her_voice():
+    # The e2e case: "कलम एग्जाम खत्म" then 9 invented words crammed into 0.12 s just after her
+    # voice stopped, inside the 0.5 s grace (her voice stops at 2.45 s here).
+    x = voice_clip()
+    hers = [("कलम", 0.5, 1.2), ("एग्जाम", 1.2, 1.8), ("खत्म", 1.8, 2.3)]
+    news = [("प्रधानमंत्री", 2.58, 2.62), ("नरेन्द्र", 2.62, 2.66), ("मोदी", 2.66, 2.68), ("इस", 2.68, 2.68),
+            ("महीने", 2.68, 2.7), ("की", 2.7, 2.7), ("उनतीस", 2.7, 2.7), ("तारीख", 2.7, 2.7), ("को", 2.7, 2.7)]
+    segs, removed, _ = asr.drop_late_words([timed(*(hers + news))], x)
+    assert segs[0]["text"] == "कलम एग्जाम खत्म" and [w["w"] for w in segs[0]["words"]] == ["कलम", "एग्जाम", "खत्म"]
+    assert removed == ["प्रधानमंत्री नरेन्द्र मोदी इस महीने की उनतीस तारीख को"]
+    # Its own segment goes whole; a later segment without timings is kept (nothing to judge by).
+    bare = {"text": " कुछ", "no_speech_prob": 0.1, "avg_logprob": -0.3, "n_tokens": 2, "words": []}
+    segs, removed, _ = asr.drop_late_words([timed(*hers), timed(*news), bare], x)
+    assert [s["text"] for s in segs] == [timed(*hers)["text"], " कुछ"] and len(removed) == 1
+
+    # Kept: words at a speaking pace after her voice end (the 0.5 s grace rule alone decides),
+    # only two squeezed words, and squeezed words that start before her voice stopped.
+    paced = [("और", 2.5, 2.65), ("फिर", 2.65, 2.8), ("से", 2.8, 2.92)]
+    assert asr.drop_late_words([timed(*(hers + paced))], x)[1] == []
+    two = [("जी", 2.6, 2.61), ("हाँ", 2.61, 2.62)]
+    assert asr.drop_late_words([timed(*(hers + two))], x)[1] == []
+    early = [("हैं", 2.40, 2.41), ("ना", 2.41, 2.42), ("जी", 2.42, 2.43), ("हाँ", 2.45, 2.46)]
+    assert asr.drop_late_words([timed(*(hers + early))], x)[1] == []
+
+
 def test_timing_guard_changes_nothing_when_nothing_is_late():
     x = voice_clip()
     segs_in = [timed(("पौधे", 0.5, 0.9), ("धूप", 0.9, 1.3)),

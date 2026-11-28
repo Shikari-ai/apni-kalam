@@ -1,0 +1,14 @@
+{
+  "id": "m_forget_to_send",
+  "title": "Key mode auto-send guard (docs/ONE_KEY_V2.md): she answers, then forgets the key and stays silent; the app reminds her once at 8 s, says 'bhej raha hoon' and sends at 15 s (default setting), cut at her last speech; she says 'sahi hai' and the line is saved",
+  "setup": {"student": "Mona", "paper": "science-hi", "minutes": 30, "extra": 0, "lang": "hi", "turnMode": "key"},
+  "voice": "hi",
+  "room": {"noise": null, "echo_db": -10, "echo_delay_ms": 50},
+  "notes": "Times are from the end of her last word to the start of the app's speech. The app's quiet counts from her last voiced frame, so the measured times run a little early or late of 8 s / 15 s by the clip's tail and the TTS start.",
+  "steps": [
+    {"do": "practice", "name": "मोना", "command": "कलम, कितना टाइम बचा", "command_alts": ["कलम, मदद"], "expect_cmd": "time"},
+    {"do": "answer", "text": "प्रकाश संश्लेषण में पौधे सूरज की रोशनी से अपना खाना बनाते हैं", "send": "forget"},
+    {"do": "finish", "text": "कलम, एग्ज़ाम ख़त्म", "alts": ["कलम, एग्ज़ाम ख़त्म करो", "कलम, परीक्षा समाप्त"], "expect": "finish", "confirm": "yes"}
+  ],
+  "expect": {"lines_per_q": {"1": 1}, "finished_reason": "student", "auto_send": {"remind_s": [7, 10], "send_s": [14, 18], "max_extra_clip_ms": 5000}}
+}

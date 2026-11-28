@@ -9,11 +9,15 @@ every read-back like a person would: "sahi hai" when it matches what she said (f
 <= 0.25), otherwise "galat" and she says it again; a misheard command gets a "galat"/"nahi"
 and a rephrase.
 
-Turn ending (the setup option, docs/ONE_KEY_SPEC.md):
+Turn ending (the setup option, docs/ONE_KEY_SPEC.md + docs/ONE_KEY_V2.md):
   key (the app's default)  she speaks her answer (or a Kalam command), then HOLDS Space
                            (~1.2 s, a real key press: Playwright keyboard.down / up) to send
-                           it. A TAP (~150 ms) pauses her thinking and resumes it. Replies
-                           ("sahi hai", "galat") end by themselves after ~1 s of quiet.
+                           it. A TAP (~150 ms) pauses her thinking and resumes it (the app acts
+                           400 ms after the release, its double-tap window). A DOUBLE TAP (two
+                           ~120 ms presses ~150 ms apart) asks for the review while answering,
+                           or the read-back again while confirming. A step with send "forget"
+                           never presses: the app's guard reminds her at 8 s and sends at 15 s.
+                           Replies ("sahi hai", "galat") end by themselves after ~1 s of quiet.
                            A hands-free scenario never touches a key: "Kalam, ruko" pauses,
                            "Kalam, suno" resumes, "Kalam, likho" sends.
   auto                     the old flow: 1.5 s of quiet ends every sentence; no keys at all.
@@ -42,7 +46,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import textnorm as tn  # noqa: E402
-from common import (BASE_URL, CLIPS_DIR, HERE, MANIFEST, PHRASES, TURN_LOG, answer_text, clip_key,  # noqa: E402
+from common import (BASE_URL, CLIPS_DIR, HERE, MANIFEST, PHRASES, TURN_LOG, answer_text, auto_send_s, clip_key,  # noqa: E402
                     phrases_of, turn_mode, turn_phrases_of, uses_voice_controls)
 
 ACCEPT_WER = 0.25            # the student says "sahi hai" when the read-back is this close (folded WER) ...
@@ -51,7 +55,27 @@ DEADLINE_S = {"key": 420, "auto": 330}   # all spoken steps must be done by then
 HUMAN_DELAY = (0.5, 2.0)     # before she starts speaking
 SEND_DELAY = (0.3, 0.9)      # her last word -> she presses Space to send
 TAP_MS = 150                 # a tap (pause / resume thinking)
+DOUBLE_PRESS_MS = 120        # each press of a double tap ...
+DOUBLE_GAP_MS = 150          # ... and the gap between them (the app's window is 400 ms after the first release)
+TAP_EFFECT_S = 4             # how long she waits for a tap / double tap to take effect (a tap acts ~0.4 s after release)
 HOLD_EXTRA_MS = 200          # she holds a little past the app's threshold (1.0 s -> 1.2 s)
+AUTO_SEND_DEFAULT_S = 15     # the app's default "Auto-send after silence" (docs/ONE_KEY_V2.md)
+REVIEW_LINE_MATCH = 0.75     # a saved line "is in" the spoken review at this folded partial similarity
+                             # (the review puts "shayad" before unsure words, like "padh ke sunao")
+# What the app says, by line (web/lang.js, hi + en), to label its speech in the evidence.
+APP_LINES = {
+    "send_reminder": r"भेजना हो तो|Hold Space to send",
+    "auto_sending": r"भेज रहा हूँ|भेज रही हूँ|Sending it",
+    "review_lines": r"अब तक आपने लिखा|so far you wrote",
+    "review_empty": r"इस सवाल का अभी कुछ नहीं लिखा|Nothing written for this question",
+    "review_progress": r"में से .*(सवाल|जवाब)|Answered \d+ of \d+",
+    "time_left": r"मिनट|सेकंड|minute|second",
+    "review_go_on": r"आगे बोलने के लिए|Tap Space to go on",
+}
+
+
+def says(key: str, text: str) -> bool:
+    return bool(text) and bool(re.search(APP_LINES[key], text))
 SEGMENT_GAP_MS = 1200        # quiet before a spoken "Kalam, ruko": the app cuts speech into segments at 800 ms
 VOICE_CONTROL_WAIT_S = 5     # how long she waits for "Kalam, ruko / suno / likho" to take effect (the app needs ~1.7 s)
 PART_MATCH = 0.6             # a saved line "contains" a part when the part's folded partial similarity >= this
@@ -104,6 +128,7 @@ class Student:
         self.hands_free = bool(sc.get("hands_free"))
         self.app_hold_ms = int(round(float((sc.get("setup") or {}).get("hold", 1.0)) * 1000))
         self.hold_press_ms = self.app_hold_ms + HOLD_EXTRA_MS
+        self.auto_send_s = auto_send_s(sc)   # the guard's setting (0 = off)
         self.log: list[dict] = []        # the app's own log entries (localLog), in order
         self.events: list[dict] = []     # harness instrument events (fake_mic.js)
         self.utts: list[dict] = []       # what the student said (a key-mode sentence = one record with parts)
@@ -257,11 +282,83 @@ class Student:
         log_from = len(self.log)
         k = self.press(TAP_MS, "tap")
         k["why"] = why
-        e = self.wait_log(log_from, ("think_paused", "think_resumed"), 4)
+        # The app waits 400 ms after the release for a possible second press, then acts.
+        e = self.wait_log(log_from, ("think_paused", "think_resumed"), TAP_EFFECT_S)
         k["effect"] = e["type"] if e else None
+        k["acted_after_ms"] = e["_seen"] - k["up"] if e else None
         if not e:
             self.notes.append(f"tap ({why}) changed nothing (state {k['state']}, registered {k['registered']})")
         return k
+
+    def double_tap(self, why: str = "") -> dict:
+        """Two real Space presses of ~120 ms, ~150 ms apart (inside the app's 400 ms window):
+        the review while answering, the read-back again while confirming. Waits for the app's
+        `turn_review` log entry, then until it has finished talking, and keeps what it said."""
+        self.wait_quiet()
+        state, q = self.snap.get("state"), self.snap.get("q")
+        log_from = len(self.log)
+        presses = []
+        for i in range(2):
+            if i:
+                time.sleep(max(0, DOUBLE_GAP_MS - (now_ms() - presses[-1]["up"])) / 1000)
+            t_down = now_ms()
+            self.page.keyboard.down("Space")
+            left = DOUBLE_PRESS_MS - (now_ms() - t_down)
+            if left > 0:
+                time.sleep(left / 1000)
+            self.page.keyboard.up("Space")
+            presses.append({"down": t_down, "up": now_ms()})
+        for p in presses:
+            p["ms"] = p["up"] - p["down"]
+        k = {"kind": "double", "down": presses[0]["down"], "up": presses[1]["up"], "ms": presses[1]["up"] - presses[0]["down"],
+             "presses": presses, "gap_ms": presses[1]["down"] - presses[0]["up"], "state": state, "q": q, "why": why}
+        self.keys.append(k)
+        e = self.wait_log(log_from, ("turn_review",), TAP_EFFECT_S)
+        k["effect"] = "turn_review" if e else None
+        k["review_log"] = (e or {}).get("data")
+        # A double tap must never be taken as two single taps (a pause, then a resume).
+        k["taps_seen"] = [x.get("type") for x in self.log[log_from:] if x.get("type") in ("think_paused", "think_resumed")]
+        if e:
+            self.wait_quiet(60)                     # the review / read-back is spoken in full
+        k["app_said"] = [x["text"] for x in self.app_speech(k["down"])]
+        if not e:
+            self.notes.append(f"double tap ({why}) did nothing (state {state}, gap {k['gap_ms']} ms)")
+        return k
+
+    def forget_to_send(self, turn: dict) -> dict:
+        """She has finished speaking and forgets the key: silent, no press. The app's guard
+        should remind her once at 8 s and send the sentence itself at the setup value (15 s).
+        Times are measured from the end of her last word."""
+        t0, log0, ev0, keys0 = turn["end"], len(self.log), len(self.events), len(self.keys)
+        limit = (self.auto_send_s or AUTO_SEND_DEFAULT_S) + 15
+        e = self.wait_log(log0, ("turn_sent",), limit)
+        if e:                                       # the "sent" chime comes right after the log entry
+            self.idle(600)
+        else:
+            self.poll()
+        spoke = [{"text": x["text"], "after_ms": x["t"] - t0} for x in self.app_speech(t0)]
+        first = lambda key: next((s["after_ms"] for s in spoke if says(key, s["text"])), None)
+        chime = next((x for x in self.events[ev0:] if x["type"] == "app_beep" and x.get("kind") == "sent"), None)
+        auto = next((x for x in self.log[log0:] if x.get("type") == "turn_auto_sent"), None)
+        rec = {
+            "waited_ms": now_ms() - t0,
+            "sent_via": ((e or {}).get("data") or {}).get("via"),
+            "reminders": [x.get("data") for x in self.log[log0:] if x.get("type") == "turn_reminder"
+                          and (not e or self.log.index(x) < self.log.index(e))],
+            "reminder_at_ms": first("send_reminder"),
+            "auto_say_at_ms": first("auto_sending"),
+            "sent_chime_at_ms": chime["t"] - t0 if chime else None,
+            "auto_sent_log": (auto or {}).get("data"),
+            "app_said": spoke,
+            "keys_pressed": len(self.keys) - keys0,
+        }
+        if chime:
+            rec["sent_at"] = chime["t"]
+        elif e:
+            rec["sent_at"] = e.get("_seen")
+        if not e:
+            self.notes.append(f"she forgot to send and the app never sent it for her within {limit} s (said {[s['text'] for s in spoke]})")
+        return rec
 
     def hold_send(self, why: str = "") -> dict | None:
         """Hold Space past the threshold to send her sentence; tries again if nothing happened."""
@@ -320,7 +417,8 @@ class Student:
                 if e.get("_used") or end == "segment" or (want == "send") != (end == "send"):
                     continue
                 e["_used"] = True
-                u["stt"] = {k: e["data"].get(k) for k in ("text", "clip_id", "dropped", "drop_reason", "ms", "kind", "mode", "unsure", "clip_ms", "peak_db", "floor_db", "end")}
+                u["stt"] = {k: e["data"].get(k) for k in ("text", "clip_id", "dropped", "drop_reason", "ms", "kind", "mode", "unsure", "clip_ms", "peak_db",
+                                                         "floor_db", "end", "cut_ms")}
                 u["stt"]["log_index"] = self.log.index(e)
                 return u
             if want != "send" and not reqs and now_ms() > u["end"] + 7000 and self.snap.get("listening") and not self.snap.get("transcribing"):
@@ -386,7 +484,12 @@ class Student:
             turn.update(start=now_ms(), end=now_ms(), dur=0, unprocessed=True)
             return turn
         turn.update(start=turn["parts"][0]["start"], end=turn["parts"][-1]["end"], dur=sum(p["dur"] for p in turn["parts"]))
-        if step.get("send_after_ms") and attempt == 0:
+        via = step.get("send") or ("voice" if self.hands_free else "key")
+        if via == "forget" and attempt:
+            via = "key"           # a second try (after a galat): she remembers the key this time
+        if via == "forget":
+            pass                  # no wait-then-press: forget_to_send() below measures from her last word
+        elif step.get("send_after_ms") and attempt == 0:
             t0, log0 = now_ms(), len(self.log)
             self.idle(step["send_after_ms"])
             t1 = now_ms()
@@ -397,10 +500,13 @@ class Student:
             self.idle(self.rng.uniform(*SEND_DELAY) * 1000)
         if self.done():
             return turn
-        via = step.get("send") or ("voice" if self.hands_free else "key")
         turn["send_via"] = via
         ev_from = len(self.events)
-        if via == "voice":
+        if via == "forget":
+            rec = self.forget_to_send(turn)
+            turn["forgot"] = rec
+            turn["sent_at"] = rec.get("sent_at")
+        elif via == "voice":
             rec = self.voice_control("send", why=intent)
             turn["voice_send"] = rec
             if rec["ok"]:
@@ -444,10 +550,17 @@ class Student:
         if via == "voice":
             r = self.voice_control("think_pause", why="think pause")
             rec["pause_ok"] = r["ok"]
+        elif via == "double":
+            # Double tap = review (docs/ONE_KEY_V2.md): it pauses like a tap (her partial is kept),
+            # then reads what is saved for this question, progress and time; she stays paused.
+            saved = [l["text"] for l in self.snap.get("lines") or [] if l.get("q") == self.snap.get("q")]
+            k = self.double_tap("review")
+            rec["review"] = review_evidence(k, saved, self.think_paused(self.poll()))
+            rec["pause_ok"] = k.get("effect") == "turn_review" and rec["review"]["paused_after"]
         else:
             k = self.tap("think pause")
             rec["pause_ok"] = k.get("effect") == "think_paused"
-        self.wait_quiet()                                  # "Ruk gaya. Sochiye." ends
+        self.wait_quiet()                                  # "Ruk gaya. Sochiye." (or the review) ends
         if pause.get("noise"):
             set_room(self.page, pause["noise"], None)
         t0, log0, ev0 = now_ms(), len(self.log), len(self.events)
@@ -668,6 +781,19 @@ class Student:
                 if not self.my_clip(p.get("clipId"), mine):
                     self.react_unwanted(s, "read-back of something she did not say")
                     continue
+                if st.get("confirm_double_tap") and "confirm_double" not in res:
+                    # She did not catch the read-back: a double tap while confirming says it again.
+                    self.human_delay()
+                    k = self.double_tap("hear the read-back again")
+                    log = k.get("review_log") or {}
+                    res["confirm_double"] = {
+                        "logged": log, "app_said": k.get("app_said"), "pending": p.get("text"), "taps_seen": k.get("taps_seen"),
+                        "repeated": log.get("kind") == "readback" and any(tn.partial_similarity(p.get("text") or "", x) >= 0.8
+                                                                           for x in k.get("app_said") or []),
+                        "still_pending": (self.poll().get("pending") or {}).get("clipId") == p.get("clipId"),
+                        "presses_ms": [x["ms"] for x in k.get("presses") or []], "gap_ms": k.get("gap_ms"),
+                    }
+                    continue
                 if st.get("confirm_silence_ms") and not silence_done:
                     silence_done = True
                     t0 = now_ms()
@@ -707,10 +833,17 @@ class Student:
         bs = [u["before_send"] for u in mine if u.get("before_send")]
         if bs:
             res["before_send"] = bs[0]
+        fg = [u for u in mine if u.get("forgot")]
+        if fg:
+            # her speech vs the clip the app sent: the guard cuts it at her last speech + 0.5 s,
+            # so the clip must not hold the 15 s she waited
+            res["forgot"] = {**fg[0]["forgot"], "speech_ms": fg[0].get("dur"), "clip_ms": (fg[0].get("stt") or {}).get("clip_ms"),
+                             "cut_ms": (fg[0].get("stt") or {}).get("cut_ms"), "heard": (fg[0].get("stt") or {}).get("text")}
         sends = [u.get("send_via") for u in mine if u.get("send_via")]
         if sends:
             res["send_via"] = sends
             res["clip_ms"] = [(u.get("stt") or {}).get("clip_ms") for u in mine]
+            res["cut_ms"] = [(u.get("stt") or {}).get("cut_ms") for u in mine]
         if any(u.get("voice_send_failed") for u in mine):
             res["voice_send_failed"] = True
             res["ok"] = False
@@ -850,6 +983,28 @@ class Student:
 
 
 # ---------------------------------------------------------------------------------------------
+def review_evidence(k: dict, saved: list[str], paused_after: bool) -> dict:
+    """What the double-tap review said, checked against docs/ONE_KEY_V2.md: the lines saved for
+    this question (or "nothing written yet"), progress, time left, "tap Space to go on"; she is
+    still think-paused afterwards and the gesture was not taken as two taps."""
+    said = " ".join(k.get("app_said") or [])
+    sims = [round(tn.partial_similarity(t, said), 2) for t in saved]
+    return {
+        "logged": k.get("review_log"),
+        "app_said": k.get("app_said"),
+        "saved_lines": saved,
+        "line_similarity": sims,
+        "has_saved_lines": all(x >= REVIEW_LINE_MATCH for x in sims) and (says("review_lines", said) if saved else says("review_empty", said)),
+        "has_progress": says("review_progress", said),
+        "has_time": says("time_left", said),
+        "has_go_on": says("review_go_on", said),
+        "paused_after": paused_after,
+        "taps_seen": k.get("taps_seen"),
+        "presses_ms": [p["ms"] for p in k.get("presses") or []],
+        "gap_ms": k.get("gap_ms"),
+    }
+
+
 def set_room(page, noise, echo):
     if noise:
         page.evaluate("([u, g]) => window.__student.noise(u, g)", [f"/__e2e__/noise/{noise['bed']}.wav", -float(noise["snr_db"])])
@@ -871,6 +1026,10 @@ def fill_setup(page, setup: dict):
     if setup.get("turnMode") != "auto" and setup.get("hold"):
         page.fill("#hold", f"{float(setup['hold']):.1f}")
         page.dispatch_event("#hold", "change")
+    # "Auto-send after silence" (key mode): only touched when the scenario sets it (default 15 s).
+    if setup.get("turnMode") != "auto" and "autoSend" in setup:
+        page.select_option("#auto-send", str(auto_send_s({"setup": setup})))
+        page.dispatch_event("#auto-send", "change")
 
 
 def invigilator_end(page, stu: Student | None, why: str):
@@ -927,10 +1086,12 @@ def sheet_checks(page, sid: str | None, base: str, out: Path, expect_lpq: dict) 
     srv_lines = (server or {}).get("lines") or []
     res["server_lines"] = [{k: l.get(k) for k in ("q", "text", "unsure", "all_unsure", "clip_id", "reply_clip_id", "t", "via", "id")} for l in srv_lines]
     srv_log = (server or {}).get("log") or []
-    res["server_turn_events"] = [{"type": e.get("type"), **{k: (e.get("data") or {}).get(k) for k in ("via", "q", "t", "pauses", "reason")}}
-                                 for e in srv_log if e.get("type") in ("think_paused", "think_resumed", "turn_sent", "turn_reminder")]
+    res["server_turn_events"] = [{"type": e.get("type"), **{k: (e.get("data") or {}).get(k) for k in ("via", "q", "t", "pauses", "reason", "ms",
+                                                                                                    "kind", "lines", "silence_ms")}}
+                                 for e in srv_log if e.get("type") in ("think_paused", "think_resumed", "turn_sent", "turn_reminder",
+                                                                       "turn_review", "turn_auto_sent")]
     started = next((e.get("data") or {} for e in srv_log if e.get("type") == "started"), {})
-    res["server_started"] = {k: started.get(k) for k in ("turn_mode", "hold_ms")}
+    res["server_started"] = {k: started.get(k) for k in ("turn_mode", "hold_ms", "remind_ms", "auto_send_ms")}
     # lines per question on the sheet vs expected
     lpq = {str(i + 1): len(b["lines"]) for i, b in enumerate(dom["blocks"]) if not b["title"].startswith("Other")}
     res["lines_per_q"] = lpq
@@ -1143,15 +1304,23 @@ def compute_metrics(stu: Student, sheet: dict) -> dict:
         "unknown_command": sum(1 for p in plays if re.search(r"मैंने सुना|I heard:", p["text"])),
         "send_reminder": sum(1 for p in plays if re.search(r"भेजना हो तो|Hold Space to send", p["text"])),
         "think_paused": sum(1 for p in plays if re.search(r"रुक गया|Paused\. Take your time", p["text"])),
+        "auto_sending": sum(1 for p in plays if says("auto_sending", p["text"])),
+        "review": sum(1 for p in plays if says("review_lines", p["text"]) or says("review_empty", p["text"])),
     }
     beeps = [e for e in ev if e["type"] == "app_beep"]
     m["beeps"] = {k: sum(1 for b in beeps if b.get("kind") == k) for k in ("listen", "saved", "error", "tick", "sent", "hold")}
     # one-key turns
-    tl = [e for e in log if e.get("type") in ("think_paused", "think_resumed", "turn_sent", "turn_reminder")]
-    m["turn_events"] = {f"{t}/{via}": sum(1 for e in tl if e["type"] == t and ((e.get("data") or {}).get("via") or (e.get("data") or {}).get("reason")) == via)
-                        for t in ("think_paused", "think_resumed", "turn_sent", "turn_reminder") for via in ("key", "voice", "silence", "full")
-                        if any(e["type"] == t and ((e.get("data") or {}).get("via") or (e.get("data") or {}).get("reason")) == via for e in tl)}
+    turn_types = ("think_paused", "think_resumed", "turn_sent", "turn_reminder", "turn_review", "turn_auto_sent")
+    tl = [e for e in log if e.get("type") in turn_types]
+    # key: "<type>/<via or reason>"; turn_review is keyed by its kind (answer / readback), turn_auto_sent by "auto"
+    tag = lambda e: (e.get("data") or {}).get("kind") if e["type"] == "turn_review" else "auto" if e["type"] == "turn_auto_sent"         else ((e.get("data") or {}).get("via") or (e.get("data") or {}).get("reason"))
+    m["turn_events"] = {}
+    for e in tl:
+        k = f"{e['type']}/{tag(e)}"
+        m["turn_events"][k] = m["turn_events"].get(k, 0) + 1
     m["keys"] = {"taps": sum(1 for k in stu.keys if k["kind"] == "tap"), "holds": sum(1 for k in stu.keys if k["kind"] == "hold"),
+                 "doubles": sum(1 for k in stu.keys if k["kind"] == "double"),
+                 "tap_acted_after_ms_median": med([k["acted_after_ms"] for k in stu.keys if k.get("acted_after_ms") is not None]),
                  "no_effect": [{"kind": k["kind"], "why": k.get("why"), "state": k.get("state"), "registered": k.get("registered")}
                                for k in stu.keys if not k.get("effect")],
                  "hold_ms_median": med([k["ms"] for k in stu.keys if k["kind"] == "hold"]),
@@ -1303,6 +1472,7 @@ def main() -> int:
             page.screenshot(path=str(out / "setup.png"))
             result["pills"] = page.evaluate("() => [...document.querySelectorAll('.pill .txt')].map(x => x.textContent)")
             result["setup_turn_mode"] = page.evaluate("() => document.getElementById('turn-mode').value")
+            result["setup_auto_send"] = page.evaluate("() => document.getElementById('auto-send').value")
             page.click("#start-btn")
 
             if sc.get("logic_only"):
@@ -1491,6 +1661,59 @@ def verdict(sc: dict, r: dict) -> tuple[bool, list[str]]:
             if tries and not any(v["ok"] and i == len(v["said"]) - 1 for v, i in tries):
                 heard = [v["heard"][i] for v, i in tries]
                 why.append(f"the documented '{phrase}' never worked ({len(tries)} tries, heard {heard})")
+    # one-key v2 (docs/ONE_KEY_V2.md)
+    if ex.get("review"):
+        revs = [p for st in r.get("steps") or [] for p in st.get("pauses") or [] if p.get("via") == "double"]
+        if not revs:
+            why.append("no double-tap review happened")
+        for p in revs:
+            rv = p.get("review") or {}
+            lg = rv.get("logged") or {}
+            if lg.get("kind") != "answer":
+                why.append(f"the double tap while answering logged no review (turn_review {lg or None})")
+                continue
+            missing = [name for name, ok in (("the saved lines of this question", rv.get("has_saved_lines")), ("progress", rv.get("has_progress")),
+                                             ("time left", rv.get("has_time")), ("'tap Space to go on'", rv.get("has_go_on"))) if not ok]
+            if missing:
+                why.append(f"the review did not say {', '.join(missing)} (said {rv.get('app_said')}, saved {rv.get('saved_lines')}, similarity {rv.get('line_similarity')})")
+            if not rv.get("paused_after"):
+                why.append("she was not think-paused after the review")
+            if rv.get("taps_seen"):
+                why.append(f"the double tap was also taken as single taps: {rv['taps_seen']}")
+            if not p.get("resume_ok"):
+                why.append("a tap did not go on after the review")
+    if ex.get("readback_again"):
+        cds = [st["confirm_double"] for st in r.get("steps") or [] if st.get("confirm_double")]
+        if not cds:
+            why.append("no double tap while confirming happened")
+        for c in cds:
+            if not c.get("repeated"):
+                why.append(f"a double tap while confirming did not repeat the read-back (log {c.get('logged')}, said {c.get('app_said')})")
+            if not c.get("still_pending"):
+                why.append("the sentence was no longer waiting for 'sahi hai' after the repeated read-back")
+            if c.get("taps_seen"):
+                why.append(f"the double tap while confirming was also taken as single taps: {c['taps_seen']}")
+    if ex.get("auto_send"):
+        want = ex["auto_send"]
+        fr = [st["forgot"] for st in r.get("steps") or [] if st.get("forgot")]
+        if not fr:
+            why.append("no forgotten send happened")
+        for f in fr:
+            if f.get("sent_via") != "auto":
+                why.append(f"her forgotten sentence was not auto-sent (turn_sent via {f.get('sent_via')})")
+                continue
+            if not f.get("auto_sent_log"):
+                why.append("no turn_auto_sent log entry")
+            if len(f.get("reminders") or []) != 1:
+                why.append(f"expected exactly 1 reminder before the auto-send, got {len(f.get('reminders') or [])}")
+            for name, at, (lo, hi) in (("reminder", f.get("reminder_at_ms"), want.get("remind_s", [7, 10])),
+                                       ("auto-send ('bhej raha hoon')", f.get("auto_say_at_ms"), want.get("send_s", [14, 18]))):
+                if at is None or not lo * 1000 <= at <= hi * 1000:
+                    why.append(f"{name} came {at} ms after her last word, expected {lo}-{hi} s")
+            if f.get("keys_pressed"):
+                why.append(f"she pressed a key {f['keys_pressed']} time(s) while 'forgetting'")
+            if f.get("clip_ms") is not None and f.get("speech_ms") and f["clip_ms"] >= f["speech_ms"] + want.get("max_extra_clip_ms", 5000):
+                why.append(f"the auto-sent clip ({f['clip_ms']} ms) holds the silence after her {f['speech_ms']} ms of speech (not cut at her last speech)")
     if ex.get("no_keys") and r.get("keys"):
         why.append(f"a hands-free run pressed Space {len(r['keys'])} time(s)")
     if r.get("turn_words_written") and not r.get("logic_only"):

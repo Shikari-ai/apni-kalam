@@ -1,10 +1,12 @@
 """Write eval/e2e_report.md and eval/e2e_report.json from a run (also callable alone):
 
     python tests/e2e/report.py eval/e2e/<run>
+    python tests/e2e/report.py eval/e2e/<run>_a_ eval/e2e/<run>_b_ ...   # merge the runs of run_parallel.sh
 """
 from __future__ import annotations
 
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -35,7 +37,15 @@ answer or Kalam command she waits 0.3-0.9 s, then HOLDS Space for 1.2 s (the app
 a TAP is 150 ms. These are real key events (Playwright `keyboard.down("Space")` / `keyboard.up`, no
 repeat), sent only when the app is not talking, beeping or transcribing (a press while Kalam talks
 only interrupts it). She checks the app's log for `turn_sent` / `think_paused` / `think_resumed`; a hold
-that did nothing is retried (at most 3 times) and reported. Replies ("sahi hai", "galat") and the practice
+that did nothing is retried (at most 3 times) and reported. A tap takes effect about 0.4 s after its
+release (the app's double-tap window, `docs/ONE_KEY_V2.md`). A *double tap* is two 120 ms presses
+150 ms apart: while answering it must log `turn_review` and speak the lines saved for the question,
+progress, time left and "tap Space to go on", leave her think-paused (never two single taps), and a tap
+must go on into the same sentence; while confirming it must speak the read-back again with the line
+still pending. A step that *forgets to send* presses nothing after her last word: the app must remind
+her exactly once (expected 7-10 s after her last word), say "भेज रहा हूँ" (14-18 s), send it itself
+(`turn_auto_sent`, `turn_sent via auto`) with the clip cut at her speech (not holding the 15 s wait),
+then read it back as usual. Replies ("sahi hai", "galat") and the practice
 round end on quiet by themselves. A *hands-free* scenario never presses a key: "कलम, रुको" pauses,
 "कलम, सुनो" resumes, "कलम, लिखो" sends, each said after 1.2 s of quiet (the app cuts speech into segments
 at 800 ms) and rephrased if it did not take effect within 5 s ("कलम, चलो", "कलम, भेजो"); she then keeps
@@ -129,7 +139,7 @@ def write(run_dir: Path, results: list[dict], bench: dict | None, env: dict) -> 
              f"App: `{env.get('git', '?')}`{' + uncommitted changes in server/ or web/' if env.get('git_dirty') else ''}; "
              f"container `{env.get('container', '?')}`; ear `{(h.get('asr') or {}).get('model')}`, voices `{(h.get('tts') or {}).get('voices')}`.\n")
     L.append("Re-run unattended: `python tests/e2e/run_all.py` (one scenario: `--only c_`; rebuild the app first: `--build`). "
-             f"Screenshots, traces and per-scenario JSON: `eval/{rel}/<scenario>/`.\n")
+             f"Screenshots, traces and per-scenario JSON: `eval/{env.get('screens_rel') or rel}/<scenario>/`.\n")
     n_key = sum(1 for r in voice_results if r.get("turn_mode") == "key")
     L.append(f"**{n_pass}/{len(results)} scenarios passed. {n_unaided}/{len(voice_results)} voice scenarios finished unaided** "
              f"(only speech and the student's own Space key after Start; {n_key} in key mode, "
@@ -234,18 +244,27 @@ def write(run_dir: Path, results: list[dict], bench: dict | None, env: dict) -> 
     keyed = [r for r in voice_results if r.get("turn_mode") == "key"]
     if keyed:
         L.append("## One-key turns (key mode)\n")
-        L.append("| Scenario | Holds / taps | Sent by key / voice | Think-pauses (key / voice) | 'Hold Space to send' reminders | Send -> read-back | Her last word -> read-back |")
-        L.append("|---|---|---|---|---|---|---|")
+        L.append("| Scenario | Holds / taps / double taps | Sent by key / voice / auto | Think-pauses (key / voice) | Reviews (answer / read-back) | "
+                 "'Hold Space to send' reminders | Tap acts after release | Send -> read-back | Her last word -> read-back |")
+        L.append("|---|---|---|---|---|---|---|---|---|")
         for r in keyed:
             m = r.get("metrics") or {}
             k, te, tl = m.get("keys") or {}, m.get("turn_events") or {}, m.get("turn_latency_ms") or {}
-            L.append(f"| `{r['id']}` | {k.get('holds', 0)} / {k.get('taps', 0)} | {te.get('turn_sent/key', 0)} / {te.get('turn_sent/voice', 0)} | "
-                     f"{te.get('think_paused/key', 0)} / {te.get('think_paused/voice', 0)} | {te.get('turn_reminder/silence', 0) + te.get('turn_reminder/full', 0)} | "
+            L.append(f"| `{r['id']}` | {k.get('holds', 0)} / {k.get('taps', 0)} / {k.get('doubles', 0)} | "
+                     f"{te.get('turn_sent/key', 0)} / {te.get('turn_sent/voice', 0)} / {te.get('turn_sent/auto', 0)} | "
+                     f"{te.get('think_paused/key', 0)} / {te.get('think_paused/voice', 0)} | {te.get('turn_review/answer', 0)} / {te.get('turn_review/readback', 0)} | "
+                     f"{te.get('turn_reminder/silence', 0) + te.get('turn_reminder/full', 0)} | {ms(k.get('tap_acted_after_ms_median'))} | "
                      f"{ms(tl.get('median'))} | {ms(tl.get('speech_to_readback_median'))} |")
         L.append("")
         for r in keyed:
             for st in r.get("steps") or []:
                 for p in st.get("pauses") or []:
+                    if p.get("review"):
+                        rv = p["review"]
+                        L.append(f"- `{r['id']}` double tap while answering (presses {rv.get('presses_ms')} ms, gap {rv.get('gap_ms')} ms): logged {esc(rv.get('logged'))}; "
+                                 f"app said {esc(rv.get('app_said'))}; saved lines {esc(rv.get('saved_lines'))} found at similarity {rv.get('line_similarity')}; "
+                                 f"progress {rv.get('has_progress')}, time {rv.get('has_time')}, go-on {rv.get('has_go_on')}; still paused {rv.get('paused_after')}; "
+                                 f"taken as taps {esc(rv.get('taps_seen'))}.")
                     L.append(f"- `{r['id']}` think-pause ({p.get('via')}): {p.get('quiet_ms')} ms quiet; paused {'ok' if p.get('pause_ok') else 'FAILED'}, "
                              f"resumed {'ok' if p.get('resume_ok') else 'FAILED'}; stayed paused {p.get('stayed_paused')}; app spoke {esc(p.get('app_spoke'))}; "
                              f"app log {esc(p.get('app_log'))}; clock moved {p.get('clock_ms')} ms ({'running' if p.get('clock_running') else 'NOT running'}); "
@@ -254,6 +273,17 @@ def write(run_dir: Path, results: list[dict], bench: dict | None, env: dict) -> 
                     b = st["before_send"]
                     L.append(f"- `{r['id']}` waited {b['ms']} ms before sending: app said {esc(b['app_spoke'])}; reminders {len(b['reminders'])}; "
                              f"sent by itself: {b['sent_by_itself']}.")
+                if st.get("confirm_double"):
+                    c = st["confirm_double"]
+                    L.append(f"- `{r['id']}` double tap while confirming (presses {c.get('presses_ms')} ms, gap {c.get('gap_ms')} ms): logged {esc(c.get('logged'))}; "
+                             f"app said {esc(c.get('app_said'))}; read-back repeated {c.get('repeated')}; still pending {c.get('still_pending')}.")
+                if st.get("forgot"):
+                    f = st["forgot"]
+                    said = "; ".join(f"\"{esc(x['text'])}\" at +{x['after_ms'] / 1000:.1f} s" for x in f.get("app_said") or [])
+                    L.append(f"- `{r['id']}` forgot to send ({f.get('speech_ms')} ms of speech, then silence, no key): app said {said}; "
+                             f"reminder at {ms(f.get('reminder_at_ms'))}, 'bhej raha hoon' at {ms(f.get('auto_say_at_ms'))}, sent chime at "
+                             f"{ms(f.get('sent_chime_at_ms'))} (turn_sent via {f.get('sent_via')}, turn_auto_sent {esc(f.get('auto_sent_log'))}); "
+                             f"sent clip {f.get('clip_ms')} ms (cut {f.get('cut_ms')} ms off the end); heard \"{esc(f.get('heard'))}\".")
             for pc in r.get("parts_check") or []:
                 L.append(f"- `{r['id']}` answer in parts, question {pc['q']}: lines with every part {len(pc['lines_with_all_parts'])}, "
                          f"lines with any part {len(pc['lines_with_a_part'])} ({'ok' if pc['ok'] else 'NOT ok'}): {esc(pc['lines'])}")
@@ -290,7 +320,8 @@ def write(run_dir: Path, results: list[dict], bench: dict | None, env: dict) -> 
         L.append(f"Mode: {r.get('turn_mode')}{' (hands-free)' if r.get('hands_free') else ''} (app ran in {r.get('app_turn_mode')}). "
                  f"Passed: **{'yes' if r.get('passed') else 'no'}**. Finished unaided: **{'yes' if r.get('finished_unaided') else 'no'}**"
                  f" (finished by: {r.get('finished_reason')}). {r.get('secs')} s. "
-                 f"Screens: [setup]({rel}/{r['id']}/setup.png), [exam]({rel}/{r['id']}/exam.png), [sheet]({rel}/{r['id']}/sheet.png).\n")
+                 f"Screens: [setup]({r.get('_run_rel', rel)}/{r['id']}/setup.png), [exam]({r.get('_run_rel', rel)}/{r['id']}/exam.png), "
+                 f"[sheet]({r.get('_run_rel', rel)}/{r['id']}/sheet.png).\n")
         if r.get("error"):
             L.append(f"Error: `{esc(r['error'])}`\n")
         if r.get("interventions"):
@@ -377,7 +408,17 @@ def write(run_dir: Path, results: list[dict], bench: dict | None, env: dict) -> 
 
 
 if __name__ == "__main__":
-    rd = Path(sys.argv[1]).resolve()
-    res = [json.loads((d / "result.json").read_text("utf-8")) for d in sorted(rd.iterdir()) if (d / "result.json").is_file()]
+    # One run directory, or several (run_parallel.sh writes one per scenario group): their results are
+    # merged in scenario order and the report is written into the first directory, named after the
+    # shared prefix ("gpu6" for gpu6_a_ ... gpu6_m_).
+    dirs = [Path(a).resolve() for a in sys.argv[1:]]
+    res = sorted(({**json.loads((d / "result.json").read_text("utf-8")), "_run_rel": rd.relative_to(EVAL_DIR).as_posix()}
+                  for rd in dirs for d in sorted(rd.iterdir()) if (d / "result.json").is_file()), key=lambda r: r.get("id", ""))
+    rd = dirs[0]
     load = lambda n: json.loads((rd / n).read_text("utf-8")) if (rd / n).is_file() else None
-    print(write(rd, res, load("bench.json"), {**(load("env.json") or {}), "run": rd.name}))
+    name = os.path.commonprefix([d.name for d in dirs]).rstrip("_") if len(dirs) > 1 else rd.name
+    env = {**(load("env.json") or {}), "run": name or rd.name}
+    if len(dirs) > 1:   # the groups ran side by side: "in all" = their summed scenario time
+        env["total_secs"] = round(sum(r.get("secs") or 0 for r in res))
+        env["screens_rel"] = f"e2e/{name}_*"
+    print(write(rd, res, load("bench.json"), env))

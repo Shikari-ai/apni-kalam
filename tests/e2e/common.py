@@ -45,6 +45,13 @@ def turn_mode(sc: dict) -> str:
     return "auto" if (sc.get("setup") or {}).get("turnMode") == "auto" else "key"
 
 
+def auto_send_s(sc: dict) -> int:
+    """The setup's "Auto-send after silence" in seconds (docs/ONE_KEY_V2.md): a scenario's
+    setup "autoSend" (10 / 15 / 20 / 30, or 0 / "off"), else the app's default 15 s. 0 = off."""
+    v = (sc.get("setup") or {}).get("autoSend", 15)
+    return 0 if v in (0, "0", "off", False, None) else int(v)
+
+
 def turn_phrases_of(sc: dict) -> dict:
     voice = sc.get("voice", "hi")
     base = {k: list(v) for k, v in TURN_PHRASES[voice].items()}
