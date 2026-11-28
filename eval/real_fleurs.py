@@ -43,9 +43,33 @@ def rows(n: int):
 
 
 def load(p: Path) -> np.ndarray:
-    """FLEURS WAVs are 32-bit float; faster-whisper's decoder reads any format at 16 kHz mono."""
-    from faster_whisper import decode_audio
-    return decode_audio(str(p), sampling_rate=16000)
+    """FLEURS WAVs: 16 kHz mono, 32-bit float (format 3) or 16-bit PCM. Read the RIFF chunks
+    directly so the result never depends on an audio library version."""
+    b = p.read_bytes()
+    if b[:4] != b"RIFF" or b[8:12] != b"WAVE":
+        raise ValueError(f"{p} is not a WAV file")
+    i, fmt, data = 12, None, None
+    while i + 8 <= len(b):
+        cid, size = b[i:i + 4], int.from_bytes(b[i + 4:i + 8], "little")
+        body = b[i + 8:i + 8 + size]
+        if cid == b"fmt ":
+            fmt = (int.from_bytes(body[0:2], "little"), int.from_bytes(body[2:4], "little"),
+                   int.from_bytes(body[4:8], "little"), int.from_bytes(body[14:16], "little"))
+        elif cid == b"data":
+            data = body
+        i += 8 + size + (size & 1)
+    tag, channels, rate, bits = fmt
+    if rate != 16000:
+        raise ValueError(f"{p}: {rate} Hz, expected 16000")
+    if tag == 3 and bits == 32:
+        a = np.frombuffer(data, dtype="<f4")
+    elif tag == 1 and bits == 16:
+        a = np.frombuffer(data, dtype="<i2").astype(np.float32) / 32768.0
+    else:
+        raise ValueError(f"{p}: unsupported WAV format tag={tag} bits={bits}")
+    if channels > 1:
+        a = a.reshape(-1, channels).mean(axis=1)
+    return a.astype(np.float32)
 
 
 def main():
@@ -54,12 +78,17 @@ def main():
     ap.add_argument("--n", type=int, default=100)
     ap.add_argument("--threads", type=int, default=8)
     ap.add_argument("--beam", type=int, default=5)
+    ap.add_argument("--device", default="cpu", choices=["cpu", "cuda"])
+    ap.add_argument("--out", default="real_fleurs")
     a = ap.parse_args()
     data = [(name, ref, load(p)) for name, ref, p in rows(a.n)]
     print(f"{len(data)} real FLEURS Hindi clips, {sum(len(x[2]) for x in data) / 16000 / 60:.1f} min of speech", flush=True)
     table, detail = {}, {}
     for m in a.models:
-        model = WhisperModel(str(ROOT / "models" / m), device="cpu", compute_type="int8", cpu_threads=a.threads)
+        if a.device == "cuda":   # same as the app on a GPU (server/asr.py open_model)
+            model = WhisperModel(str(ROOT / "models" / m), device="cuda", compute_type="int8_float16")
+        else:
+            model = WhisperModel(str(ROOT / "models" / m), device="cpu", compute_type="int8", cpu_threads=a.threads)
         model.transcribe(data[0][2], language="hi", beam_size=1)   # warm-up
         counts, secs, items = [], [], []
         for name, ref, audio in data:
@@ -76,14 +105,14 @@ def main():
         detail[m] = items
         print(m, json.dumps(table[m]), flush=True)
         del model
-    (ROOT / "eval" / "real_fleurs.json").write_text(json.dumps({"settings": vars(a), "table": table, "detail": detail},
+    (ROOT / "eval" / f"{a.out}.json").write_text(json.dumps({"settings": vars(a), "table": table, "detail": detail},
                                                                ensure_ascii=False, indent=1), encoding="utf-8")
     lines = ["# Real human Hindi speech (Google FLEURS hi_in test, CC BY 4.0)", "",
-             f"{len(data)} clips, CPU int8, {a.threads} threads, beam {a.beam}. Lower is better.", "",
+             (f"{len(data)} clips, GPU (CUDA int8_float16), beam {a.beam}. Lower is better." if a.device == "cuda" else f"{len(data)} clips, CPU int8, {a.threads} threads, beam {a.beam}. Lower is better."), "",
              "| Model | WER strict | WER folded | CER folded | Median s/clip | p90 s/clip |", "|---|---|---|---|---|---|"]
     for m, t in table.items():
         lines.append(f"| {m} | {t['wer_strict']:.1%} | {t['wer_folded']:.1%} | {t['cer_folded']:.1%} | {t['median_s']} | {t['p90_s']} |")
-    (ROOT / "eval" / "real_fleurs.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (ROOT / "eval" / f"{a.out}.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines))
 
 
