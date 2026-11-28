@@ -79,15 +79,33 @@ function normalizeStt(r) {
     lang: r.lang, duration: r.duration, ms: r.ms,
     dropped: !!r.dropped, drop_reason: r.drop_reason ?? null,
     no_speech_prob: r.no_speech_prob, avg_logprob: r.avg_logprob,
+    // Second listen with the command vocabulary (short answers only): used to spot
+    // "Kalam, ..." commands, never written into her answer.
+    alt: typeof r.alt_text === 'string' ? r.alt_text : '',
   };
+}
+
+// The app's last spoken line, so the ear can drop it if the mic caught our own voice.
+let lastSpoken = '';
+
+// Safety guard for the command-vocabulary listen: only a transcript whose FIRST word is
+// already roughly "Kalam" (K-sound first, at most two sound classes off K-L-M, e.g.
+// "Kanan", "कोलम") may be read as a command. A real answer ("चार कक्ष") never becomes one.
+function roughlyKalam(text) {
+  const L = mods.lang;
+  if (!text || !L?.tokens || !L?.soundSkeleton || !L?.editDistance) return false;
+  const first = L.tokens(text)[0] || '';
+  const s = L.soundSkeleton(first);
+  return s.length >= 2 && s[0] === 'K' && L.editDistance(s, 'KLM') <= 2;
 }
 
 // The ear. input = the clip from audio.js (or a WAV); mode = answer | reply | command.
 async function transcribe(input, mode, lang, onWait) {
   lang = lang || exam?.lang || 'hi';
-  if (stt) return normalizeStt(await stt.transcribe(input, { lang, mode, onWait }));
+  if (stt) return normalizeStt(await stt.transcribe(input, { lang, mode, onWait, echo: lastSpoken }));
   const wav = input?.wav || input;
   const q = new URLSearchParams({ lang, mode });
+  if (lastSpoken) q.set('echo', lastSpoken.slice(0, 300));
   const until = Date.now() + STT_WAIT_MS;
   for (;;) {
     const r = await fetch('/api/stt?' + q, { method: 'POST', headers: { 'Content-Type': 'audio/wav' }, body: wav });
@@ -573,6 +591,7 @@ async function speak(text, rate) {
   if (!text) return;
   speaking = true;
   spokeInBatch = true;
+  lastSpoken = text;
   view.saying = text;
   renderSoon();
   try {
@@ -701,9 +720,17 @@ async function processWav(wav, mode, clip = null) {
     res = normalizeStt({ dropped: true, drop_reason: 'stt_error: ' + (e.code || e.message) });
   } finally { audio?.stopTicking?.(); }
 
-  const text = res.text;
+  let text = res.text;
   let cmd = null;
   try { cmd = text && mods.lang?.parseCommand ? mods.lang.parseCommand(text) : null; } catch { cmd = null; }
+  // The first listen missed a command ("कोलम लेक्स्ट सबाल") but the command-vocabulary
+  // listen heard a real one: it was a command, so use that text. If it is not a known
+  // command, her words stay exactly as first heard.
+  if ((!cmd || cmd.cmd === 'unknown') && res.alt && !res.dropped && roughlyKalam(text)) {
+    let altCmd = null;
+    try { altCmd = mods.lang?.parseCommand ? mods.lang.parseCommand(res.alt) : null; } catch { altCmd = null; }
+    if (altCmd && altCmd.cmd !== 'unknown') { cmd = altCmd; text = res.alt; }
+  }
   const kind = practice ? 'practice' : cmd ? 'command' : mode;
   const clipId = wav ? await uploadClip(wav, kind) : null;
   let unsure = [];

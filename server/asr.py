@@ -41,6 +41,24 @@ NO_SPEECH_PROB = 0.6
 LOW_LOGPROB = -1.0
 MAX_COMPRESSION = 2.4
 MAX_PROMPT_CHARS = 400
+MIN_CR_CHARS = 30          # compression-ratio loop check only for segments longer than this
+ALT_MAX_SECONDS = 4.0      # answers this short also get a command-vocabulary pass (alt_text)
+
+# Vocabulary prompts for the two small-vocabulary modes (used when the caller sends none).
+VOCAB_PROMPT = {
+    "reply": {
+        "hi": "सही है। गलत है। हाँ, सही है। नहीं, गलत।",
+        "en": "Yes, correct. No, wrong. Sahi hai. Galat.",
+    },
+    "command": {
+        "hi": ("कलम, अगला सवाल। कलम, पिछला सवाल। कलम, सवाल दोबारा। कलम, पढ़ के सुनाओ। "
+               "कलम, लास्ट लाइन हटाओ। कलम, कितना टाइम बचा। कलम, मदद। कलम, एग्ज़ाम ख़त्म। "
+               "कलम, रुको। कलम, सुनो। कलम, लिखो। सही है। गलत।"),
+        "en": ("Kalam, next question. Kalam, previous question. Kalam, read it back. "
+               "Kalam, delete last line. Kalam, how much time is left. Kalam, help. "
+               "Kalam, finish the exam. Kalam, ruko. Kalam, suno. Kalam, likho."),
+    },
+}
 
 
 class BadAudio(ValueError):
@@ -255,7 +273,10 @@ def judge(segments: list[dict], prompt: str | None = None, echo: str | None = No
     text = " ".join(s["text"].strip() for s in kept).strip()
     if not kept or not text:
         return [], "no_speech"
-    if any(fair_compression_ratio(s["text"].strip()) > MAX_COMPRESSION for s in kept):
+    # A repeating loop needs some length to show; short phrases ("कलम, एग्ज़ाम ख़त्म")
+    # compress oddly and were wrongly dropped, so only judge segments of real length.
+    if any(len(s["text"].strip()) > MIN_CR_CHARS and fair_compression_ratio(s["text"].strip()) > MAX_COMPRESSION
+           for s in kept):
         return [], "compression_ratio"
     if is_hallucination(text):
         return [], "hallucination"
@@ -295,21 +316,26 @@ def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
         return done(dropped=True, drop_reason="too_quiet")
 
     prompt = (prompt or "").strip()[:MAX_PROMPT_CHARS] or None
-    with _run_lock:
+    # Replies and commands come from a tiny vocabulary: telling Whisper which words to
+    # expect fixes most mishearings ("कोलम लेक्स्ट सबाल" -> "कलम, नेक्स्ट सवाल"). This
+    # vocabulary prompt is ours, so it must not count as "she only repeated the prompt".
+    vocab = VOCAB_PROMPT.get(mode, {}).get(lang) if prompt is None else None
+
+    def run(initial_prompt, beam):
         segments, _info = model.transcribe(
             audio,
             language=lang,                     # forced: never auto-detect mid-exam
             task="transcribe",
-            beam_size=BEAM[mode],
+            beam_size=beam,
             best_of=1,
             temperature=0.0,                   # deterministic; a loop is dropped, not resampled
             vad_filter=True,
             word_timestamps=True,
             condition_on_previous_text=False,
-            initial_prompt=prompt,
+            initial_prompt=initial_prompt,
             no_speech_threshold=None,          # we apply Whisper's silence rule ourselves (judge)
         )
-        segs = [{
+        return [{
             "text": s.text, "no_speech_prob": float(s.no_speech_prob),
             "avg_logprob": float(s.avg_logprob), "n_tokens": len(s.tokens),
             "words": [{"w": w.word.strip(), "p": round(float(w.probability), 3),
@@ -317,8 +343,20 @@ def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
                       for w in (s.words or []) if w.word.strip()],
         } for s in segments]
 
+    alt_text = None
+    with _run_lock:
+        segs = run(prompt or vocab, BEAM[mode])
+        # A short answer may really be a command ("Kalam, agla sawaal"). Listen to it a
+        # second time with the command vocabulary; the client uses alt_text ONLY to spot
+        # commands. Her answer words always come from the first pass, untouched.
+        if mode == "answer" and out["duration"] <= ALT_MAX_SECONDS:
+            alt = run(VOCAB_PROMPT["command"].get(lang), 1)
+            alt_text = " ".join(s["text"].strip() for s in alt).strip() or None
+
     nsp = max((s["no_speech_prob"] for s in segs), default=0.0)
     kept, reason = judge(segs, prompt=prompt, echo=echo)
+    if alt_text:
+        out["alt_text"] = alt_text
     scored = kept or segs
     n_tok = sum(max(1, s["n_tokens"]) for s in scored)
     avg_lp = sum(s["avg_logprob"] * max(1, s["n_tokens"]) for s in scored) / n_tok if scored else 0.0

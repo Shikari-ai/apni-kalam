@@ -486,6 +486,8 @@ export async function serverTranscribe(wav, o = {}) {
   const timeoutMs = o.timeoutMs ?? Math.max(90000, wavDuration(wav) * 3000);
   const qs = new URLSearchParams({ lang, mode });
   if (prompt) qs.set('prompt', prompt);
+  // The app's own last spoken line: the server drops a transcript that only repeats it (echo).
+  if (o.echo) qs.set('echo', String(o.echo).slice(0, 300));
   const url = api('/api/stt') + '?' + qs.toString();
   const body = typeof Blob !== 'undefined' && wav instanceof Blob ? wav : new Blob([wav], { type: 'audio/wav' });
   const t0 = Date.now();

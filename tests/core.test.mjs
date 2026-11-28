@@ -1170,3 +1170,20 @@ test('every spoken key exists in both languages and matches t()', () => {
   }
   assert.ok(used.size >= 45, `only ${used.size} keys exercised`);
 });
+
+// Regression (virtual-student run, 2026-11-28): real Whisper mishearings of commands.
+test('parseCommand: misheard commands from the e2e run are understood by sound', () => {
+  assert.equal(parseCommand('कलम अगलां सबाल')?.cmd, 'next');
+  assert.equal(parseCommand('कोलम लेक्स्ट्सबाल')?.cmd, 'next');
+  assert.equal(parseCommand('कोलम नेक्स्ट सबाल')?.cmd, 'next');
+  assert.equal(parseCommand('Kellem, read answer.')?.cmd, 'read');
+  assert.equal(parseCommand('कलम, एग्ज़ाम ख़त्म')?.cmd, 'finish');
+});
+
+test('parseCommand: sound matching never turns ordinary words into dangerous commands', () => {
+  assert.notEqual(parseCommand('खलम बड़द करो')?.cmd, 'finish'); // बड़द must not sound like बंद
+  assert.notEqual(parseCommand('column of water rises')?.cmd, 'delete'); // rises is not erase
+  assert.equal(parseCommand('कमल का फूल'), null);
+  assert.equal(parseCommand('close the door'), null);
+  assert.equal(parseCommand('चार कक्ष होते हैं'), null);
+});

@@ -959,7 +959,8 @@ def sheet_checks(page, sid: str | None, base: str, out: Path, expect_lpq: dict) 
         idx = with_clip[0]
         page.locator("#sheet-body li.line").nth(idx).click()
         page.wait_for_timeout(500)
-        t_end = time.time() + 12
+        # Long enough for a long key-mode sentence (think-pauses make 15-60 s clips) plus her reply.
+        t_end = time.time() + 75
         played: list = []
         while time.time() < t_end:
             evs = page.evaluate("(a) => window.__student.events.slice(a)", ev0)

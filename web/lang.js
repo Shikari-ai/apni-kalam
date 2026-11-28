@@ -285,15 +285,61 @@ const WAKE = setOf(['kalam', 'qalam', 'calm', 'column', 'kalm', 'callum', 'क�
 const LEAD_FILLERS = setOf(['um', 'umm', 'uh', 'hmm', 'hm', 'ok', 'okay', 'oh', 'acha', 'achha', 'accha', 'अच्छा', 'हम्म', 'ओके', 'उम']);
 const MAX_COMMAND_WORDS = 6; // longer than this after "Kalam" = she is dictating
 
+// ---------------------------------------------------------------------------
+// Sound skeleton: the consonants of a word as sound classes, vowels dropped, in
+// either script. Whisper spells the same sound many ways (कलम, कोलम, खलम, Callum,
+// Kellem, Colum all -> "KLM"; सवाल, सबाल, sawaal -> "SBL"). Used ONLY for the wake
+// word and command keywords, never for her answer words.
+// ---------------------------------------------------------------------------
+const DEV_SOUND = {
+  'क': 'K', 'ख': 'K', 'ग': 'G', 'घ': 'G', 'च': 'C', 'छ': 'C', 'ज': 'J', 'झ': 'J', 'ट': 'T', 'ठ': 'T',
+  'ड': 'D', 'ढ': 'D', 'ण': 'N', 'त': 'T', 'थ': 'T', 'द': 'D', 'ध': 'D', 'न': 'N', 'प': 'P', 'फ': 'P',
+  'ब': 'B', 'भ': 'B', 'म': 'M', 'र': 'R', 'ल': 'L', 'ळ': 'L', 'व': 'B', 'श': 'S', 'ष': 'S', 'स': 'S',
+};
+const LAT_DIGRAPH = [['ch', 'C'], ['sh', 'S'], ['th', 'T'], ['dh', 'D'], ['kh', 'K'], ['gh', 'G'], ['ph', 'P'],
+  ['bh', 'B'], ['ck', 'K'], ['qu', 'K'], ['x', 'KS']];
+const LAT_SOUND = { k: 'K', c: 'K', q: 'K', g: 'G', j: 'J', z: 'J', t: 'T', d: 'D', n: 'N', p: 'P', f: 'P',
+  b: 'B', v: 'B', w: 'B', m: 'M', r: 'R', l: 'L', s: 'S' };   // vowels, h and y carry no class
+
+// keepNasal: the anusvara (ं) counts as N. Keywords are indexed WITH it (बंद = B-N-D, so
+// "बड़द" B-D can never become "band"); a heard word is tried with and without it
+// (Whisper adds a stray ं: "अगलां" -> G-L = agla).
+export function soundSkeleton(word, keepNasal = false) {
+  let w = normalize(word);
+  let out = '';
+  if (/[ऀ-ॿ]/.test(w)) {
+    for (const ch of w) {
+      if (DEV_SOUND[ch]) out += DEV_SOUND[ch];
+      else if (keepNasal && ch === 'ं') out += 'N';
+    }
+  } else {
+    for (const [d, c] of LAT_DIGRAPH) w = w.split(d).join(c);
+    for (const ch of w) out += /[A-Z]/.test(ch) ? ch : (LAT_SOUND[ch] || '');
+  }
+  return out.replace(/(.)\1+/g, '$1'); // "maddad" -> MD, "sawwal" -> SBL
+}
+
+// Sounds like "Kalam": K-L-M (column: K-L-M-N), or one class off but still starting with K.
+// "Kamal" (K-M-L) and "kal" (K-L) do not wake.
+export function soundsLikeKalam(word) {
+  const s = soundSkeleton(tokens(word)[0] ?? '');
+  if (s === 'KLM' || s === 'KLMN') return true;
+  // must keep the M ("close" K-L-S is not Kalam) and not be "Kamal" (K-M-L)
+  return s.length >= 3 && s.length <= 4 && s[0] === 'K' && s.includes('M') && s !== 'KML'
+    && editDistance(s, 'KLM') <= 1;
+}
+
 export function isWakeWord(word) {
   const w = tokens(word)[0] ?? ''; // "Kalam," -> "kalam"
   if (WAKE.has(w)) return true;
   const n = Array.from(w).length;
-  if (n < 4) return false; // keeps "kal" / "कल" (yesterday, tomorrow) from waking
-  for (const k of WAKE) {
-    if (Math.abs(Array.from(k).length - n) <= 1 && editDistance(w, k) <= 1) return true;
+  if (n < 3) return false; // keeps "kal" / "कल" (yesterday, tomorrow) from waking
+  if (n >= 4) {
+    for (const k of WAKE) {
+      if (Math.abs(Array.from(k).length - n) <= 1 && editDistance(w, k) <= 1) return true;
+    }
   }
-  return false;
+  return soundsLikeKalam(w);
 }
 
 // Word lists per idea, both scripts, incl. English words Whisper writes in
@@ -338,12 +384,59 @@ for (const [idea, list] of Object.entries(CONCEPT_WORDS)) {
 const FUZZY = [...CONCEPTS.entries()].filter(([k]) => /^[a-z]{5,}$/.test(k));
 const NONE = new Set();
 
-function conceptsOf(word) {
+// Sound skeleton -> ideas, for keywords Whisper misspells ("अगलां", "सबाल", "लेक्स्ट").
+// Skeletons shared by common non-command words are left out so they never fire.
+// Only skeletons of 3+ sound classes match by sound (two-class ones collide with ordinary
+// words: "rises" ~ erase), plus a short list of two-class keywords Whisper keeps mangling.
+const SKEL_SHORT_OK = new Set(['GL']);   // agla / अगला / अगले
+const SKEL_CONCEPTS = new Map();
+for (const [k, ideas] of CONCEPTS) {
+  const s = soundSkeleton(k, true);
+  if (s.length < 3 && !SKEL_SHORT_OK.has(s)) continue;
+  if (!SKEL_CONCEPTS.has(s)) SKEL_CONCEPTS.set(s, new Set());
+  for (const i of ideas) SKEL_CONCEPTS.get(s).add(i);
+}
+
+function conceptsByExact(word) {
   const hit = CONCEPTS.get(word);
   if (hit) return hit;
   if (/^[a-z]{5,}$/.test(word) && !FILLER.has(word)) {
     for (const [k, ideas] of FUZZY) {
       if (Math.abs(k.length - word.length) <= 1 && editDistance(k, word) <= 1) return ideas;
+    }
+  }
+  return NONE;
+}
+
+function conceptsBySound(word) {
+  if (FILLER.has(word)) return NONE;
+  for (const s of new Set([soundSkeleton(word, true), soundSkeleton(word, false)])) {
+    if (s.length < 3 && !SKEL_SHORT_OK.has(s)) continue;
+    const hit = SKEL_CONCEPTS.get(s);
+    if (hit) return hit;
+    if (s.length >= 4) {                     // one class off, long skeletons only ("लेक्स्ट" ~ next)
+      for (const [k, ideas] of SKEL_CONCEPTS) {
+        // never reach "finish" by a near miss: ending the exam needs a clear word
+        if (k.length >= 4 && editDistance(k, s) <= 1 && !ideas.has('END')) return ideas;
+      }
+    }
+  }
+  return NONE;
+}
+
+function conceptsOf(word) {
+  const exact = conceptsByExact(word);
+  if (exact !== NONE) return exact;
+  const bySound = conceptsBySound(word);
+  if (bySound !== NONE) return bySound;
+  // Two command words run together by Whisper ("लेक्स्टसबाल" = next + sawaal).
+  const ch = Array.from(word);
+  if (ch.length >= 6) {
+    for (let i = 2; i <= ch.length - 2; i++) {
+      const a = ch.slice(0, i).join(''), b = ch.slice(i).join('');
+      const ia = conceptsByExact(a) !== NONE ? conceptsByExact(a) : conceptsBySound(a);
+      const ib = conceptsByExact(b) !== NONE ? conceptsByExact(b) : conceptsBySound(b);
+      if (ia !== NONE && ib !== NONE) return new Set([...ia, ...ib]);
     }
   }
   return NONE;
