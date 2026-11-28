@@ -23,23 +23,43 @@ calibrates in the noisy room.
 
 **Microphone.** `tests/e2e/fake_mic.js` replaces `navigator.mediaDevices.getUserMedia` (Playwright init
 script) with a track from a MediaStreamAudioDestinationNode the harness feeds. Everything after that is
-the app's real pipeline: AudioWorklet resampler, energy VAD with calibrated floor, echo gate, WAV upload,
-server faster-whisper. The room echo: every app node connected to an AudioContext destination is tapped
-and fed back into the mic after 50 ms at -10 dB (a laptop speaker, no hardware echo cancellation: the
-fake track has none). Chrome runs headless (`channel="chrome"`, fresh temporary profile, mic permission
-granted, `--autoplay-policy=no-user-gesture-required`, `--mute-audio`).
+the app's real pipeline: AudioWorklet resampler, energy VAD with calibrated floor, echo gate, key-mode
+sentence buffer and segment checks, WAV upload, server faster-whisper. The room echo: every app node
+connected to an AudioContext destination is tapped and fed back into the mic after 50 ms at -10 dB (a
+laptop speaker, no hardware echo cancellation: the fake track has none). Chrome runs headless
+(`channel="chrome"`, fresh temporary profile, mic permission granted,
+`--autoplay-policy=no-user-gesture-required`, `--mute-audio`).
+
+**Turn ending (setup option).** *Key mode* (the app's default, `docs/ONE_KEY_SPEC.md`): after her
+answer or Kalam command she waits 0.3-0.9 s, then HOLDS Space for 1.2 s (the app's threshold is 1.0 s);
+a TAP is 150 ms. These are real key events (Playwright `keyboard.down("Space")` / `keyboard.up`, no
+repeat), sent only when the app is not talking, beeping or transcribing (a press while Kalam talks
+only interrupts it). She checks the app's log for `turn_sent` / `think_paused` / `think_resumed`; a hold
+that did nothing is retried (at most 3 times) and reported. Replies ("sahi hai", "galat") and the practice
+round end on quiet by themselves. A *hands-free* scenario never presses a key: "कलम, रुको" pauses,
+"कलम, सुनो" resumes, "कलम, लिखो" sends, each said after 1.2 s of quiet (the app cuts speech into segments
+at 800 ms) and rephrased if it did not take effect within 5 s ("कलम, चलो", "कलम, भेजो"); she then keeps
+using what worked. *Automatic mode*: the old flow, 1.5 s of quiet ends every sentence, no key at all.
+`kalamDebug.key/utter/inject` are used only in the scenario labelled LOGIC-ONLY.
 
 **Policy.** The student reads `window.kalamDebug.state()` (read only) and the `#debug` panel's `mic=`
 flag and speaks only when the app listens with the mic open, after a 0.5-2 s human delay (seeded).
-She says "sahi hai" when the read-back is within folded WER 0.25 of what she said, otherwise
-"galat" and says the sentence again (after the third galat she accepts "write it marked unsure").
-A command the app writes as an answer, or a Kalam question she did not ask for, gets a "galat"/"nahi",
-then she rephrases (each command step lists 1-3 phrasings). If the app does not understand her reply
-it asks again and she uses her second phrasing ("गलत है" -> "नहीं, गलत है"). If nothing at all comes
-back (dropped clip) she waits 3 s, then repeats. The only clicks are the invigilator's (setup form,
-Start). If the exam cannot end by voice, the harness ends it like an invigilator (Esc, End exam) to get
-the sheet; such a run is NOT "finished unaided". `kalamDebug.inject/utter` is used only in the
-scenario labelled LOGIC-ONLY.
+She says "sahi hai" when the read-back is within folded WER 0.25, or folded CER 0.15 (she hears it, so
+"इसमें" / "इस में" sound alike), of what she said, otherwise "galat" and says the sentence again (after the
+third galat she accepts "write it marked unsure"). A read-back that contains one of her spoken turn
+commands gets a "galat". A command the app writes as an answer, or a Kalam question she did not ask
+for, gets a "galat"/"nahi", then she rephrases (each command step lists 1-3 phrasings). If the app does
+not understand her reply it asks again and she uses her second phrasing ("गलत है" -> "नहीं, गलत है").
+If nothing at all comes back (dropped clip) she waits 3 s, then repeats. The only clicks are the
+invigilator's (setup form, Start). If the exam cannot end by voice, the harness ends it like an
+invigilator (Esc, End exam) to get the sheet; such a run is NOT "finished unaided".
+
+**Think-pause checks** (`i_key_think_pause`, `j_voice_controls`). From the end of "रुक गया। सोचिए।" to
+her resume press, every 200 ms: the sentence must stay think-paused, the app must not speak, beep or
+log a reminder / warning / reply / command, and the exam clock (`remainingMs`) must fall by the wall
+time (+-1.5 s) with the timer running. The sent clip must be shorter than the pause (the pause is not
+recorded) and exactly one saved line on that question must contain every part (folded partial
+similarity >= 0.6 per part).
 
 **WER.** `wer_folded` (headline): both texts transliterated to loose Latin (Devanagari -> Hunterian-style,
 final schwa dropped), folded (kh->k, th->t, ph/f->f, aa->a, ee->i, oo->u, c/q->k, w->v, z->j, y->i,
@@ -47,17 +67,18 @@ doubled letters), then words match when equal or, for 4+ letters, within an edit
 of the longer word. So "Photosynthesis" = "फोटोसिंथेसिस" and पढ़/पड़ spelling variants are not errors.
 `wer_strict`: same script, light normalisation only (case, punctuation, danda, nukta, chandrabindu).
 `cer_folded`: character error rate of the folded text without spaces. Saved WER = saved lines vs the
-sentence she said for that clip (lines matched by clip id). Raw WER = the ear's first transcript of
-every answer attempt.
+sentence she said for that clip (lines matched by clip id; a key-mode sentence said in parts counts
+as one sentence). Raw WER = the ear's first transcript of every answer attempt.
 
-**Latency.** Turn latency = end of her answer clip -> first sample of the app's read-back
-(AudioBufferSourceNode.start of the TTS buffer, hooked in the page). It includes the VAD's 1.5 s
-end-of-speech wait ("endpoint"), the upload, Whisper ("server STT") and TTS. Reply latency = end of her
-reply -> the next earcon or speech.
+**Latency.** Turn latency = the moment her sentence ended -> first sample of the app's read-back
+(AudioBufferSourceNode.start of the TTS buffer, hooked in the page). Key mode: from the "sent" chime
+(her hold reaching the threshold), so it is upload + Whisper ("server STT") + TTS; "her last word ->
+read-back" adds her pause and the hold. Automatic mode: from the end of her speech, so it includes the
+VAD's 1.5 s end-of-speech wait ("endpoint"). Reply latency = end of her reply -> the next earcon or speech.
 
 **Echo hits.** A transcript (2+ words) that matches (folded partial similarity >= 0.7) a prompt the app
-spoke in the 45 s before her utterance (or before the request, for a clip she never said) and is not
-what she said.
+spoke in the 45 s before her utterance (for a key-mode sentence: up to its send), or before the request
+for a clip she never said, and is not what she said.
 """
 
 LIMITS = """\
@@ -69,6 +90,9 @@ LIMITS = """\
 - No real acoustics: the echo is a delayed, attenuated copy of the app's output; noise is mixed digitally;
   no AGC/noise-suppression/echo-cancellation (the fake track bypasses Chrome's audio processing).
 - Chrome runs headless and muted; audio timing comes from Web Audio events, not a loudspeaker.
+- Space presses are synthetic key events (Chrome DevTools protocol) to the page, timed in Python
+  (+-20 ms); there is no physical keyboard, key bounce or a student fumbling for the key. The on-screen
+  button (pointer timing) is not exercised.
 - The student judges read-backs from the app's text state (what the app will say), not by listening.
 - One STT server is shared; scenarios run one after another. Another builder rebuilding the container
   mid-run makes a scenario fail with a connection error (it is retried once).
@@ -87,6 +111,11 @@ def esc(s) -> str:
     return str(s if s is not None else "").replace("|", "\\|").replace("\n", " ")
 
 
+def frac(d: dict | None, a: str, b: str) -> str:
+    d = d or {}
+    return f"{d.get(a, 0)}/{d.get(b, 0)}" if d.get(b) else "-"
+
+
 def write(run_dir: Path, results: list[dict], bench: dict | None, env: dict) -> tuple[Path, Path]:
     run_dir = Path(run_dir)
     rel = run_dir.relative_to(EVAL_DIR).as_posix()
@@ -101,20 +130,27 @@ def write(run_dir: Path, results: list[dict], bench: dict | None, env: dict) -> 
              f"container `{env.get('container', '?')}`; ear `{(h.get('asr') or {}).get('model')}`, voices `{(h.get('tts') or {}).get('voices')}`.\n")
     L.append("Re-run unattended: `python tests/e2e/run_all.py` (one scenario: `--only c_`; rebuild the app first: `--build`). "
              f"Screenshots, traces and per-scenario JSON: `eval/{rel}/<scenario>/`.\n")
+    n_key = sum(1 for r in voice_results if r.get("turn_mode") == "key")
     L.append(f"**{n_pass}/{len(results)} scenarios passed. {n_unaided}/{len(voice_results)} voice scenarios finished unaided** "
-             "(only speech after Start).\n")
+             f"(only speech and the student's own Space key after Start; {n_key} in key mode, "
+             f"{len(voice_results) - n_key} in automatic mode).\n")
     L.append("## Summary\n")
-    L.append("| Scenario | Passed | Unaided | Saved WER folded / strict | Raw ear WER | Echo hits | Turn latency (median) | Retries | Console errors | Time |")
-    L.append("|---|---|---|---|---|---|---|---|---|---|")
+    L.append("| Scenario | Mode | Passed | Unaided | Saved WER folded / strict | Raw ear WER | Replies understood | Commands understood | "
+             "Turn controls (voice) | Echo hits | Turn latency (median) | Retries | Time |")
+    L.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     for r in results:
         m = r.get("metrics") or {}
         ws, wr = m.get("wer_saved") or {}, m.get("wer_raw_answers") or {}
         lat = (m.get("turn_latency_ms") or {}).get("median")
-        L.append(f"| `{r['id']}` | {'yes' if r.get('passed') else '**no**'} | {'yes' if r.get('finished_unaided') else '**no**'} | "
+        mode = "logic" if r.get("logic_only") else (r.get("turn_mode") or "?") + (" (hands-free)" if r.get("hands_free") else "")
+        L.append(f"| `{r['id']}` | {mode} | {'yes' if r.get('passed') else '**no**'} | {'yes' if r.get('finished_unaided') else '**no**'} | "
                  f"{pct(ws.get('wer_folded'))} / {pct(ws.get('wer_strict'))} | {pct(wr.get('wer_folded'))} | "
-                 f"{len(m.get('echo_hits') or []) if m else '-'} | {ms(lat)} | {r.get('retries', '-')} | "
-                 f"{len(r.get('console_errors') or [])} | {r.get('secs', '-')} s |")
+                 f"{frac(m.get('replies'), 'heard_as_said', 'said')} | {frac(m.get('commands'), 'understood', 'said')} | "
+                 f"{frac(m.get('turn_commands'), 'understood', 'said')} | "
+                 f"{len(m.get('echo_hits') or []) if m else '-'} | {ms(lat)} | {r.get('retries', '-')} | {r.get('secs', '-')} s |")
     L.append("")
+    L.append("Turn latency: key mode from the \"sent\" chime, automatic mode from the end of her speech (see Method). "
+             "Commands understood = Kalam commands (incl. the practice one) the app parsed as the one she meant, per utterance.\n")
     fails = [(r["id"], r.get("fail_reasons") or []) for r in results if not r.get("passed")]
     if fails:
         L.append("## Why scenarios failed\n")
@@ -124,7 +160,7 @@ def write(run_dir: Path, results: list[dict], bench: dict | None, env: dict) -> 
 
     # automatic findings
     L.append("## Automatic findings (from all scenarios)\n")
-    near, unreplied, nofb, echo, drops = [], [], [], [], []
+    near, unreplied, echo, drops, wrong_cmd = [], [], [], [], []
     for r in voice_results:
         m = r.get("metrics") or {}
         for e in m.get("echo_hits") or []:
@@ -132,18 +168,41 @@ def write(run_dir: Path, results: list[dict], bench: dict | None, env: dict) -> 
         for d in m.get("dropped_student_utterances") or []:
             drops.append((r["id"], d))
         for c in m.get("commands_heard") or []:
-            pass
+            if c.get("parsed") not in (None, "unknown", "answer", "dropped", c.get("expect")):
+                wrong_cmd.append((r["id"], c))
         for st in r.get("steps") or []:
             if st.get("do") in ("command", "finish") and not st.get("ok"):
                 near.append((r["id"], st.get("text"), st.get("heard"), st.get("parsed")))
-        if (r.get("metrics") or {}).get("no_feedback"):
-            nofb.append((r["id"], r["metrics"]["no_feedback"]))
         rep = (m.get("replies") or {})
         if rep.get("said"):
             unreplied.append((r["id"], rep.get("heard_as_said"), rep.get("said")))
     L.append(f"- Echo hits (the app transcribed its own voice): **{len(echo)}**" + ("" if not echo else ": " + "; ".join(f"`{i}` {esc(e.get('heard') or e.get('saved_line'))}" for i, e in echo)))
-    L.append("- Replies understood as meant (yes/no reached the machine as yes/no): " +
+    tot_r = sum(b for _, _, b in unreplied)
+    ok_r = sum(a for _, a, _ in unreplied)
+    L.append(f"- Replies understood as meant (yes/no reached the machine as yes/no): **{ok_r}/{tot_r}**: " +
              ", ".join(f"`{i}` {a}/{b}" for i, a, b in unreplied))
+    mis = {}
+    for r in voice_results:
+        for x in ((r.get("metrics") or {}).get("replies") or {}).get("misheard") or []:
+            mis.setdefault((x["said"], x.get("heard") or "(dropped)"), []).append(r["id"])
+    if mis:
+        L.append("  - Misheard replies (said -> heard, times): " + "; ".join(f"\"{esc(a)}\" -> \"{esc(b)}\" x{len(v)}" for (a, b), v in sorted(mis.items(), key=lambda kv: -len(kv[1]))))
+    tot_c = sum(((r.get("metrics") or {}).get("commands") or {}).get("said", 0) for r in voice_results)
+    ok_c = sum(((r.get("metrics") or {}).get("commands") or {}).get("understood", 0) for r in voice_results)
+    L.append(f"- Kalam commands understood as meant: **{ok_c}/{tot_c}** utterances.")
+    if wrong_cmd:
+        L.append("- Commands parsed as a DIFFERENT command than she said (the app did the wrong thing): " +
+                 "; ".join(f"`{i}` \"{esc(c['said'])}\" heard \"{esc(c['heard'])}\" -> {c['parsed']} (meant {c['expect']})" for i, c in wrong_cmd))
+    tc_all = [(r["id"], x) for r in voice_results for x in (((r.get("metrics") or {}).get("turn_commands") or {}).get("heard") or [])]
+    if tc_all:
+        ok_t = sum(1 for _, x in tc_all if x.get("ok"))
+        L.append(f"- Spoken turn controls (Kalam ruko / suno / likho) that took effect: **{ok_t}/{len(tc_all)}**: " +
+                 "; ".join(f"\"{esc(x['said'])}\" heard {esc(x.get('heard'))} {'ok' if x.get('ok') else 'NOT understood'}" for _, x in tc_all))
+    keys_bad = [(r["id"], k) for r in voice_results for k in (((r.get("metrics") or {}).get("keys") or {}).get("no_effect") or [])]
+    holds = sum(((r.get("metrics") or {}).get("keys") or {}).get("holds", 0) for r in voice_results)
+    taps = sum(((r.get("metrics") or {}).get("keys") or {}).get("taps", 0) for r in voice_results)
+    L.append(f"- Space presses: {holds} holds, {taps} taps; presses that did nothing: **{len(keys_bad)}**" +
+             ("" if not keys_bad else ": " + "; ".join(f"`{i}` {k['kind']} ({esc(k.get('why'))}, state {k.get('state')}, registered {k.get('registered')})" for i, k in keys_bad)))
     nr = [(r["id"], t) for r in voice_results for t in ((r.get("metrics") or {}).get("vad_misses") or [])]
     if nr:
         L.append("- No transcription request within 7 s after she spoke (VAD missed her, or was still capturing a long clip): " +
@@ -152,6 +211,9 @@ def write(run_dir: Path, results: list[dict], bench: dict | None, env: dict) -> 
     if long_clips:
         L.append("- Clips that ran to the VAD's 30 s cap (end of speech never detected): " +
                  "; ".join(f"`{i}` heard \"{esc(p)}\"" for i, p in long_clips))
+    sil = [(r["id"], t) for r in voice_results for t in ((r.get("metrics") or {}).get("silent_command_checks") or [])]
+    if sil:
+        L.append("- Key-mode command checks of audio she never said (noise or echo): " + "; ".join(f"`{i}` \"{esc(t)}\"" for i, t in sil))
     if drops:
         L.append("- Student utterances dropped by the server filters: " + "; ".join(f"`{i}` \"{esc(d['said'])}\" ({d['reason']})" for i, d in drops))
     nf = [(r["id"], u) for r in voice_results for u in (r.get("no_feedback_utts") or [])]
@@ -168,10 +230,40 @@ def write(run_dir: Path, results: list[dict], bench: dict | None, env: dict) -> 
                      ", ".join(f"\"{esc(b['heard'])}\"" for b in miss[:12]))
     L.append("")
 
+    # one-key turns
+    keyed = [r for r in voice_results if r.get("turn_mode") == "key"]
+    if keyed:
+        L.append("## One-key turns (key mode)\n")
+        L.append("| Scenario | Holds / taps | Sent by key / voice | Think-pauses (key / voice) | 'Hold Space to send' reminders | Send -> read-back | Her last word -> read-back |")
+        L.append("|---|---|---|---|---|---|---|")
+        for r in keyed:
+            m = r.get("metrics") or {}
+            k, te, tl = m.get("keys") or {}, m.get("turn_events") or {}, m.get("turn_latency_ms") or {}
+            L.append(f"| `{r['id']}` | {k.get('holds', 0)} / {k.get('taps', 0)} | {te.get('turn_sent/key', 0)} / {te.get('turn_sent/voice', 0)} | "
+                     f"{te.get('think_paused/key', 0)} / {te.get('think_paused/voice', 0)} | {te.get('turn_reminder/silence', 0) + te.get('turn_reminder/full', 0)} | "
+                     f"{ms(tl.get('median'))} | {ms(tl.get('speech_to_readback_median'))} |")
+        L.append("")
+        for r in keyed:
+            for st in r.get("steps") or []:
+                for p in st.get("pauses") or []:
+                    L.append(f"- `{r['id']}` think-pause ({p.get('via')}): {p.get('quiet_ms')} ms quiet; paused {'ok' if p.get('pause_ok') else 'FAILED'}, "
+                             f"resumed {'ok' if p.get('resume_ok') else 'FAILED'}; stayed paused {p.get('stayed_paused')}; app spoke {esc(p.get('app_spoke'))}; "
+                             f"app log {esc(p.get('app_log'))}; clock moved {p.get('clock_ms')} ms ({'running' if p.get('clock_running') else 'NOT running'}); "
+                             f"command checks heard {esc(p.get('command_checks'))}.")
+                if st.get("before_send"):
+                    b = st["before_send"]
+                    L.append(f"- `{r['id']}` waited {b['ms']} ms before sending: app said {esc(b['app_spoke'])}; reminders {len(b['reminders'])}; "
+                             f"sent by itself: {b['sent_by_itself']}.")
+            for pc in r.get("parts_check") or []:
+                L.append(f"- `{r['id']}` answer in parts, question {pc['q']}: lines with every part {len(pc['lines_with_all_parts'])}, "
+                         f"lines with any part {len(pc['lines_with_a_part'])} ({'ok' if pc['ok'] else 'NOT ok'}): {esc(pc['lines'])}")
+        L.append("")
+
     # bench
     if bench:
         L.append("## Direct ear bench (clips POSTed straight to /api/stt, no browser)\n")
-        L.append(f"{len(bench['rows'])} clips in {bench['secs']} s. Transcripts are run through the app's own `parseReply` / `parseCommand` (`tests/e2e/parse_check.mjs`).\n")
+        L.append(f"{len(bench['rows'])} clips in {bench['secs']} s, each in the mode the app uses for it. Transcripts are run through the app's own "
+                 "`parseReply` / `parseCommand` (`tests/e2e/parse_check.mjs`).\n")
         L.append("| Kind / lang / condition | n | WER folded | WER strict | CER folded | understood | dropped |")
         L.append("|---|---|---|---|---|---|---|")
         for k in sorted(bench["summary"]):
@@ -181,21 +273,22 @@ def write(run_dir: Path, results: list[dict], bench: dict | None, env: dict) -> 
             else:
                 L.append(f"| {esc(k)} | {g['n']} | - | - | - | {g['understood']}/{g['n']} | {g['dropped']} |")
         L.append("")
-        bad = [b for b in bench["rows"] if b["kind"] in ("reply", "command") and not b.get("understood")]
+        bad = [b for b in bench["rows"] if b["kind"] in ("reply", "command", "turn_cmd") and not b.get("understood")]
         if bad:
             L.append("Replies and commands the app would not have understood:\n")
-            L.append("| Said | Voice / lang | Heard | App parsed | Meant |")
-            L.append("|---|---|---|---|---|")
+            L.append("| Said | Voice / lang | Mode | Heard | App parsed | Meant |")
+            L.append("|---|---|---|---|---|---|")
             for b in bad:
-                parsed = b.get("parsed_command") if b["kind"] == "command" else b.get("parsed_reply")
-                L.append(f"| {esc(b['text'])} | {b['voice']} / {b['lang']} | {esc(b['heard']) or '(dropped: ' + esc(b.get('drop_reason')) + ')'} | {esc(parsed)} | {esc(b['expect'])} |")
+                parsed = b.get("parsed_command") if b["kind"] in ("command", "turn_cmd") else b.get("parsed_reply")
+                L.append(f"| {esc(b['text'])} | {b['voice']} / {b['lang']} | {b.get('mode', '')} | {esc(b['heard']) or '(dropped: ' + esc(b.get('drop_reason')) + ')'} | {esc(parsed)} | {esc(b['expect'])} |")
             L.append("")
 
     # per scenario
     L.append("## Scenarios in detail\n")
     for r in results:
         L.append(f"### `{r['id']}`: {esc(r.get('title'))}\n")
-        L.append(f"Passed: **{'yes' if r.get('passed') else 'no'}**. Finished unaided: **{'yes' if r.get('finished_unaided') else 'no'}**"
+        L.append(f"Mode: {r.get('turn_mode')}{' (hands-free)' if r.get('hands_free') else ''} (app ran in {r.get('app_turn_mode')}). "
+                 f"Passed: **{'yes' if r.get('passed') else 'no'}**. Finished unaided: **{'yes' if r.get('finished_unaided') else 'no'}**"
                  f" (finished by: {r.get('finished_reason')}). {r.get('secs')} s. "
                  f"Screens: [setup]({rel}/{r['id']}/setup.png), [exam]({rel}/{r['id']}/exam.png), [sheet]({rel}/{r['id']}/sheet.png).\n")
         if r.get("error"):
@@ -213,14 +306,21 @@ def write(run_dir: Path, results: list[dict], bench: dict | None, env: dict) -> 
                 if d == "practice":
                     det = f"name heard \"{esc(st.get('name_heard'))}\"; practice command {st.get('command_recognized') or 'not recognised'} after {st.get('command_tries')} tries" + ("; skipped by the app" if st.get("skipped") else "")
                 elif d == "answer":
-                    det = f"said \"{esc(st.get('text'))}\"; heard {esc(st.get('heard'))}; {st.get('attempts')} attempt(s), {st.get('galat')} galat" + \
+                    det = f"said \"{esc(st.get('text'))}\"" + (f" in {len(st['parts'])} parts" if st.get("parts") else "") + \
+                          f"; heard {esc(st.get('heard'))}; {st.get('attempts')} attempt(s), {st.get('galat')} galat" + \
+                          (f"; sent by {esc(st.get('send_via'))}" if st.get("send_via") else "") + \
                           (f"; scripted reply {st['forced']}" if st.get("forced") else "") + \
                           (f"; thinking pause {st['think']['ms']} ms, app spoke: {esc(st['think']['app_spoke'])}" if st.get("think") else "") + \
-                          (f"; silent {st['confirm_silence']['ms']} ms while confirming, app spoke: {esc(st['confirm_silence']['app_spoke'])}" if st.get("confirm_silence") else "")
+                          (f"; silent {st['confirm_silence']['ms']} ms while confirming, app spoke: {esc(st['confirm_silence']['app_spoke'])}" if st.get("confirm_silence") else "") + \
+                          (f"; waited {st['before_send']['ms']} ms to send, app spoke: {esc(st['before_send']['app_spoke'])}" if st.get("before_send") else "") + \
+                          (f"; read-backs holding a turn command: {esc(st['turn_words_in_readback'])}" if st.get("turn_words_in_readback") else "") + \
+                          ("; 'Kalam, likho' failed, sent with the key" if st.get("voice_send_failed") else "") + \
+                          ("; written marked unsure" if st.get("wrote_unsure") else "")
                 elif d in ("command", "finish"):
                     det = f"said \"{esc(st.get('text'))}\" (+alts); heard {esc(st.get('heard'))}; parsed {esc(st.get('parsed'))}" + \
                           (f"; app said {esc(st.get('app_said'))}" if st.get("app_said") else "") + \
-                          (f"; deleted {esc(st.get('deleted'))}" if st.get("deleted") else "")
+                          (f"; deleted {esc(st.get('deleted'))}" if st.get("deleted") else "") + \
+                          ("; 'Kalam, likho' failed, sent with the key" if st.get("voice_send_failed") else "")
                 else:
                     det = esc({k: v for k, v in st.items() if k not in ("do", "ok", "secs", "optional")})
                 L.append(f"| {d}{' (optional)' if st.get('optional') else ''} | {'yes' if st.get('ok') else '**no**'} | {det} |")
@@ -240,14 +340,19 @@ def write(run_dir: Path, results: list[dict], bench: dict | None, env: dict) -> 
                      f"chain check {sh.get('chain_ok')}; click-to-hear {'ok' if sh.get('click_ok') else ('n/a' if sh.get('click_ok') is None else 'FAILED')} {esc(ck.get('events'))}.\n")
         if m:
             tl, rl = m.get("turn_latency_ms") or {}, m.get("reply_latency_ms") or {}
-            L.append(f"Latency: answer -> read-back median {ms(tl.get('median'))} (max {ms(tl.get('max'))}, n={tl.get('n')}; "
-                     f"VAD endpoint {ms(tl.get('endpoint_median'))}, server STT {ms(tl.get('server_stt_median'))}); reply -> next sound median {ms(rl.get('median'))}. "
+            L.append(f"Latency: sentence end ({tl.get('from')}) -> read-back median {ms(tl.get('median'))} (max {ms(tl.get('max'))}, n={tl.get('n')}; "
+                     f"her last word -> read-back {ms(tl.get('speech_to_readback_median'))}; to the STT request {ms(tl.get('endpoint_median'))}, "
+                     f"server STT {ms(tl.get('server_stt_median'))}); reply -> next sound median {ms(rl.get('median'))}. "
                      f"App speech: {(m.get('app_speech') or {}).get('count')} clips, {(m.get('app_speech') or {}).get('seconds')} s. "
-                     f"Prompts: {m.get('prompts')}. Earcons: {m.get('beeps')}. Retries: {r.get('retries')}.\n")
+                     f"Prompts: {m.get('prompts')}. Earcons: {m.get('beeps')}. Turn events: {m.get('turn_events')}. "
+                     f"Keys: {(m.get('keys') or {}).get('holds')} holds (median {(m.get('keys') or {}).get('hold_ms_median')} ms), "
+                     f"{(m.get('keys') or {}).get('taps')} taps. Retries: {r.get('retries')}.\n")
             if m.get("phantom_utterances"):
                 L.append(f"Heard while she was silent: {esc([p['text'] or ('(dropped: ' + str(p['reason']) + ')') for p in m['phantom_utterances']])}\n")
             if m.get("commands_heard"):
-                L.append("Commands: " + "; ".join(f"\"{esc(c['said'])}\" -> \"{esc(c['heard'])}\"" for c in m["commands_heard"]) + "\n")
+                L.append("Commands: " + "; ".join(f"\"{esc(c['said'])}\" -> \"{esc(c['heard'])}\" ({c.get('parsed')})" for c in m["commands_heard"]) + "\n")
+            if r.get("voice_controls"):
+                L.append("Voice turn controls: " + "; ".join(f"{v['cmd']}: said {esc(v['said'])}, heard {esc(v['heard'])}, {'ok' if v['ok'] else 'FAILED'}" for v in r["voice_controls"]) + "\n")
         if r.get("console_errors") or r.get("page_errors"):
             L.append(f"Console errors: {esc([c['text'][:160] for c in r.get('console_errors') or []][:6])}; page errors: {esc(r.get('page_errors'))}\n")
         if r.get("notes"):
@@ -262,7 +367,8 @@ def write(run_dir: Path, results: list[dict], bench: dict | None, env: dict) -> 
     js_path = EVAL_DIR / "e2e_report.json"
     md_path.write_text(md, "utf-8")
     payload = {"run": env.get("run", run_dir.name), "run_dir": str(run_dir.relative_to(ROOT).as_posix()), "env": env,
-               "summary": {"scenarios": len(results), "passed": n_pass, "voice_scenarios": len(voice_results), "finished_unaided": n_unaided},
+               "summary": {"scenarios": len(results), "passed": n_pass, "voice_scenarios": len(voice_results), "finished_unaided": n_unaided,
+                           "key_mode_scenarios": n_key},
                "results": results, "bench": bench}
     js_path.write_text(json.dumps(payload, ensure_ascii=False, indent=1, default=str), "utf-8")
     (run_dir / "e2e_report.md").write_text(md, "utf-8")

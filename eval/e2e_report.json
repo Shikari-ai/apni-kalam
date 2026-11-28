@@ -1,23 +1,1264 @@
 {
- "run": "dev",
- "run_dir": "eval/e2e/dev",
+ "run": "try",
+ "run_dir": "eval/e2e/try",
  "env": {
-  "run": "dev"
+  "run": "try"
  },
  "summary": {
-  "scenarios": 3,
+  "scenarios": 4,
   "passed": 1,
-  "voice_scenarios": 2,
-  "finished_unaided": 1
+  "voice_scenarios": 4,
+  "finished_unaided": 3,
+  "key_mode_scenarios": 3
  },
  "results": [
   {
-   "id": "a_hindi_clean",
-   "title": "Hindi paper, quiet room: practice, then 3 answers, every read-back 'sahi hai'",
+   "id": "e_long_pauses",
+   "title": "Key mode pauses: 4-6 s of silence before answering (no prompt), 12 s silent while confirming (one re-ask), 18 s waiting to send (exactly one 'hold Space to send', never an auto-send)",
    "logic_only": false,
-   "seed": 1326,
-   "started": "2026-11-28 17:18:22",
-   "error": "Deadline: scenario steps exceeded 290 s",
+   "seed": 1380,
+   "turn_mode": "key",
+   "hands_free": false,
+   "started": "2026-11-28 18:25:05",
+   "error": null,
+   "finished_unaided": true,
+   "health": {
+    "ok": true,
+    "asr": {
+     "ready": true,
+     "model": "small",
+     "loading": false,
+     "error": null
+    },
+    "tts": {
+     "ready": true,
+     "engine": "piper",
+     "loading": false,
+     "voices": {
+      "hi": "hi_IN-pratham-medium",
+      "en": "en_US-hfc_male-medium"
+     }
+    },
+    "version": "0.1.0"
+   },
+   "pills": [
+    "Offline ear: ready",
+    "Voice: Hindi ready",
+    "Internet: not needed"
+   ],
+   "setup_turn_mode": "key",
+   "sheet": {
+    "visible": true,
+    "dom": {
+     "blocks": [
+      {
+       "title": "Q1.प्रकाश संश्लेषण क्या है? एक या दो वाक्यों में बताइए।",
+       "lines": [
+        {
+         "text": "प्रकाश संच्लेश़ में पवदे सूरच की रोशनी से अपना खाना बनाते है.",
+         "ts": "[00:56]",
+         "unsure_u": 0,
+         "margin": "",
+         "clip": "0004-answer",
+         "reply": "0005-reply"
+        },
+        {
+         "text": "इस में अक्सिजन बाहर निकाती है.",
+         "ts": "[02:39]",
+         "unsure_u": 6,
+         "margin": "?",
+         "clip": "0012-answer",
+         "reply": "0015-reply"
+        },
+        {
+         "text": "मानव रिदैं में चार कक्ष होती हैं",
+         "ts": "[04:01]",
+         "unsure_u": 1,
+         "margin": "?",
+         "clip": "0023-answer",
+         "reply": "0024-reply"
+        }
+       ]
+      },
+      {
+       "title": "Q2.मानव हृदय में कितने कक्ष होते हैं? उनके नाम बताइए।",
+       "lines": []
+      },
+      {
+       "title": "Q3.जल चक्र में वाष्पीकरण का क्या महत्व है?",
+       "lines": []
+      }
+     ],
+     "hash": [
+      "e84fe0305920ee125cdf837db4fd221566f4d75b8eff4cb0c9a851f8aa629dc3"
+     ],
+     "integrity": "\n    3 lines written, 2 with unsure words. 29 recordings stored.Log fingerprint (SHA-256 of the last log entry; each entry includes the hash of the one before, so it covers the whole exam):\n      e84fe0305920ee125cdf837db4fd221566f4d75b8eff4cb0c9a851f8aa629dc3Hash chain re-checked by the server: OK.Every recording matches its stored SHA-256.",
+     "audit_rows": 40,
+     "msg": ""
+    },
+    "server_head_hash": "e84fe0305920ee125cdf837db4fd221566f4d75b8eff4cb0c9a851f8aa629dc3",
+    "chain_ok": true,
+    "clips_ok": true,
+    "server_lines": [
+     {
+      "q": 1,
+      "text": "प्रकाश संच्लेश़ में पवदे सूरच की रोशनी से अपना खाना बनाते है.",
+      "unsure": [],
+      "all_unsure": null,
+      "clip_id": "0004-answer",
+      "reply_clip_id": "0005-reply",
+      "t": 55.8,
+      "via": null,
+      "id": "L1"
+     },
+     {
+      "q": 1,
+      "text": "इस में अक्सिजन बाहर निकाती है.",
+      "unsure": [
+       0,
+       1,
+       2,
+       3,
+       4,
+       5
+      ],
+      "all_unsure": true,
+      "clip_id": "0012-answer",
+      "reply_clip_id": "0015-reply",
+      "t": 159,
+      "via": null,
+      "id": "L2"
+     },
+     {
+      "q": 1,
+      "text": "मानव रिदैं में चार कक्ष होती हैं",
+      "unsure": [
+       1
+      ],
+      "all_unsure": null,
+      "clip_id": "0023-answer",
+      "reply_clip_id": "0024-reply",
+      "t": 240.8,
+      "via": null,
+      "id": "L3"
+     }
+    ],
+    "server_turn_events": [
+     {
+      "type": "turn_sent",
+      "via": "key",
+      "q": 1,
+      "t": 30.3,
+      "pauses": 0,
+      "reason": null
+     },
+     {
+      "type": "turn_reminder",
+      "via": null,
+      "q": 1,
+      "t": 78.8,
+      "pauses": null,
+      "reason": "silence"
+     },
+     {
+      "type": "turn_sent",
+      "via": "key",
+      "q": 1,
+      "t": 82.8,
+      "pauses": 0,
+      "reason": null
+     },
+     {
+      "type": "turn_sent",
+      "via": "key",
+      "q": 1,
+      "t": 108.2,
+      "pauses": 0,
+      "reason": null
+     },
+     {
+      "type": "turn_sent",
+      "via": "key",
+      "q": 1,
+      "t": 132.8,
+      "pauses": 0,
+      "reason": null
+     },
+     {
+      "type": "turn_sent",
+      "via": "key",
+      "q": 1,
+      "t": 163.8,
+      "pauses": 0,
+      "reason": null
+     },
+     {
+      "type": "turn_sent",
+      "via": "key",
+      "q": 1,
+      "t": 176.3,
+      "pauses": 0,
+      "reason": null
+     },
+     {
+      "type": "turn_sent",
+      "via": "key",
+      "q": 1,
+      "t": 200,
+      "pauses": 0,
+      "reason": null
+     },
+     {
+      "type": "turn_sent",
+      "via": "key",
+      "q": 1,
+      "t": 229.4,
+      "pauses": 0,
+      "reason": null
+     },
+     {
+      "type": "turn_sent",
+      "via": "key",
+      "q": 1,
+      "t": 246.2,
+      "pauses": 0,
+      "reason": null
+     },
+     {
+      "type": "turn_sent",
+      "via": "key",
+      "q": 1,
+      "t": 272.8,
+      "pauses": 0,
+      "reason": null
+     }
+    ],
+    "server_started": {
+     "turn_mode": "key",
+     "hold_ms": 1000
+    },
+    "lines_per_q": {
+     "1": 3,
+     "2": 0,
+     "3": 0
+    },
+    "lines_per_q_ok": false,
+    "unsure_lines": 2,
+    "underline_ok": true,
+    "underline_mismatch": [],
+    "text_matches_server": true,
+    "hash_on_sheet": "e84fe0305920ee125cdf837db4fd221566f4d75b8eff4cb0c9a851f8aa629dc3",
+    "hash_ok": true,
+    "click": {
+     "line": 0,
+     "events": [
+      [
+       "media_play",
+       "0004-answer"
+      ],
+      [
+       "media_playing",
+       "0004-answer"
+      ],
+      [
+       "media_ended",
+       "0004-answer"
+      ],
+      [
+       "media_play",
+       "0005-reply"
+      ],
+      [
+       "media_playing",
+       "0005-reply"
+      ]
+     ],
+     "played_sentence": true,
+     "played_reply": true,
+     "errors": []
+    },
+    "click_ok": true
+   },
+   "session_id": "20261128-125508-e85e21",
+   "app_turn_mode": "key",
+   "finished_reason": "student",
+   "warnings": [],
+   "deleted": 0,
+   "rejected": [
+    {
+     "text": "इस में अक्सिजन बाहर निकाती है",
+     "reason": "galat"
+    },
+    {
+     "text": "इस में अक्सिजन बाहर निकाती है.",
+     "reason": "galat"
+    },
+    {
+     "text": "कोलम लेक्स्ट सबाल",
+     "reason": "not_written"
+    },
+    {
+     "text": "कलम सवाल्दो",
+     "reason": "not_written"
+    },
+    {
+     "text": "कलम एक्जाम खट्म।",
+     "reason": "not_written"
+    }
+   ],
+   "steps": [
+    {
+     "do": "practice",
+     "ok": true,
+     "name_heard": "काविया",
+     "command_recognized": "time",
+     "skipped": false,
+     "command_ok": true,
+     "command_tries": 1,
+     "secs": 56.4,
+     "optional": false
+    },
+    {
+     "do": "answer",
+     "text": "प्रकाश संश्लेषण में पौधे सूरज की रोशनी से अपना खाना बनाते हैं",
+     "ok": true,
+     "attempts": 1,
+     "galat": 0,
+     "forced": null,
+     "q": 1,
+     "think": {
+      "ms": 5000,
+      "app_spoke": []
+     },
+     "confirm_silence": {
+      "ms": 12000,
+      "app_spoke": [
+       "सही है या गलत?"
+      ]
+     },
+     "heard": [
+      "प्रकाश संच्लेश़ में पवदे सूरच की रोशनी से अपना खाना बनाते है."
+     ],
+     "send_via": [
+      "key"
+     ],
+     "clip_ms": [
+      11400
+     ],
+     "secs": 38.7,
+     "optional": false
+    },
+    {
+     "do": "answer",
+     "text": "इसमें ऑक्सीजन बाहर निकलती है",
+     "ok": true,
+     "attempts": 3,
+     "galat": 6,
+     "forced": null,
+     "q": 1,
+     "think": {
+      "ms": 4000,
+      "app_spoke": []
+     },
+     "wrote_unsure": true,
+     "heard": [
+      "इस में अक्सिजन बाहर निकाती है",
+      "इस में अक्सिजन बाहर निकाती है.",
+      "इस में अक्सिजन बाहर निकाती है."
+     ],
+     "before_send": {
+      "ms": 18000,
+      "app_spoke": [
+       "भेजना हो तो स्पेस दबाकर रखिए।"
+      ],
+      "reminders": [
+       {
+        "reason": "silence",
+        "ms": 15000,
+        "q": 1,
+        "t": 78.8
+       }
+      ],
+      "sent_by_itself": false
+     },
+     "send_via": [
+      "key",
+      "key",
+      "key"
+     ],
+     "clip_ms": [
+      22420,
+      5160,
+      4620
+     ],
+     "secs": 103.1,
+     "optional": false
+    },
+    {
+     "do": "command",
+     "text": "कलम, अगला सवाल",
+     "expect": "next",
+     "ok": false,
+     "tries": 3,
+     "issued": false,
+     "heard": [
+      "कलम अग्लां सवाल",
+      "कोलम लेक्स्ट सबाल",
+      "कलम सवाल्दो"
+     ],
+     "parsed": [
+      "repeat_question",
+      "unknown",
+      "unknown"
+     ],
+     "q_before": 1,
+     "q_after": 1,
+     "secs": 59.1,
+     "optional": false
+    },
+    {
+     "do": "answer",
+     "text": "मानव हृदय में चार कक्ष होते हैं",
+     "ok": true,
+     "attempts": 1,
+     "galat": 0,
+     "forced": null,
+     "q": 1,
+     "think": {
+      "ms": 6000,
+      "app_spoke": []
+     },
+     "heard": [
+      "मानव रिदैं में चार कक्ष होती हैं"
+     ],
+     "send_via": [
+      "key"
+     ],
+     "clip_ms": [
+      9640
+     ],
+     "secs": 22.7,
+     "optional": false
+    },
+    {
+     "do": "finish",
+     "text": "कलम, एग्ज़ाम ख़त्म",
+     "expect": "finish",
+     "ok": true,
+     "tries": 2,
+     "issued": true,
+     "heard": [
+      "कलम एक्जाम खट्म।",
+      "कलम एक्जाम खत्म करो"
+     ],
+     "parsed": [
+      "unknown",
+      "finish"
+     ],
+     "confirmed": true,
+     "app_said": [
+      "एग्ज़ाम ख़त्म करें?",
+      "एग्ज़ाम ख़त्म। आंसर सेव हो गया।"
+     ],
+     "secs": 41.0,
+     "optional": false
+    }
+   ],
+   "retries": 17,
+   "notes": [],
+   "interventions": [],
+   "no_feedback_utts": [],
+   "keys": [
+    {
+     "kind": "hold",
+     "down": 1795870575729,
+     "up": 1795870576932,
+     "ms": 1203,
+     "registered": true,
+     "state": "LISTENING",
+     "q": 1,
+     "why": "answer",
+     "effect": "turn_sent",
+     "sent_at": 1795870576739,
+     "chime": true
+    },
+    {
+     "kind": "hold",
+     "down": 1795870628214,
+     "up": 1795870629417,
+     "ms": 1203,
+     "registered": true,
+     "state": "LISTENING",
+     "q": 1,
+     "why": "answer",
+     "effect": "turn_sent",
+     "sent_at": 1795870629219,
+     "chime": true
+    },
+    {
+     "kind": "hold",
+     "down": 1795870653650,
+     "up": 1795870654855,
+     "ms": 1205,
+     "registered": true,
+     "state": "LISTENING",
+     "q": 1,
+     "why": "answer",
+     "effect": "turn_sent",
+     "sent_at": 1795870654659,
+     "chime": true
+    },
+    {
+     "kind": "hold",
+     "down": 1795870678260,
+     "up": 1795870679464,
+     "ms": 1204,
+     "registered": true,
+     "state": "LISTENING",
+     "q": 1,
+     "why": "answer",
+     "effect": "turn_sent",
+     "sent_at": 1795870679278,
+     "chime": true
+    },
+    {
+     "kind": "hold",
+     "down": 1795870709250,
+     "up": 1795870710459,
+     "ms": 1209,
+     "registered": true,
+     "state": "LISTENING",
+     "q": 1,
+     "why": "command:next",
+     "effect": "turn_sent",
+     "sent_at": 1795870710258,
+     "chime": true
+    },
+    {
+     "kind": "hold",
+     "down": 1795870721798,
+     "up": 1795870723002,
+     "ms": 1204,
+     "registered": true,
+     "state": "LISTENING",
+     "q": 1,
+     "why": "command:next",
+     "effect": "turn_sent",
+     "sent_at": 1795870722802,
+     "chime": true
+    },
+    {
+     "kind": "hold",
+     "down": 1795870745428,
+     "up": 1795870746632,
+     "ms": 1204,
+     "registered": true,
+     "state": "LISTENING",
+     "q": 1,
+     "why": "command:next",
+     "effect": "turn_sent",
+     "sent_at": 1795870746445,
+     "chime": true
+    },
+    {
+     "kind": "hold",
+     "down": 1795870774894,
+     "up": 1795870776097,
+     "ms": 1203,
+     "registered": true,
+     "state": "LISTENING",
+     "q": 1,
+     "why": "answer",
+     "effect": "turn_sent",
+     "sent_at": 1795870775899,
+     "chime": true
+    },
+    {
+     "kind": "hold",
+     "down": 1795870791683,
+     "up": 1795870792888,
+     "ms": 1205,
+     "registered": true,
+     "state": "LISTENING",
+     "q": 1,
+     "why": "command:finish",
+     "effect": "turn_sent",
+     "sent_at": 1795870792688,
+     "chime": true
+    },
+    {
+     "kind": "hold",
+     "down": 1795870818211,
+     "up": 1795870819416,
+     "ms": 1205,
+     "registered": true,
+     "state": "LISTENING",
+     "q": 1,
+     "why": "command:finish",
+     "effect": "turn_sent",
+     "sent_at": 1795870819219,
+     "chime": true
+    }
+   ],
+   "voice_controls": [],
+   "metrics": {
+    "phantom_utterances": [],
+    "silent_command_checks": [],
+    "dropped_student_utterances": [],
+    "vad_misses": [],
+    "max_clips": [],
+    "app_speech": {
+     "count": 30,
+     "seconds": 98.0
+    },
+    "echo_hits": [],
+    "server_echo_drops": 0,
+    "wer_saved": {
+     "wer_strict": 0.417,
+     "wer_folded": 0.25,
+     "cer_folded": 0.132,
+     "n": 3
+    },
+    "wer_raw_answers": {
+     "wer_strict": 0.529,
+     "wer_folded": 0.294,
+     "cer_folded": 0.134,
+     "n": 5
+    },
+    "saved_lines": [
+     {
+      "said": "प्रकाश संश्लेषण में पौधे सूरज की रोशनी से अपना खाना बनाते हैं",
+      "saved": "प्रकाश संच्लेश़ में पवदे सूरच की रोशनी से अपना खाना बनाते है.",
+      "wer_folded": 0.25,
+      "unsure": [],
+      "all_unsure": null
+     },
+     {
+      "said": "इसमें ऑक्सीजन बाहर निकलती है",
+      "saved": "इस में अक्सिजन बाहर निकाती है.",
+      "wer_folded": 0.4,
+      "unsure": [
+       0,
+       1,
+       2,
+       3,
+       4,
+       5
+      ],
+      "all_unsure": true
+     },
+     {
+      "said": "मानव हृदय में चार कक्ष होते हैं",
+      "saved": "मानव रिदैं में चार कक्ष होती हैं",
+      "wer_folded": 0.143,
+      "unsure": [
+       1
+      ],
+      "all_unsure": null
+     }
+    ],
+    "replies": {
+     "said": 17,
+     "heard_as_said": 11,
+     "misheard": [
+      {
+       "said": "गलत है",
+       "heard": "गरत है",
+       "dropped": false
+      },
+      {
+       "said": "गलत है",
+       "heard": "गरत है",
+       "dropped": false
+      },
+      {
+       "said": "गलत है",
+       "heard": "गरत है",
+       "dropped": false
+      },
+      {
+       "said": "गलत है",
+       "heard": "गरत है",
+       "dropped": false
+      },
+      {
+       "said": "गलत है",
+       "heard": "गरत है",
+       "dropped": false
+      },
+      {
+       "said": "गलत है",
+       "heard": "गरत है",
+       "dropped": false
+      }
+     ]
+    },
+    "commands": {
+     "said": 6,
+     "understood": 2
+    },
+    "commands_heard": [
+     {
+      "said": "कलम, कितना टाइम बचा",
+      "heard": "कलम कितना ताई बचा",
+      "dropped": false,
+      "parsed": "time",
+      "expect": "time"
+     },
+     {
+      "said": "कलम, अगला सवाल",
+      "heard": "कलम अग्लां सवाल",
+      "dropped": false,
+      "parsed": "repeat_question",
+      "expect": "next"
+     },
+     {
+      "said": "कलम, नेक्स्ट सवाल",
+      "heard": "कोलम लेक्स्ट सबाल",
+      "dropped": false,
+      "parsed": "unknown",
+      "expect": "next"
+     },
+     {
+      "said": "कलम, सवाल दो",
+      "heard": "कलम सवाल्दो",
+      "dropped": false,
+      "parsed": "unknown",
+      "expect": "next"
+     },
+     {
+      "said": "कलम, एग्ज़ाम ख़त्म",
+      "heard": "कलम एक्जाम खट्म।",
+      "dropped": false,
+      "parsed": "unknown",
+      "expect": "finish"
+     },
+     {
+      "said": "कलम, एग्ज़ाम ख़त्म करो",
+      "heard": "कलम एक्जाम खत्म करो",
+      "dropped": false,
+      "parsed": "finish",
+      "expect": "finish"
+     }
+    ],
+    "turn_commands": {
+     "said": 0,
+     "understood": 0,
+     "heard": []
+    },
+    "turn_latency_ms": {
+     "median": 2000,
+     "max": 2638,
+     "n": 6,
+     "from": "send",
+     "speech_to_readback_median": 3475,
+     "endpoint_median": 311,
+     "server_stt_median": 1464
+    },
+    "reply_latency_ms": {
+     "median": 1902,
+     "n": 17
+    },
+    "prompts": {
+     "ask_reply": 7,
+     "confirm_first": 0,
+     "gave_up": 0,
+     "offer_unsure": 1,
+     "unknown_command": 3,
+     "send_reminder": 1,
+     "think_paused": 0
+    },
+    "beeps": {
+     "listen": 31,
+     "saved": 3,
+     "error": 7,
+     "tick": 59,
+     "sent": 10,
+     "hold": 10
+    },
+    "turn_events": {
+     "turn_sent/key": 10,
+     "turn_reminder/silence": 1
+    },
+    "keys": {
+     "taps": 0,
+     "holds": 10,
+     "no_effect": [],
+     "hold_ms_median": 1204,
+     "tap_ms_median": null
+    },
+    "http_errors": [],
+    "stt_non200": []
+   },
+   "parts_check": [],
+   "turn_words_written": [],
+   "documented_phrases": null,
+   "secs": 337.5,
+   "console_errors": [],
+   "console_warnings": [],
+   "page_errors": [],
+   "passed": false,
+   "fail_reasons": [
+    "lines per question {'1': 3, '2': 0, '3': 0} != expected {'1': 2, '2': 1}",
+    "step command next कलम, अगला सवाल failed"
+   ]
+  },
+  {
+   "id": "i_key_think_pause",
+   "title": "Key mode think-pause: part 1, tap Space, 20 s of quiet in a low-noise room, tap, part 2, hold Space -> exactly ONE saved line with both parts, no prompt in the pause, clock running",
+   "logic_only": false,
+   "seed": 1803,
+   "turn_mode": "key",
+   "hands_free": false,
+   "started": "2026-11-28 18:12:37",
+   "error": null,
+   "finished_unaided": true,
+   "health": {
+    "ok": true,
+    "asr": {
+     "ready": true,
+     "model": "small",
+     "loading": false,
+     "error": null
+    },
+    "tts": {
+     "ready": true,
+     "engine": "piper",
+     "loading": false,
+     "voices": {
+      "hi": "hi_IN-pratham-medium",
+      "en": "en_US-hfc_male-medium"
+     }
+    },
+    "version": "0.1.0"
+   },
+   "pills": [
+    "Offline ear: ready",
+    "Voice: Hindi ready",
+    "Internet: not needed"
+   ],
+   "setup_turn_mode": "key",
+   "sheet": {
+    "visible": true,
+    "dom": {
+     "blocks": [
+      {
+       "title": "Q1.प्रकाश संश्लेषण क्या है? एक या दो वाक्यों में बताइए।",
+       "lines": [
+        {
+         "text": "प्रकाश सन्ज्वेशर में पोदे सूरज की रोशनी लेते हैं और पानी से अपना खाना बनाते हैं",
+         "ts": "[01:09]",
+         "unsure_u": 0,
+         "margin": "",
+         "clip": "0004-answer",
+         "reply": "0005-reply"
+        }
+       ]
+      },
+      {
+       "title": "Q2.मानव हृदय में कितने कक्ष होते हैं? उनके नाम बताइए।",
+       "lines": []
+      },
+      {
+       "title": "Q3.जल चक्र में वाष्पीकरण का क्या महत्व है?",
+       "lines": []
+      }
+     ],
+     "hash": [
+      "920465813d236fb02fa3eb74da0a8be9d6e02664cdfc43debd7073a36954cad7"
+     ],
+     "integrity": "\n    1 line written, 0 with unsure words. 7 recordings stored.Log fingerprint (SHA-256 of the last log entry; each entry includes the hash of the one before, so it covers the whole exam):\n      920465813d236fb02fa3eb74da0a8be9d6e02664cdfc43debd7073a36954cad7Hash chain re-checked by the server: OK.Every recording matches its stored SHA-256.",
+     "audit_rows": 12,
+     "msg": ""
+    },
+    "server_head_hash": "920465813d236fb02fa3eb74da0a8be9d6e02664cdfc43debd7073a36954cad7",
+    "chain_ok": true,
+    "clips_ok": true,
+    "server_lines": [
+     {
+      "q": 1,
+      "text": "प्रकाश सन्ज्वेशर में पोदे सूरज की रोशनी लेते हैं और पानी से अपना खाना बनाते हैं",
+      "unsure": [],
+      "all_unsure": null,
+      "clip_id": "0004-answer",
+      "reply_clip_id": "0005-reply",
+      "t": 68.5,
+      "via": null,
+      "id": "L1"
+     }
+    ],
+    "server_turn_events": [
+     {
+      "type": "think_paused",
+      "via": "key",
+      "q": 1,
+      "t": 24.3,
+      "pauses": null,
+      "reason": null
+     },
+     {
+      "type": "think_resumed",
+      "via": "key",
+      "q": 1,
+      "t": 46.8,
+      "pauses": null,
+      "reason": null
+     },
+     {
+      "type": "turn_sent",
+      "via": "key",
+      "q": 1,
+      "t": 53.5,
+      "pauses": 1,
+      "reason": null
+     },
+     {
+      "type": "turn_sent",
+      "via": "key",
+      "q": 1,
+      "t": 73.3,
+      "pauses": 0,
+      "reason": null
+     }
+    ],
+    "server_started": {
+     "turn_mode": "key",
+     "hold_ms": 1000
+    },
+    "lines_per_q": {
+     "1": 1,
+     "2": 0,
+     "3": 0
+    },
+    "lines_per_q_ok": true,
+    "unsure_lines": 0,
+    "underline_ok": true,
+    "underline_mismatch": [],
+    "text_matches_server": true,
+    "hash_on_sheet": "920465813d236fb02fa3eb74da0a8be9d6e02664cdfc43debd7073a36954cad7",
+    "hash_ok": true,
+    "click": {
+     "line": 0,
+     "events": [
+      [
+       "media_play",
+       "0004-answer"
+      ],
+      [
+       "media_playing",
+       "0004-answer"
+      ],
+      [
+       "media_ended",
+       "0004-answer"
+      ],
+      [
+       "media_play",
+       "0005-reply"
+      ],
+      [
+       "media_playing",
+       "0005-reply"
+      ],
+      [
+       "media_ended",
+       "0005-reply"
+      ]
+     ],
+     "played_sentence": true,
+     "played_reply": true,
+     "errors": []
+    },
+    "click_ok": true
+   },
+   "session_id": "20261128-124239-dfc0ca",
+   "app_turn_mode": "key",
+   "finished_reason": "student",
+   "warnings": [],
+   "deleted": 0,
+   "rejected": [],
+   "steps": [
+    {
+     "do": "practice",
+     "ok": true,
+     "name_heard": "अन्रिजी",
+     "command_recognized": "time",
+     "skipped": false,
+     "command_ok": true,
+     "command_tries": 1,
+     "secs": 57.3,
+     "optional": false
+    },
+    {
+     "do": "answer",
+     "text": "प्रकाश संश्लेषण में पौधे सूरज की रोशनी लेते हैं और पानी से अपना खाना बनाते हैं",
+     "ok": true,
+     "attempts": 1,
+     "galat": 0,
+     "forced": null,
+     "q": 1,
+     "parts": [
+      "प्रकाश संश्लेषण में पौधे सूरज की रोशनी लेते हैं",
+      "और पानी से अपना खाना बनाते हैं"
+     ],
+     "heard": [
+      "प्रकाश सन्ज्वेशर में पोदे सूरज की रोशनी लेते हैं और पानी से अपना खाना बनाते हैं"
+     ],
+     "pauses": [
+      {
+       "via": "key",
+       "ms": 20000,
+       "pause_ok": true,
+       "quiet_ms": 20182,
+       "app_spoke": [],
+       "beeps": [],
+       "app_log": [],
+       "heard": [],
+       "command_checks": [],
+       "clock_ms": 20001,
+       "clock_running": true,
+       "stayed_paused": true,
+       "not_paused_states": [],
+       "prompt_or_timeout": false,
+       "resume_ok": true
+      }
+     ],
+     "send_via": [
+      "key"
+     ],
+     "clip_ms": [
+      10440
+     ],
+     "secs": 51.4,
+     "optional": false
+    },
+    {
+     "do": "finish",
+     "text": "कलम, एग्ज़ाम ख़त्म",
+     "expect": "finish",
+     "ok": true,
+     "tries": 1,
+     "issued": true,
+     "heard": [
+      "कलम एक्जाम खत्म।"
+     ],
+     "parsed": [
+      "finish"
+     ],
+     "confirmed": true,
+     "app_said": [
+      "एग्ज़ाम ख़त्म करें?",
+      "एग्ज़ाम ख़त्म। आंसर सेव हो गया।"
+     ],
+     "secs": 14.3,
+     "optional": false
+    }
+   ],
+   "retries": 0,
+   "notes": [],
+   "interventions": [],
+   "no_feedback_utts": [],
+   "keys": [
+    {
+     "kind": "tap",
+     "down": 1795869823337,
+     "up": 1795869823491,
+     "ms": 154,
+     "registered": true,
+     "state": "LISTENING",
+     "q": 1,
+     "why": "think pause",
+     "effect": "think_paused"
+    },
+    {
+     "kind": "tap",
+     "down": 1795869845861,
+     "up": 1795869846015,
+     "ms": 154,
+     "registered": true,
+     "state": "LISTENING",
+     "q": 1,
+     "why": "resume",
+     "effect": "think_resumed"
+    },
+    {
+     "kind": "hold",
+     "down": 1795869851756,
+     "up": 1795869852959,
+     "ms": 1203,
+     "registered": true,
+     "state": "LISTENING",
+     "q": 1,
+     "why": "answer",
+     "effect": "turn_sent",
+     "sent_at": 1795869852767,
+     "chime": true
+    },
+    {
+     "kind": "hold",
+     "down": 1795869871487,
+     "up": 1795869872692,
+     "ms": 1205,
+     "registered": true,
+     "state": "LISTENING",
+     "q": 1,
+     "why": "command:finish",
+     "effect": "turn_sent",
+     "sent_at": 1795869872497,
+     "chime": true
+    }
+   ],
+   "voice_controls": [],
+   "metrics": {
+    "phantom_utterances": [],
+    "silent_command_checks": [],
+    "dropped_student_utterances": [],
+    "vad_misses": [],
+    "max_clips": [],
+    "app_speech": {
+     "count": 10,
+     "seconds": 48.3
+    },
+    "echo_hits": [],
+    "server_echo_drops": 0,
+    "wer_saved": {
+     "wer_strict": 0.125,
+     "wer_folded": 0.062,
+     "cer_folded": 0.043,
+     "n": 1
+    },
+    "wer_raw_answers": {
+     "wer_strict": 0.125,
+     "wer_folded": 0.062,
+     "cer_folded": 0.043,
+     "n": 1
+    },
+    "saved_lines": [
+     {
+      "said": "प्रकाश संश्लेषण में पौधे सूरज की रोशनी लेते हैं और पानी से अपना खाना बनाते हैं",
+      "saved": "प्रकाश सन्ज्वेशर में पोदे सूरज की रोशनी लेते हैं और पानी से अपना खाना बनाते हैं",
+      "wer_folded": 0.062,
+      "unsure": [],
+      "all_unsure": null
+     }
+    ],
+    "replies": {
+     "said": 3,
+     "heard_as_said": 3,
+     "misheard": []
+    },
+    "commands": {
+     "said": 2,
+     "understood": 2
+    },
+    "commands_heard": [
+     {
+      "said": "कलम, कितना टाइम बचा",
+      "heard": "कलम कितना ताई बचा",
+      "dropped": false,
+      "parsed": "time",
+      "expect": "time"
+     },
+     {
+      "said": "कलम, एग्ज़ाम ख़त्म",
+      "heard": "कलम एक्जाम खत्म।",
+      "dropped": false,
+      "parsed": "finish",
+      "expect": "finish"
+     }
+    ],
+    "turn_commands": {
+     "said": 0,
+     "understood": 0,
+     "heard": []
+    },
+    "turn_latency_ms": {
+     "median": 2983,
+     "max": 3178,
+     "n": 2,
+     "from": "send",
+     "speech_to_readback_median": 3698,
+     "endpoint_median": 793,
+     "server_stt_median": 1846
+    },
+    "reply_latency_ms": {
+     "median": 1820,
+     "n": 3
+    },
+    "prompts": {
+     "ask_reply": 0,
+     "confirm_first": 0,
+     "gave_up": 0,
+     "offer_unsure": 0,
+     "unknown_command": 0,
+     "send_reminder": 0,
+     "think_paused": 1
+    },
+    "beeps": {
+     "listen": 8,
+     "saved": 1,
+     "error": 0,
+     "tick": 15,
+     "sent": 2,
+     "hold": 4
+    },
+    "turn_events": {
+     "think_paused/key": 1,
+     "think_resumed/key": 1,
+     "turn_sent/key": 2
+    },
+    "keys": {
+     "taps": 2,
+     "holds": 2,
+     "no_effect": [],
+     "hold_ms_median": 1204,
+     "tap_ms_median": 154
+    },
+    "http_errors": [],
+    "stt_non200": []
+   },
+   "parts_check": [
+    {
+     "q": 1,
+     "parts": [
+      "प्रकाश संश्लेषण में पौधे सूरज की रोशनी लेते हैं",
+      "और पानी से अपना खाना बनाते हैं"
+     ],
+     "lines": [
+      "प्रकाश सन्ज्वेशर में पोदे सूरज की रोशनी लेते हैं और पानी से अपना खाना बनाते हैं"
+     ],
+     "similarity": [
+      [
+       0.93,
+       1.0
+      ]
+     ],
+     "lines_with_all_parts": [
+      "प्रकाश सन्ज्वेशर में पोदे सूरज की रोशनी लेते हैं और पानी से अपना खाना बनाते हैं"
+     ],
+     "lines_with_a_part": [
+      "प्रकाश सन्ज्वेशर में पोदे सूरज की रोशनी लेते हैं और पानी से अपना खाना बनाते हैं"
+     ],
+     "ok": true
+    }
+   ],
+   "turn_words_written": [],
+   "secs": 137.9,
+   "console_errors": [],
+   "console_warnings": [],
+   "page_errors": [],
+   "passed": true,
+   "fail_reasons": []
+  },
+  {
+   "id": "j_voice_controls",
+   "title": "Hands-free key mode (Space never pressed): 'Kalam, ruko' pauses, 8 s of thinking, 'Kalam, suno' resumes, 'Kalam, likho' sends every answer and command",
+   "logic_only": false,
+   "seed": 1714,
+   "turn_mode": "key",
+   "hands_free": true,
+   "started": "2026-11-28 18:31:43",
+   "error": "Deadline: scenario steps exceeded 420 s",
    "finished_unaided": false,
    "health": {
     "ok": true,
@@ -43,6 +1284,7 @@
     "Voice: Hindi ready",
     "Internet: not needed"
    ],
+   "setup_turn_mode": "key",
    "sheet": {
     "visible": true,
     "dom": {
@@ -51,35 +1293,18 @@
        "title": "Q1.प्रकाश संश्लेषण क्या है? एक या दो वाक्यों में बताइए।",
        "lines": [
         {
-         "text": "प्रकाश संच्लेश़ में पूदे सूरच की रोशनी से अपना खाना बनाते हैं.",
-         "ts": "[00:36]",
-         "unsure_u": 0,
-         "margin": "",
-         "clip": "0005-answer",
-         "reply": "0006-reply"
-        },
-        {
-         "text": "मानव रिदै में चार कक्ष होती हैं",
-         "ts": "[02:25]",
-         "unsure_u": 0,
-         "margin": "",
-         "clip": "0019-answer",
-         "reply": "0020-reply"
+         "text": "प्रकाश संच्वेशर में पोदे सूरज की रोशनी लेती हैं",
+         "ts": "[03:53]",
+         "unsure_u": 9,
+         "margin": "?",
+         "clip": "0015-answer",
+         "reply": "0018-reply"
         }
        ]
       },
       {
        "title": "Q2.मानव हृदय में कितने कक्ष होते हैं? उनके नाम बताइए।",
-       "lines": [
-        {
-         "text": "वाश्पि करन्द से पानी बाप बनकर उपर जाता है, और बादल बनते है.",
-         "ts": "[03:30]",
-         "unsure_u": 1,
-         "margin": "?",
-         "clip": "0026-answer",
-         "reply": "0027-reply"
-        }
-       ]
+       "lines": []
       },
       {
        "title": "Q3.जल चक्र में वाष्पीकरण का क्या महत्व है?",
@@ -87,55 +1312,143 @@
       }
      ],
      "hash": [
-      "3c02251580b276a3afe181691b3c1cc9598c0ab2e830cbb2632bf9ed155f2ded"
+      "8ca5eeb4adbf8ae5bf86c9f82d736d4c5550798b044f764f91a950d6df891cc6"
      ],
-     "integrity": "\n    3 lines written, 1 with unsure words. 31 recordings stored.Log fingerprint (SHA-256 of the last log entry; each entry includes the hash of the one before, so it covers the whole exam):\n      3c02251580b276a3afe181691b3c1cc9598c0ab2e830cbb2632bf9ed155f2dedHash chain re-checked by the server: OK.Every recording matches its stored SHA-256.",
-     "audit_rows": 42,
+     "integrity": "\n    1 line written, 1 with unsure words. 28 recordings stored.Log fingerprint (SHA-256 of the last log entry; each entry includes the hash of the one before, so it covers the whole exam):\n      8ca5eeb4adbf8ae5bf86c9f82d736d4c5550798b044f764f91a950d6df891cc6Hash chain re-checked by the server: OK.Every recording matches its stored SHA-256.",
+     "audit_rows": 44,
      "msg": ""
     },
-    "server_head_hash": "3c02251580b276a3afe181691b3c1cc9598c0ab2e830cbb2632bf9ed155f2ded",
+    "server_head_hash": "8ca5eeb4adbf8ae5bf86c9f82d736d4c5550798b044f764f91a950d6df891cc6",
     "chain_ok": true,
     "clips_ok": true,
     "server_lines": [
      {
       "q": 1,
-      "text": "प्रकाश संच्लेश़ में पूदे सूरच की रोशनी से अपना खाना बनाते हैं.",
-      "unsure": [],
-      "all_unsure": null,
-      "clip_id": "0005-answer",
-      "reply_clip_id": "0006-reply",
-      "t": 36.1,
+      "text": "प्रकाश संच्वेशर में पोदे सूरज की रोशनी लेती हैं",
+      "unsure": [
+       0,
+       1,
+       2,
+       3,
+       4,
+       5,
+       6,
+       7,
+       8
+      ],
+      "all_unsure": true,
+      "clip_id": "0015-answer",
+      "reply_clip_id": "0018-reply",
+      "t": 232.7,
       "via": null,
       "id": "L1"
-     },
-     {
-      "q": 1,
-      "text": "मानव रिदै में चार कक्ष होती हैं",
-      "unsure": [],
-      "all_unsure": null,
-      "clip_id": "0019-answer",
-      "reply_clip_id": "0020-reply",
-      "t": 144.6,
-      "via": null,
-      "id": "L2"
-     },
-     {
-      "q": 2,
-      "text": "वाश्पि करन्द से पानी बाप बनकर उपर जाता है, और बादल बनते है.",
-      "unsure": [
-       1
-      ],
-      "all_unsure": null,
-      "clip_id": "0026-answer",
-      "reply_clip_id": "0027-reply",
-      "t": 209.8,
-      "via": null,
-      "id": "L3"
      }
     ],
+    "server_turn_events": [
+     {
+      "type": "think_paused",
+      "via": "voice",
+      "q": 1,
+      "t": 27.3,
+      "pauses": null,
+      "reason": null
+     },
+     {
+      "type": "think_resumed",
+      "via": "voice",
+      "q": 1,
+      "t": 44.9,
+      "pauses": null,
+      "reason": null
+     },
+     {
+      "type": "turn_sent",
+      "via": "key",
+      "q": 1,
+      "t": 66,
+      "pauses": 1,
+      "reason": null
+     },
+     {
+      "type": "think_paused",
+      "via": "voice",
+      "q": 1,
+      "t": 101.8,
+      "pauses": null,
+      "reason": null
+     },
+     {
+      "type": "think_resumed",
+      "via": "voice",
+      "q": 1,
+      "t": 111,
+      "pauses": null,
+      "reason": null
+     },
+     {
+      "type": "turn_sent",
+      "via": "key",
+      "q": 1,
+      "t": 132.3,
+      "pauses": 1,
+      "reason": null
+     },
+     {
+      "type": "think_paused",
+      "via": "voice",
+      "q": 1,
+      "t": 169.1,
+      "pauses": null,
+      "reason": null
+     },
+     {
+      "type": "turn_sent",
+      "via": "key",
+      "q": 1,
+      "t": 205.6,
+      "pauses": 1,
+      "reason": null
+     },
+     {
+      "type": "turn_sent",
+      "via": "key",
+      "q": 1,
+      "t": 252.5,
+      "pauses": 0,
+      "reason": null
+     },
+     {
+      "type": "turn_sent",
+      "via": "key",
+      "q": 1,
+      "t": 292.9,
+      "pauses": 0,
+      "reason": null
+     },
+     {
+      "type": "turn_sent",
+      "via": "key",
+      "q": 1,
+      "t": 335.2,
+      "pauses": 0,
+      "reason": null
+     },
+     {
+      "type": "turn_sent",
+      "via": "key",
+      "q": 1,
+      "t": 376.9,
+      "pauses": 0,
+      "reason": null
+     }
+    ],
+    "server_started": {
+     "turn_mode": "key",
+     "hold_ms": 1000
+    },
     "lines_per_q": {
-     "1": 2,
-     "2": 1,
+     "1": 1,
+     "2": 0,
      "3": 0
     },
     "lines_per_q_ok": false,
@@ -143,34 +1456,34 @@
     "underline_ok": true,
     "underline_mismatch": [],
     "text_matches_server": true,
-    "hash_on_sheet": "3c02251580b276a3afe181691b3c1cc9598c0ab2e830cbb2632bf9ed155f2ded",
+    "hash_on_sheet": "8ca5eeb4adbf8ae5bf86c9f82d736d4c5550798b044f764f91a950d6df891cc6",
     "hash_ok": true,
     "click": {
      "line": 0,
      "events": [
       [
        "media_play",
-       "0005-answer"
+       "0015-answer"
       ],
       [
        "media_playing",
-       "0005-answer"
+       "0015-answer"
       ],
       [
        "media_ended",
-       "0005-answer"
+       "0015-answer"
       ],
       [
        "media_play",
-       "0006-reply"
+       "0018-reply"
       ],
       [
        "media_playing",
-       "0006-reply"
+       "0018-reply"
       ],
       [
        "media_ended",
-       "0006-reply"
+       "0018-reply"
       ]
      ],
      "played_sentence": true,
@@ -179,29 +1492,30 @@
     },
     "click_ok": true
    },
-   "session_id": "20261128-114825-dc664a",
+   "session_id": "20261128-130146-7afae4",
+   "app_turn_mode": "key",
    "finished_reason": "invigilator",
    "warnings": [],
    "deleted": 0,
    "rejected": [
     {
-     "text": "कलम अगलां सबाल",
+     "text": "प्रकाश सन्च्वेशर में पूदे सूरज की रोशनी लेते हैं और पानी से अपना खाना बनाते हैं. कलम लिक हो, कलम भेजो, कलम लिक दो.",
+     "reason": "galat"
+    },
+    {
+     "text": "प्रकाश संच्वेशर में पोदे सूरज की रोष्नी लेते हैं और पानी से आपना खाना बनाते हैं. कलम लिक हो, कलम भेजो, कलम लिक दो.",
+     "reason": "galat"
+    },
+    {
+     "text": "कलम अगला सबाल कलम लिक हो, कलम भीजो, कलम लिक दो",
      "reason": "not_written"
     },
     {
-     "text": "कोलम लेक्स्ट्सबाल",
+     "text": "कलम नेकस्ट सबाल कलम लिक हो, कलम भीजो, कलम लिक दो",
      "reason": "not_written"
     },
     {
-     "text": "कलम सवाल्दो",
-     "reason": "not_written"
-    },
-    {
-     "text": "कलम अगलां सबाल",
-     "reason": "not_written"
-    },
-    {
-     "text": "कलम एक्जाम खट्म।",
+     "text": "कलम सवाल दो कलम लिक हो कलम भीजो कलम लिक दो",
      "reason": "not_written"
     }
    ],
@@ -209,25 +1523,97 @@
     {
      "do": "practice",
      "ok": true,
-     "name_heard": "मेरा नाम प्या शर्मा है.",
-     "command_recognized": null,
-     "skipped": true,
-     "command_ok": false,
-     "command_tries": 2,
-     "secs": 64.3,
+     "name_heard": "प्विर्हाँ",
+     "command_recognized": "time",
+     "skipped": false,
+     "command_ok": true,
+     "command_tries": 1,
+     "secs": 57.5,
      "optional": false
     },
     {
      "do": "answer",
-     "text": "प्रकाश संश्लेषण में पौधे सूरज की रोशनी से अपना खाना बनाते हैं",
-     "ok": true,
-     "attempts": 1,
-     "galat": 0,
+     "text": "प्रकाश संश्लेषण में पौधे सूरज की रोशनी लेते हैं और पानी से अपना खाना बनाते हैं",
+     "ok": false,
+     "attempts": 3,
+     "galat": 6,
      "forced": null,
-     "heard": [
-      "प्रकाश संच्लेश़ में पूदे सूरच की रोशनी से अपना खाना बनाते हैं."
+     "q": 1,
+     "parts": [
+      "प्रकाश संश्लेषण में पौधे सूरज की रोशनी लेते हैं",
+      "और पानी से अपना खाना बनाते हैं"
      ],
-     "secs": 23.0,
+     "wrote_unsure": true,
+     "heard": [
+      "प्रकाश सन्च्वेशर में पूदे सूरज की रोशनी लेते हैं और पानी से अपना खाना बनाते हैं. कलम लिक हो, कलम भेजो, कलम लिक दो.",
+      "प्रकाश संच्वेशर में पोदे सूरज की रोष्नी लेते हैं और पानी से आपना खाना बनाते हैं. कलम लिक हो, कलम भेजो, कलम लिक दो.",
+      "प्रकाश संच्वेशर में पोदे सूरज की रोशनी लेती हैं"
+     ],
+     "pauses": [
+      {
+       "via": "voice",
+       "ms": 8000,
+       "pause_ok": true,
+       "quiet_ms": 8162,
+       "app_spoke": [],
+       "beeps": [],
+       "app_log": [],
+       "heard": [],
+       "command_checks": [],
+       "clock_ms": 8001,
+       "clock_running": true,
+       "stayed_paused": true,
+       "not_paused_states": [],
+       "prompt_or_timeout": false,
+       "resume_ok": true
+      },
+      {
+       "via": "voice",
+       "ms": 4000,
+       "pause_ok": true,
+       "quiet_ms": 4079,
+       "app_spoke": [],
+       "beeps": [],
+       "app_log": [],
+       "heard": [],
+       "command_checks": [],
+       "clock_ms": 3750,
+       "clock_running": true,
+       "stayed_paused": true,
+       "not_paused_states": [],
+       "prompt_or_timeout": false,
+       "resume_ok": true
+      },
+      {
+       "via": "voice",
+       "ms": 4000,
+       "pause_ok": true,
+       "quiet_ms": 4084,
+       "app_spoke": [],
+       "beeps": [],
+       "app_log": [],
+       "heard": [],
+       "command_checks": [],
+       "clock_ms": 4000,
+       "clock_running": true,
+       "stayed_paused": true,
+       "not_paused_states": [],
+       "prompt_or_timeout": false,
+       "resume_ok": false
+      }
+     ],
+     "send_via": [
+      "voice",
+      "voice",
+      "voice"
+     ],
+     "clip_ms": [
+      26020,
+      26000,
+      7700
+     ],
+     "voice_send_failed": true,
+     "secs": 215.6,
      "optional": false
     },
     {
@@ -238,9 +1624,9 @@
      "tries": 3,
      "issued": false,
      "heard": [
-      "कलम अगलां सबाल",
-      "कोलम लेक्स्ट्सबाल",
-      "कलम सवाल्दो"
+      "कलम अगला सबाल कलम लिक हो, कलम भीजो, कलम लिक दो",
+      "कलम नेकस्ट सबाल कलम लिक हो, कलम भीजो, कलम लिक दो",
+      "कलम सवाल दो कलम लिक हो कलम भीजो कलम लिक दो"
      ],
      "parsed": [
       "unknown",
@@ -249,689 +1635,838 @@
      ],
      "q_before": 1,
      "q_after": 1,
-     "secs": 91.8,
-     "optional": false
-    },
-    {
-     "do": "answer",
-     "text": "मानव हृदय में चार कक्ष होते हैं",
-     "ok": true,
-     "attempts": 1,
-     "galat": 0,
-     "forced": null,
-     "heard": [
-      "मानव रिदै में चार कक्ष होती हैं"
-     ],
-     "secs": 16.8,
-     "optional": false
-    },
-    {
-     "do": "command",
-     "text": "कलम, अगला सवाल",
-     "expect": "next",
-     "ok": true,
-     "tries": 2,
-     "issued": true,
-     "heard": [
-      "कलम अगलां सबाल",
-      "कोलम नेक्स्ट सबाल"
-     ],
-     "parsed": [
-      "unknown",
-      "next"
-     ],
-     "q_before": 1,
-     "q_after": 2,
-     "app_said": [
-      "सवाल 2, 3 में से: मानव हृदय में कितने कक्ष होते हैं? उनके नाम बताइए।"
-     ],
-     "secs": 43.1,
-     "optional": false
-    },
-    {
-     "do": "answer",
-     "text": "वाष्पीकरण से पानी भाप बनकर ऊपर जाता है और बादल बनते हैं",
-     "ok": true,
-     "attempts": 1,
-     "galat": 0,
-     "forced": null,
-     "heard": [
-      "वाश्पि करन्द से पानी बाप बनकर उपर जाता है, और बादल बनते है."
-     ],
-     "secs": 22.1,
+     "voice_send_failed": true,
+     "secs": 123.3,
      "optional": false
     }
    ],
-   "retries": 19,
+   "retries": 32,
    "notes": [
-    "Deadline: scenario steps exceeded 290 s"
+    "'Kalam, likho' never sent (answer); fell back to holding Space",
+    "'Kalam, likho' never sent (answer); fell back to holding Space",
+    "'Kalam, likho' never sent (answer); fell back to holding Space",
+    "'Kalam, likho' never sent (command:next); fell back to holding Space",
+    "'Kalam, likho' never sent (command:next); fell back to holding Space",
+    "'Kalam, likho' never sent (command:next); fell back to holding Space",
+    "'Kalam, likho' never sent (answer); fell back to holding Space",
+    "Deadline: scenario steps exceeded 420 s"
    ],
    "interventions": [
-    "Deadline: scenario steps exceeded 290 s"
+    "Deadline: scenario steps exceeded 420 s"
+   ],
+   "no_feedback_utts": [],
+   "keys": [
+    {
+     "kind": "hold",
+     "down": 1795871011034,
+     "up": 1795871012237,
+     "ms": 1203,
+     "registered": true,
+     "state": "LISTENING",
+     "q": 1,
+     "why": "answer (fallback)",
+     "effect": "turn_sent",
+     "sent_at": 1795871012051,
+     "chime": true
+    },
+    {
+     "kind": "hold",
+     "down": 1795871077333,
+     "up": 1795871078537,
+     "ms": 1204,
+     "registered": true,
+     "state": "LISTENING",
+     "q": 1,
+     "why": "answer (fallback)",
+     "effect": "turn_sent",
+     "sent_at": 1795871078340,
+     "chime": true
+    },
+    {
+     "kind": "hold",
+     "down": 1795871150666,
+     "up": 1795871151869,
+     "ms": 1203,
+     "registered": true,
+     "state": "LISTENING",
+     "q": 1,
+     "why": "answer (fallback)",
+     "effect": "turn_sent",
+     "sent_at": 1795871151670,
+     "chime": true
+    },
+    {
+     "kind": "hold",
+     "down": 1795871197501,
+     "up": 1795871198704,
+     "ms": 1203,
+     "registered": true,
+     "state": "LISTENING",
+     "q": 1,
+     "why": "command:next (fallback)",
+     "effect": "turn_sent",
+     "sent_at": 1795871198508,
+     "chime": true
+    },
+    {
+     "kind": "hold",
+     "down": 1795871237895,
+     "up": 1795871239098,
+     "ms": 1203,
+     "registered": true,
+     "state": "LISTENING",
+     "q": 1,
+     "why": "command:next (fallback)",
+     "effect": "turn_sent",
+     "sent_at": 1795871238905,
+     "chime": true
+    },
+    {
+     "kind": "hold",
+     "down": 1795871280206,
+     "up": 1795871281408,
+     "ms": 1202,
+     "registered": true,
+     "state": "LISTENING",
+     "q": 1,
+     "why": "command:next (fallback)",
+     "effect": "turn_sent",
+     "sent_at": 1795871281212,
+     "chime": true
+    },
+    {
+     "kind": "hold",
+     "down": 1795871321942,
+     "up": 1795871323145,
+     "ms": 1203,
+     "registered": true,
+     "state": "LISTENING",
+     "q": 1,
+     "why": "answer (fallback)",
+     "effect": "turn_sent",
+     "sent_at": 1795871322950,
+     "chime": true
+    }
+   ],
+   "voice_controls": [
+    {
+     "cmd": "think_pause",
+     "why": "think pause",
+     "said": [
+      "कलम, रुको"
+     ],
+     "heard": [
+      [
+       "कलम रुको"
+      ]
+     ],
+     "ok": true,
+     "tries": 1,
+     "sent_seen": 1795870973396
+    },
+    {
+     "cmd": "think_resume",
+     "why": "resume",
+     "said": [
+      "कलम, सुनो",
+      "कलम, चलो"
+     ],
+     "heard": [
+      [
+       "कणम सुनो"
+      ],
+      [
+       "कलम चलो"
+      ]
+     ],
+     "ok": true,
+     "tries": 2,
+     "sent_seen": 1795870990969
+    },
+    {
+     "cmd": "send",
+     "why": "answer",
+     "said": [
+      "कलम, लिखो",
+      "कलम, भेजो",
+      "कलम, लिख दो"
+     ],
+     "heard": [
+      [
+       "खलम लिको"
+      ],
+      [
+       "कलम अ भीजो"
+      ],
+      [
+       "कलम लेक दो"
+      ]
+     ],
+     "ok": false,
+     "tries": 3
+    },
+    {
+     "cmd": "think_pause",
+     "why": "think pause",
+     "said": [
+      "कलम, रुको"
+     ],
+     "heard": [
+      [
+       "कलम रुको"
+      ]
+     ],
+     "ok": true,
+     "tries": 1,
+     "sent_seen": 1795871047947
+    },
+    {
+     "cmd": "think_resume",
+     "why": "resume",
+     "said": [
+      "कलम, चलो"
+     ],
+     "heard": [
+      [
+       "कलम चलो"
+      ]
+     ],
+     "ok": true,
+     "tries": 1,
+     "sent_seen": 1795871057105
+    },
+    {
+     "cmd": "send",
+     "why": "answer",
+     "said": [
+      "कलम, लिखो",
+      "कलम, भेजो",
+      "कलम, लिख दो"
+     ],
+     "heard": [
+      [
+       "खलम लिको"
+      ],
+      [
+       "कलम लगेजो"
+      ],
+      [
+       "कलम लेक दो"
+      ]
+     ],
+     "ok": false,
+     "tries": 3
+    },
+    {
+     "cmd": "think_pause",
+     "why": "think pause",
+     "said": [
+      "कलम, रुको"
+     ],
+     "heard": [
+      [
+       "कलम रुको"
+      ]
+     ],
+     "ok": true,
+     "tries": 1,
+     "sent_seen": 1795871115285
+    },
+    {
+     "cmd": "think_resume",
+     "why": "resume",
+     "said": [
+      "कलम, चलो",
+      "कलम, सुनो"
+     ],
+     "heard": [
+      [
+       "कलम चलू"
+      ],
+      [
+       "कणम सुनो"
+      ]
+     ],
+     "ok": false,
+     "tries": 2
+    },
+    {
+     "cmd": "send",
+     "why": "answer",
+     "said": [
+      "कलम, लिखो",
+      "कलम, भेजो",
+      "कलम, लिख दो"
+     ],
+     "heard": [
+      [
+       "खलम लिको"
+      ],
+      [
+       "कलम लगेजो"
+      ],
+      [
+       "कलम लेक दो"
+      ]
+     ],
+     "ok": false,
+     "tries": 3
+    },
+    {
+     "cmd": "send",
+     "why": "command:next",
+     "said": [
+      "कलम, लिखो",
+      "कलम, भेजो",
+      "कलम, लिख दो"
+     ],
+     "heard": [
+      [
+       "खलम लिको"
+      ],
+      [
+       "कलम लगेजो"
+      ],
+      [
+       "कलम लेक दो"
+      ]
+     ],
+     "ok": false,
+     "tries": 3
+    },
+    {
+     "cmd": "send",
+     "why": "command:next",
+     "said": [
+      "कलम, लिखो",
+      "कलम, भेजो",
+      "कलम, लिख दो"
+     ],
+     "heard": [
+      [
+       "खलम लिको"
+      ],
+      [
+       "कलम लगेजो"
+      ],
+      [
+       "कलम लेक दो"
+      ]
+     ],
+     "ok": false,
+     "tries": 3
+    },
+    {
+     "cmd": "send",
+     "why": "command:next",
+     "said": [
+      "कलम, लिखो",
+      "कलम, भेजो",
+      "कलम, लिख दो"
+     ],
+     "heard": [
+      [
+       "खलम लिको"
+      ],
+      [
+       "कलम लगेजो"
+      ],
+      [
+       "कलम लेक दो"
+      ]
+     ],
+     "ok": false,
+     "tries": 3
+    },
+    {
+     "cmd": "send",
+     "why": "answer",
+     "said": [
+      "कलम, लिखो",
+      "कलम, भेजो",
+      "कलम, लिख दो"
+     ],
+     "heard": [
+      [
+       "खलम लिको"
+      ],
+      [
+       "कलम लगेजो"
+      ],
+      [
+       "कलम लेक दो"
+      ]
+     ],
+     "ok": false,
+     "tries": 3
+    }
    ],
    "metrics": {
-    "phantom_utterances": [
-     {
-      "text": "गरत है",
-      "dropped": false,
-      "reason": null,
-      "clip_ms": 1220,
-      "peak_db": -13.8
-     }
-    ],
+    "phantom_utterances": [],
+    "silent_command_checks": [],
     "dropped_student_utterances": [],
     "vad_misses": [],
+    "max_clips": [],
     "app_speech": {
      "count": 30,
-     "seconds": 94.3
+     "seconds": 112.4
     },
     "echo_hits": [
      {
-      "heard": "गरत है",
-      "prompt_similarity": 0.62,
-      "student_said": null,
+      "heard": "कलम नेकस्ट सबाल कलम लिक हो, कलम भीजो, कलम लिक दो",
+      "prompt_similarity": 0.89,
+      "student_said": "कलम, नेक्स्ट सवाल",
+      "saved": false
+     },
+     {
+      "heard": "कलम सवाल दो कलम लिक हो कलम भीजो कलम लिक दो",
+      "prompt_similarity": 0.85,
+      "student_said": "कलम, सवाल दो",
       "saved": false
      }
     ],
     "server_echo_drops": 0,
     "wer_saved": {
-     "wer_strict": 0.323,
-     "wer_folded": 0.129,
-     "cer_folded": 0.065,
-     "n": 3
+     "wer_strict": 0.625,
+     "wer_folded": 0.5,
+     "cer_folded": 0.429,
+     "n": 1
     },
     "wer_raw_answers": {
-     "wer_strict": 0.323,
-     "wer_folded": 0.129,
-     "cer_folded": 0.065,
-     "n": 3
+     "wer_strict": 0.764,
+     "wer_folded": 0.655,
+     "cer_folded": 0.54,
+     "n": 4
     },
     "saved_lines": [
      {
-      "said": "प्रकाश संश्लेषण में पौधे सूरज की रोशनी से अपना खाना बनाते हैं",
-      "saved": "प्रकाश संच्लेश़ में पूदे सूरच की रोशनी से अपना खाना बनाते हैं.",
-      "wer_folded": 0.083,
-      "unsure": [],
-      "all_unsure": null
-     },
-     {
-      "said": "मानव हृदय में चार कक्ष होते हैं",
-      "saved": "मानव रिदै में चार कक्ष होती हैं",
-      "wer_folded": 0.0,
-      "unsure": [],
-      "all_unsure": null
-     },
-     {
-      "said": "वाष्पीकरण से पानी भाप बनकर ऊपर जाता है और बादल बनते हैं",
-      "saved": "वाश्पि करन्द से पानी बाप बनकर उपर जाता है, और बादल बनते है.",
-      "wer_folded": 0.25,
+      "said": "प्रकाश संश्लेषण में पौधे सूरज की रोशनी लेते हैं और पानी से अपना खाना बनाते हैं",
+      "saved": "प्रकाश संच्वेशर में पोदे सूरज की रोशनी लेती हैं",
+      "wer_folded": 0.5,
       "unsure": [
-       1
+       0,
+       1,
+       2,
+       3,
+       4,
+       5,
+       6,
+       7,
+       8
       ],
-      "all_unsure": null
+      "all_unsure": true
      }
     ],
     "replies": {
-     "said": 18,
-     "heard_as_said": 4
+     "said": 14,
+     "heard_as_said": 8,
+     "misheard": [
+      {
+       "said": "गलत है",
+       "heard": "गरत है",
+       "dropped": false
+      },
+      {
+       "said": "गलत है",
+       "heard": "गरत है",
+       "dropped": false
+      },
+      {
+       "said": "गलत है",
+       "heard": "गरत है",
+       "dropped": false
+      },
+      {
+       "said": "गलत है",
+       "heard": "गरत है",
+       "dropped": false
+      },
+      {
+       "said": "गलत है",
+       "heard": "गरत है",
+       "dropped": false
+      },
+      {
+       "said": "गलत है",
+       "heard": "गरत है",
+       "dropped": false
+      }
+     ]
+    },
+    "commands": {
+     "said": 4,
+     "understood": 1
     },
     "commands_heard": [
      {
-      "said": "कलम, मदद",
-      "heard": "प्रालामु मुम्मदध",
-      "dropped": false
-     },
-     {
-      "said": "कलम, मदद करो",
-      "heard": "खलम बदद करो",
-      "dropped": false
+      "said": "कलम, कितना टाइम बचा",
+      "heard": "कलम कितना ताई बचा",
+      "dropped": false,
+      "parsed": "time",
+      "expect": "time"
      },
      {
       "said": "कलम, अगला सवाल",
-      "heard": "कलम अगलां सबाल",
-      "dropped": false
+      "heard": "कलम अगला सबाल कलम लिक हो, कलम भीजो, कलम लिक दो",
+      "dropped": false,
+      "parsed": "unknown",
+      "expect": "next"
      },
      {
       "said": "कलम, नेक्स्ट सवाल",
-      "heard": "कोलम लेक्स्ट्सबाल",
-      "dropped": false
+      "heard": "कलम नेकस्ट सबाल कलम लिक हो, कलम भीजो, कलम लिक दो",
+      "dropped": false,
+      "parsed": "unknown",
+      "expect": "next"
      },
      {
       "said": "कलम, सवाल दो",
-      "heard": "कलम सवाल्दो",
-      "dropped": false
-     },
-     {
-      "said": "कलम, अगला सवाल",
-      "heard": "कलम अगलां सबाल",
-      "dropped": false
-     },
-     {
-      "said": "कलम, नेक्स्ट सवाल",
-      "heard": "कोलम नेक्स्ट सबाल",
-      "dropped": false
-     },
-     {
-      "said": "कलम, एग्ज़ाम ख़त्म",
-      "heard": "कलम एक्जाम खट्म।",
-      "dropped": false
+      "heard": "कलम सवाल दो कलम लिक हो कलम भीजो कलम लिक दो",
+      "dropped": false,
+      "parsed": "unknown",
+      "expect": "next"
      }
     ],
+    "turn_commands": {
+     "said": 29,
+     "understood": 5,
+     "heard": [
+      {
+       "said": "कलम, रुको",
+       "expect": "think_pause",
+       "ok": true,
+       "heard": [
+        "कलम रुको"
+       ]
+      },
+      {
+       "said": "कलम, सुनो",
+       "expect": "think_resume",
+       "ok": false,
+       "heard": [
+        "कणम सुनो"
+       ]
+      },
+      {
+       "said": "कलम, चलो",
+       "expect": "think_resume",
+       "ok": true,
+       "heard": [
+        "कलम चलो"
+       ]
+      },
+      {
+       "said": "कलम, लिखो",
+       "expect": "send",
+       "ok": false,
+       "heard": [
+        "खलम लिको"
+       ]
+      },
+      {
+       "said": "कलम, भेजो",
+       "expect": "send",
+       "ok": false,
+       "heard": [
+        "कलम अ भीजो"
+       ]
+      },
+      {
+       "said": "कलम, लिख दो",
+       "expect": "send",
+       "ok": false,
+       "heard": [
+        "कलम लेक दो"
+       ]
+      },
+      {
+       "said": "कलम, रुको",
+       "expect": "think_pause",
+       "ok": true,
+       "heard": [
+        "कलम रुको"
+       ]
+      },
+      {
+       "said": "कलम, चलो",
+       "expect": "think_resume",
+       "ok": true,
+       "heard": [
+        "कलम चलो"
+       ]
+      },
+      {
+       "said": "कलम, लिखो",
+       "expect": "send",
+       "ok": false,
+       "heard": [
+        "खलम लिको"
+       ]
+      },
+      {
+       "said": "कलम, भेजो",
+       "expect": "send",
+       "ok": false,
+       "heard": [
+        "कलम लगेजो"
+       ]
+      },
+      {
+       "said": "कलम, लिख दो",
+       "expect": "send",
+       "ok": false,
+       "heard": [
+        "कलम लेक दो"
+       ]
+      },
+      {
+       "said": "कलम, रुको",
+       "expect": "think_pause",
+       "ok": true,
+       "heard": [
+        "कलम रुको"
+       ]
+      },
+      {
+       "said": "कलम, चलो",
+       "expect": "think_resume",
+       "ok": false,
+       "heard": [
+        "कलम चलू"
+       ]
+      },
+      {
+       "said": "कलम, सुनो",
+       "expect": "think_resume",
+       "ok": false,
+       "heard": [
+        "कणम सुनो"
+       ]
+      },
+      {
+       "said": "कलम, लिखो",
+       "expect": "send",
+       "ok": false,
+       "heard": [
+        "खलम लिको"
+       ]
+      },
+      {
+       "said": "कलम, भेजो",
+       "expect": "send",
+       "ok": false,
+       "heard": [
+        "कलम लगेजो"
+       ]
+      },
+      {
+       "said": "कलम, लिख दो",
+       "expect": "send",
+       "ok": false,
+       "heard": [
+        "कलम लेक दो"
+       ]
+      },
+      {
+       "said": "कलम, लिखो",
+       "expect": "send",
+       "ok": false,
+       "heard": [
+        "खलम लिको"
+       ]
+      },
+      {
+       "said": "कलम, भेजो",
+       "expect": "send",
+       "ok": false,
+       "heard": [
+        "कलम लगेजो"
+       ]
+      },
+      {
+       "said": "कलम, लिख दो",
+       "expect": "send",
+       "ok": false,
+       "heard": [
+        "कलम लेक दो"
+       ]
+      },
+      {
+       "said": "कलम, लिखो",
+       "expect": "send",
+       "ok": false,
+       "heard": [
+        "खलम लिको"
+       ]
+      },
+      {
+       "said": "कलम, भेजो",
+       "expect": "send",
+       "ok": false,
+       "heard": [
+        "कलम लगेजो"
+       ]
+      },
+      {
+       "said": "कलम, लिख दो",
+       "expect": "send",
+       "ok": false,
+       "heard": [
+        "कलम लेक दो"
+       ]
+      },
+      {
+       "said": "कलम, लिखो",
+       "expect": "send",
+       "ok": false,
+       "heard": [
+        "खलम लिको"
+       ]
+      },
+      {
+       "said": "कलम, भेजो",
+       "expect": "send",
+       "ok": false,
+       "heard": [
+        "कलम लगेजो"
+       ]
+      },
+      {
+       "said": "कलम, लिख दो",
+       "expect": "send",
+       "ok": false,
+       "heard": [
+        "कलम लेक दो"
+       ]
+      },
+      {
+       "said": "कलम, लिखो",
+       "expect": "send",
+       "ok": false,
+       "heard": [
+        "खलम लिको"
+       ]
+      },
+      {
+       "said": "कलम, भेजो",
+       "expect": "send",
+       "ok": false,
+       "heard": [
+        "कलम लगेजो"
+       ]
+      },
+      {
+       "said": "कलम, लिख दो",
+       "expect": "send",
+       "ok": false,
+       "heard": [
+        "कलम लेक दो"
+       ]
+      }
+     ]
+    },
     "turn_latency_ms": {
-     "median": 3019,
-     "max": 3372,
-     "n": 4,
-     "endpoint_median": 1277,
-     "server_stt_median": 1583
+     "median": 2827,
+     "max": 3579,
+     "n": 5,
+     "from": "send",
+     "speech_to_readback_median": 18538,
+     "endpoint_median": 306,
+     "server_stt_median": 1850
     },
     "reply_latency_ms": {
-     "median": 2365,
-     "n": 18
+     "median": 1858,
+     "n": 14
     },
     "prompts": {
-     "ask_reply": 10,
+     "ask_reply": 6,
      "confirm_first": 0,
      "gave_up": 0,
-     "offer_unsure": 0,
-     "unknown_command": 5
+     "offer_unsure": 1,
+     "unknown_command": 3,
+     "send_reminder": 0,
+     "think_paused": 3
     },
     "beeps": {
-     "listen": 31,
-     "saved": 3,
-     "error": 15,
-     "tick": 64
+     "listen": 26,
+     "saved": 1,
+     "error": 6,
+     "tick": 51,
+     "sent": 7,
+     "hold": 7
+    },
+    "turn_events": {
+     "think_paused/voice": 3,
+     "think_resumed/voice": 2,
+     "turn_sent/key": 7
+    },
+    "keys": {
+     "taps": 0,
+     "holds": 7,
+     "no_effect": [],
+     "hold_ms_median": 1203,
+     "tap_ms_median": null
     },
     "http_errors": [],
     "stt_non200": []
    },
-   "secs": 301.9,
-   "console_errors": [],
-   "console_warnings": [],
-   "page_errors": [],
-   "passed": false,
-   "fail_reasons": [
-    "Deadline: scenario steps exceeded 290 s",
-    "not finished unaided",
-    "lines per question {'1': 2, '2': 1, '3': 0} != expected {'1': 1, '2': 1, '3': 1}",
-    "finished by invigilator, expected student",
-    "step command next कलम, अगला सवाल failed",
-    "1 echo hit(s): the app heard its own voice"
-   ]
-  },
-  {
-   "id": "c_english_commands",
-   "title": "English paper with Hinglish commands: padh ke sunao, last line hatao + confirm, agla sawaal, kitna time bacha",
-   "logic_only": false,
-   "seed": 1885,
-   "started": "2026-11-28 17:24:21",
-   "error": null,
-   "finished_unaided": true,
-   "health": {
-    "ok": true,
-    "asr": {
-     "ready": true,
-     "model": "small",
-     "loading": false,
-     "error": null
-    },
-    "tts": {
-     "ready": true,
-     "engine": "piper",
-     "loading": false,
-     "voices": {
-      "hi": "hi_IN-pratham-medium",
-      "en": "en_US-hfc_male-medium"
-     }
-    },
-    "version": "0.1.0"
-   },
-   "pills": [
-    "Offline ear: ready",
-    "Voice: English ready",
-    "Internet: not needed"
-   ],
-   "sheet": {
-    "visible": true,
-    "dom": {
-     "blocks": [
-      {
-       "title": "Q1.What is photosynthesis? Answer in one or two sentences.",
-       "lines": [
-        {
-         "text": "Photosynthesis is the process by which green plants make food from sunlight, water and carbon dioxide.",
-         "ts": "[00:50]",
-         "unsure_u": 0,
-         "margin": "",
-         "clip": "0004-answer",
-         "reply": "0005-reply"
-        }
-       ]
-      },
-      {
-       "title": "Q2.Name the three states of matter and give one example of each.",
-       "lines": [
-        {
-         "text": "The three states of matter are solid, liquid and gas, for example ice, water and steam.",
-         "ts": "[02:47]",
-         "unsure_u": 0,
-         "margin": "",
-         "clip": "0017-answer",
-         "reply": "0018-reply"
-        }
-       ]
-      },
-      {
-       "title": "Q3.Why do we see lightning before we hear thunder?",
-       "lines": []
-      }
+   "parts_check": [
+    {
+     "q": 1,
+     "parts": [
+      "प्रकाश संश्लेषण में पौधे सूरज की रोशनी लेते हैं",
+      "और पानी से अपना खाना बनाते हैं"
      ],
-     "hash": [
-      "39cfe8d40560b69e9ef345d1156b0e4ec5e7f807c4387fafe55caa81e3d3fad8"
+     "lines": [
+      "प्रकाश संच्वेशर में पोदे सूरज की रोशनी लेती हैं"
      ],
-     "integrity": "\n    2 lines written, 0 with unsure words. 25 recordings stored.Log fingerprint (SHA-256 of the last log entry; each entry includes the hash of the one before, so it covers the whole exam):\n      39cfe8d40560b69e9ef345d1156b0e4ec5e7f807c4387fafe55caa81e3d3fad8Hash chain re-checked by the server: OK.Every recording matches its stored SHA-256.",
-     "audit_rows": 40,
-     "msg": ""
-    },
-    "server_head_hash": "39cfe8d40560b69e9ef345d1156b0e4ec5e7f807c4387fafe55caa81e3d3fad8",
-    "chain_ok": true,
-    "clips_ok": true,
-    "server_lines": [
-     {
-      "q": 1,
-      "text": "Photosynthesis is the process by which green plants make food from sunlight, water and carbon dioxide.",
-      "unsure": [],
-      "all_unsure": null,
-      "clip_id": "0004-answer",
-      "reply_clip_id": "0005-reply",
-      "t": 50.4,
-      "via": null,
-      "id": "L1"
-     },
-     {
-      "q": 2,
-      "text": "The three states of matter are solid, liquid and gas, for example ice, water and steam.",
-      "unsure": [],
-      "all_unsure": null,
-      "clip_id": "0017-answer",
-      "reply_clip_id": "0018-reply",
-      "t": 167,
-      "via": null,
-      "id": "L3"
-     }
-    ],
-    "lines_per_q": {
-     "1": 1,
-     "2": 1,
-     "3": 0
-    },
-    "lines_per_q_ok": true,
-    "unsure_lines": 0,
-    "underline_ok": true,
-    "underline_mismatch": [],
-    "text_matches_server": true,
-    "hash_on_sheet": "39cfe8d40560b69e9ef345d1156b0e4ec5e7f807c4387fafe55caa81e3d3fad8",
-    "hash_ok": true,
-    "click": {
-     "line": 0,
-     "events": [
+     "similarity": [
       [
-       "media_play",
-       "0004-answer"
-      ],
-      [
-       "media_playing",
-       "0004-answer"
-      ],
-      [
-       "media_ended",
-       "0004-answer"
-      ],
-      [
-       "media_play",
-       "0005-reply"
-      ],
-      [
-       "media_playing",
-       "0005-reply"
-      ],
-      [
-       "media_ended",
-       "0005-reply"
+       0.91,
+       0.37
       ]
      ],
-     "played_sentence": true,
-     "played_reply": true,
-     "errors": []
-    },
-    "click_ok": true
-   },
-   "session_id": "20261128-115423-1e8a8c",
-   "finished_reason": "student",
-   "warnings": [],
-   "deleted": 1,
-   "rejected": [
-    {
-     "text": "Kanan Padke Sunao.",
-     "reason": "galat"
-    },
-    {
-     "text": "Callum, paired keys on L",
-     "reason": "not_written"
-    },
-    {
-     "text": "Kellem, read answer.",
-     "reason": "galat"
-    },
-    {
-     "text": "How much time is left for the pen?",
-     "reason": "galat"
-    },
-    {
-     "text": "Kellem, get the timebaka.",
-     "reason": "galat"
+     "lines_with_all_parts": [],
+     "lines_with_a_part": [
+      "प्रकाश संच्वेशर में पोदे सूरज की रोशनी लेती हैं"
+     ],
+     "ok": false
     }
    ],
-   "steps": [
-    {
-     "do": "practice",
-     "ok": true,
-     "name_heard": "My name is Acharro.",
-     "command_recognized": "help",
-     "skipped": false,
-     "command_ok": true,
-     "command_tries": 1,
-     "secs": 62.7,
-     "optional": false
-    },
-    {
-     "do": "answer",
-     "text": "Photosynthesis is the process by which green plants make food from sunlight, water and carbon dioxide.",
-     "ok": true,
-     "attempts": 1,
-     "galat": 0,
-     "forced": null,
-     "heard": [
-      "Photosynthesis is the process by which green plants make food from sunlight, water and carbon dioxide."
-     ],
-     "secs": 24.1,
-     "optional": false
-    },
-    {
-     "do": "answer",
-     "text": "Plants give out oxygen during photosynthesis.",
-     "ok": true,
-     "attempts": 1,
-     "galat": 0,
-     "forced": null,
-     "heard": [
-      "Plants give out oxygen during photosynthesis."
-     ],
-     "secs": 18.4,
-     "optional": false
-    },
-    {
-     "do": "command",
-     "text": "कलम, पढ़ के सुनाओ",
-     "expect": "read",
-     "ok": false,
-     "tries": 3,
-     "issued": false,
-     "heard": [
-      "Kanan Padke Sunao.",
-      "Callum, paired keys on L",
-      "Kellem, read answer."
-     ],
-     "parsed": [
-      null,
-      "unknown",
-      null
-     ],
-     "secs": 48.3,
-     "optional": false
-    },
-    {
-     "do": "command",
-     "text": "कलम, लास्ट लाइन हटाओ",
-     "expect": "delete",
-     "ok": true,
-     "tries": 1,
-     "issued": true,
-     "heard": [
-      "Column last line Hatao."
-     ],
-     "parsed": [
-      "delete"
-     ],
-     "confirmed": true,
-     "deleted": [
-      "Plants give out oxygen during photosynthesis."
-     ],
-     "app_said": [
-      "Last line: Plants give out oxygen during photosynthesis. Shall I remove it?",
-      "Removed. Go on."
-     ],
-     "secs": 17.4,
-     "optional": false
-    },
-    {
-     "do": "command",
-     "text": "कलम, अगला सवाल",
-     "expect": "next",
-     "ok": true,
-     "tries": 1,
-     "issued": true,
-     "heard": [
-      "Column next question."
-     ],
-     "parsed": [
-      "next"
-     ],
-     "q_before": 1,
-     "q_after": 2,
-     "app_said": [
-      "Question 2 of 3: Name the three states of matter and give one example of each."
-     ],
-     "secs": 10.6,
-     "optional": false
-    },
-    {
-     "do": "answer",
-     "text": "The three states of matter are solid, liquid and gas, for example ice, water and steam.",
-     "ok": true,
-     "attempts": 1,
-     "galat": 0,
-     "forced": null,
-     "heard": [
-      "The three states of matter are solid, liquid and gas, for example ice, water and steam."
-     ],
-     "secs": 21.9,
-     "optional": false
-    },
-    {
-     "do": "command",
-     "text": "कलम, कितना टाइम बचा",
-     "expect": "time",
-     "ok": true,
-     "tries": 3,
-     "issued": true,
-     "heard": [
-      "How much time is left for the pen?",
-      "Kellem, get the timebaka.",
-      "Callum, how much time left?"
-     ],
-     "parsed": [
-      null,
-      null,
-      "time"
-     ],
-     "app_said": [
-      "42 minutes left, including extra time."
-     ],
-     "time_said": true,
-     "secs": 45.1,
-     "optional": false
-    },
-    {
-     "do": "finish",
-     "text": "Kalam, finish exam",
-     "expect": "finish",
-     "ok": true,
-     "tries": 1,
-     "issued": true,
-     "heard": [
-      "Callum, finish exam."
-     ],
-     "parsed": [
-      "finish"
-     ],
-     "confirmed": true,
-     "app_said": [
-      "Finish the exam?",
-      "Exam finished. Your answers are saved."
-     ],
-     "secs": 14.0,
-     "optional": false
-    }
-   ],
-   "retries": 9,
-   "notes": [],
-   "interventions": [],
-   "metrics": {
-    "phantom_utterances": [],
-    "dropped_student_utterances": [],
-    "vad_misses": [],
-    "app_speech": {
-     "count": 24,
-     "seconds": 101.8
-    },
-    "echo_hits": [],
-    "server_echo_drops": 0,
-    "wer_saved": {
-     "wer_strict": 0.0,
-     "wer_folded": 0.0,
-     "cer_folded": 0.0,
-     "n": 2
-    },
-    "wer_raw_answers": {
-     "wer_strict": 0.0,
-     "wer_folded": 0.0,
-     "cer_folded": 0.0,
-     "n": 3
-    },
-    "saved_lines": [
-     {
-      "said": "Photosynthesis is the process by which green plants make food from sunlight, water and carbon dioxide.",
-      "saved": "Photosynthesis is the process by which green plants make food from sunlight, water and carbon dioxide.",
-      "wer_folded": 0.0,
-      "unsure": [],
-      "all_unsure": null
-     },
-     {
-      "said": "The three states of matter are solid, liquid and gas, for example ice, water and steam.",
-      "saved": "The three states of matter are solid, liquid and gas, for example ice, water and steam.",
-      "wer_folded": 0.0,
-      "unsure": [],
-      "all_unsure": null
-     }
-    ],
-    "replies": {
-     "said": 11,
-     "heard_as_said": 11
-    },
-    "commands_heard": [
-     {
-      "said": "Kalam, help",
-      "heard": "Callum, help.",
-      "dropped": false
-     },
-     {
-      "said": "कलम, पढ़ के सुनाओ",
-      "heard": "Kanan Padke Sunao.",
-      "dropped": false
-     },
-     {
-      "said": "Kalam, padh ke sunao",
-      "heard": "Callum, paired keys on L",
-      "dropped": false
-     },
-     {
-      "said": "Kalam, read answer",
-      "heard": "Kellem, read answer.",
-      "dropped": false
-     },
-     {
-      "said": "कलम, लास्ट लाइन हटाओ",
-      "heard": "Column last line Hatao.",
-      "dropped": false
-     },
-     {
-      "said": "कलम, अगला सवाल",
-      "heard": "Column next question.",
-      "dropped": false
-     },
-     {
-      "said": "कलम, कितना टाइम बचा",
-      "heard": "How much time is left for the pen?",
-      "dropped": false
-     },
-     {
-      "said": "Kalam, kitna time bacha",
-      "heard": "Kellem, get the timebaka.",
-      "dropped": false
-     },
-     {
-      "said": "Kalam, how much time left",
-      "heard": "Callum, how much time left?",
-      "dropped": false
-     },
-     {
-      "said": "Kalam, finish exam",
-      "heard": "Callum, finish exam.",
-      "dropped": false
-     }
-    ],
-    "turn_latency_ms": {
-     "median": 2681,
-     "max": 2856,
-     "n": 4,
-     "endpoint_median": 1209,
-     "server_stt_median": 1252
-    },
-    "reply_latency_ms": {
-     "median": 2347,
-     "n": 11
-    },
-    "prompts": {
-     "ask_reply": 0,
-     "confirm_first": 0,
-     "gave_up": 0,
-     "offer_unsure": 0,
-     "unknown_command": 1
-    },
-    "beeps": {
-     "listen": 25,
-     "saved": 3,
-     "error": 0,
-     "tick": 50
-    },
-    "http_errors": [],
-    "stt_non200": []
+   "turn_words_written": [],
+   "documented_phrases": {
+    "think_pause": "कलम, रुको",
+    "think_resume": "कलम, सुनो",
+    "send": "कलम, लिखो"
    },
-   "secs": 274.4,
+   "secs": 439.6,
    "console_errors": [],
    "console_warnings": [],
    "page_errors": [],
    "passed": false,
    "fail_reasons": [
-    "step command read कलम, पढ़ के सुनाओ failed"
+    "Deadline: scenario steps exceeded 420 s",
+    "not finished unaided",
+    "lines per question {'1': 1, '2': 0, '3': 0} != expected {'1': 1, '2': 1}",
+    "finished by invigilator, expected student",
+    "step answer प्रकाश संश्लेषण में पौधे सूरज failed",
+    "step command next कलम, अगला सवाल failed",
+    "2 echo hit(s): the app heard its own voice",
+    "not exactly one saved line holding all parts of her paused answer: [([], ['प्रकाश संच्वेशर में पोदे सूरज की रोशनी लेती हैं'])]",
+    "voice turn controls that never worked: send said ['कलम, लिखो', 'कलम, भेजो', 'कलम, लिख दो'] heard [['खलम लिको'], ['कलम अ भीजो'], ['कलम लेक दो']]; send said ['कलम, लिखो', 'कलम, भेजो', 'कलम, लिख दो'] heard [['खलम लिको'], ['कलम लगेजो'], ['कलम लेक दो']]; think_resume said ['कलम, चलो', 'कलम, सुनो'] heard [['कलम चलू'], ['कणम सुनो']]; send said ['कलम, लिखो', 'कलम, भेजो', 'कलम, लिख दो'] heard [['खलम लिको'], ['कलम लगेजो'], ['कलम लेक दो']]; send said ['कलम, लिखो', 'कलम, भेजो', 'कलम, लिख दो'] heard [['खलम लिको'], ['कलम लगेजो'], ['कलम लेक दो']]; send said ['कलम, लिखो', 'कलम, भेजो', 'कलम, लिख दो'] heard [['खलम लिको'], ['कलम लगेजो'], ['कलम लेक दो']]; send said ['कलम, लिखो', 'कलम, भेजो', 'कलम, लिख दो'] heard [['खलम लिको'], ['कलम लगेजो'], ['कलम लेक दो']]; send said ['कलम, लिखो', 'कलम, भेजो', 'कलम, लिख दो'] heard [['खलम लिको'], ['कलम लगेजो'], ['कलम लेक दो']]",
+    "the documented 'कलम, सुनो' never worked (2 tries, heard [['कणम सुनो'], ['कणम सुनो']])",
+    "the documented 'कलम, लिखो' never worked (7 tries, heard [['खलम लिको'], ['खलम लिको'], ['खलम लिको'], ['खलम लिको'], ['खलम लिको'], ['खलम लिको'], ['खलम लिको']])",
+    "a hands-free run pressed Space 7 time(s)"
    ]
   },
   {
-   "id": "z_logic_only",
-   "title": "LOGIC-ONLY (no audio, not a voice test): drives core.js with kalamDebug.utter text events to check the flow and the sheet without the ear",
-   "logic_only": true,
-   "seed": 1288,
-   "started": "2026-11-28 17:29:17",
+   "id": "k_auto_hindi",
+   "title": "Automatic mode (setup option): Hindi paper, 1.5 s of quiet ends each sentence, a 5 s thinking pause before an answer, agla sawaal, exam khatam; no key pressed",
+   "logic_only": false,
+   "seed": 1262,
+   "turn_mode": "auto",
+   "hands_free": false,
+   "started": "2026-11-28 18:25:05",
    "error": null,
    "finished_unaided": true,
    "health": {
@@ -958,133 +2493,7 @@
     "Voice: Hindi ready",
     "Internet: not needed"
    ],
-   "logic": {
-    "steps": [
-     {
-      "say": "प्रिया",
-      "expect_state": "PRACTICE",
-      "ok": true,
-      "state": "PRACTICE"
-     },
-     {
-      "say": "सही है",
-      "expect_state": "CONFIRMING",
-      "ok": true,
-      "state": "CONFIRMING"
-     },
-     {
-      "say": "कलम मदद",
-      "expect_state": "PRACTICE",
-      "ok": true,
-      "state": "PRACTICE"
-     },
-     {
-      "say": "प्रकाश संश्लेषण में पौधे खाना बनाते हैं",
-      "expect_state": "LISTENING",
-      "ok": true,
-      "state": "LISTENING"
-     },
-     {
-      "say": "सही है",
-      "expect_state": "CONFIRMING",
-      "ok": true,
-      "state": "CONFIRMING"
-     },
-     {
-      "say": "यह दूसरी लाइन है",
-      "expect_state": "LISTENING",
-      "ok": true,
-      "state": "LISTENING"
-     },
-     {
-      "say": "गलत",
-      "expect_state": "CONFIRMING",
-      "ok": true,
-      "state": "CONFIRMING"
-     },
-     {
-      "say": "कलम पढ़ के सुनाओ",
-      "expect_state": "LISTENING",
-      "ok": true,
-      "state": "LISTENING"
-     },
-     {
-      "say": "कलम अगला सवाल",
-      "expect_state": "LISTENING",
-      "ok": true,
-      "state": "LISTENING"
-     },
-     {
-      "say": "चार कक्ष होते हैं",
-      "expect_state": "LISTENING",
-      "ok": true,
-      "state": "LISTENING"
-     },
-     {
-      "say": "हाँ",
-      "expect_state": "CONFIRMING",
-      "ok": true,
-      "state": "CONFIRMING"
-     },
-     {
-      "say": "कलम लास्ट लाइन हटाओ",
-      "expect_state": "LISTENING",
-      "ok": true,
-      "state": "LISTENING"
-     },
-     {
-      "say": "हाँ",
-      "expect_state": "CONFIRM_ACTION",
-      "ok": true,
-      "state": "CONFIRM_ACTION"
-     },
-     {
-      "say": "हृदय में चार कक्ष होते हैं",
-      "expect_state": "LISTENING",
-      "ok": true,
-      "state": "LISTENING"
-     },
-     {
-      "say": "ठीक है",
-      "expect_state": "CONFIRMING",
-      "ok": true,
-      "state": "CONFIRMING"
-     },
-     {
-      "say": "कलम आज बारिश हुई",
-      "expect_state": "LISTENING",
-      "ok": true,
-      "state": "LISTENING"
-     },
-     {
-      "say": "नहीं",
-      "expect_state": "CONFIRM_ACTION",
-      "ok": true,
-      "state": "CONFIRM_ACTION"
-     },
-     {
-      "say": "कलम कितना टाइम बचा",
-      "expect_state": "LISTENING",
-      "ok": true,
-      "state": "LISTENING"
-     },
-     {
-      "say": "कलम एग्ज़ाम ख़त्म",
-      "expect_state": "LISTENING",
-      "ok": true,
-      "state": "LISTENING"
-     },
-     {
-      "say": "हाँ",
-      "expect_state": "CONFIRM_ACTION",
-      "ok": true,
-      "state": "CONFIRM_ACTION"
-     }
-    ],
-    "notes": [
-     "LOGIC-ONLY: uses kalamDebug.utter (a debug hook), not a voice test"
-    ]
-   },
+   "setup_turn_mode": "auto",
    "sheet": {
     "visible": true,
     "dom": {
@@ -1093,27 +2502,26 @@
        "title": "Q1.प्रकाश संश्लेषण क्या है? एक या दो वाक्यों में बताइए।",
        "lines": [
         {
-         "text": "प्रकाश संश्लेषण में पौधे खाना बनाते हैं",
-         "ts": "[00:00]",
-         "unsure_u": 1,
-         "margin": "?",
-         "clip": "",
-         "reply": ""
+         "text": "प्रकाश संच्लेश़ में पूदे सूरच्की रोशनी से अपना खाना बनाते हैं",
+         "ts": "[00:39]",
+         "unsure_u": 0,
+         "margin": "",
+         "clip": "0005-answer",
+         "reply": "0006-reply"
+        },
+        {
+         "text": "मानव रिदै में चार कक्ष होती हैं",
+         "ts": "[02:08]",
+         "unsure_u": 0,
+         "margin": "",
+         "clip": "0016-answer",
+         "reply": "0017-reply"
         }
        ]
       },
       {
        "title": "Q2.मानव हृदय में कितने कक्ष होते हैं? उनके नाम बताइए।",
-       "lines": [
-        {
-         "text": "हृदय में चार कक्ष होते हैं",
-         "ts": "[00:02]",
-         "unsure_u": 0,
-         "margin": "",
-         "clip": "",
-         "reply": ""
-        }
-       ]
+       "lines": []
       },
       {
        "title": "Q3.जल चक्र में वाष्पीकरण का क्या महत्व है?",
@@ -1121,82 +2529,388 @@
       }
      ],
      "hash": [
-      "5574baf17274f679200802a1904b68a14c59213155e8952c6c5ccfdafad4c334"
+      "9e15dc077113090e48bf82a7356b005164d8a7f2f179d78ddcd0c9b74069113b"
      ],
-     "integrity": "\n    2 lines written, 1 with unsure words. 0 recordings stored.Log fingerprint (SHA-256 of the last log entry; each entry includes the hash of the one before, so it covers the whole exam):\n      5574baf17274f679200802a1904b68a14c59213155e8952c6c5ccfdafad4c334Hash chain re-checked by the server: OK.Every recording matches its stored SHA-256.",
-     "audit_rows": 13,
+     "integrity": "\n    2 lines written, 0 with unsure words. 22 recordings stored.Log fingerprint (SHA-256 of the last log entry; each entry includes the hash of the one before, so it covers the whole exam):\n      9e15dc077113090e48bf82a7356b005164d8a7f2f179d78ddcd0c9b74069113bHash chain re-checked by the server: OK.Every recording matches its stored SHA-256.",
+     "audit_rows": 30,
      "msg": ""
     },
-    "server_head_hash": "5574baf17274f679200802a1904b68a14c59213155e8952c6c5ccfdafad4c334",
+    "server_head_hash": "9e15dc077113090e48bf82a7356b005164d8a7f2f179d78ddcd0c9b74069113b",
     "chain_ok": true,
     "clips_ok": true,
     "server_lines": [
      {
       "q": 1,
-      "text": "प्रकाश संश्लेषण में पौधे खाना बनाते हैं",
-      "unsure": [
-       2
-      ],
+      "text": "प्रकाश संच्लेश़ में पूदे सूरच्की रोशनी से अपना खाना बनाते हैं",
+      "unsure": [],
       "all_unsure": null,
-      "clip_id": null,
-      "reply_clip_id": null,
-      "t": 0.3,
+      "clip_id": "0005-answer",
+      "reply_clip_id": "0006-reply",
+      "t": 39,
       "via": null,
       "id": "L1"
      },
      {
-      "q": 2,
-      "text": "हृदय में चार कक्ष होते हैं",
+      "q": 1,
+      "text": "मानव रिदै में चार कक्ष होती हैं",
       "unsure": [],
       "all_unsure": null,
-      "clip_id": null,
-      "reply_clip_id": null,
-      "t": 1.9,
+      "clip_id": "0016-answer",
+      "reply_clip_id": "0017-reply",
+      "t": 128.4,
       "via": null,
-      "id": "L3"
+      "id": "L2"
      }
     ],
+    "server_turn_events": [],
+    "server_started": {
+     "turn_mode": "auto",
+     "hold_ms": 1000
+    },
     "lines_per_q": {
-     "1": 1,
-     "2": 1,
+     "1": 2,
+     "2": 0,
      "3": 0
     },
-    "lines_per_q_ok": true,
-    "unsure_lines": 1,
+    "lines_per_q_ok": false,
+    "unsure_lines": 0,
     "underline_ok": true,
     "underline_mismatch": [],
     "text_matches_server": true,
-    "hash_on_sheet": "5574baf17274f679200802a1904b68a14c59213155e8952c6c5ccfdafad4c334",
+    "hash_on_sheet": "9e15dc077113090e48bf82a7356b005164d8a7f2f179d78ddcd0c9b74069113b",
     "hash_ok": true,
-    "click": null,
-    "click_ok": null
+    "click": {
+     "line": 0,
+     "events": [
+      [
+       "media_play",
+       "0005-answer"
+      ],
+      [
+       "media_playing",
+       "0005-answer"
+      ],
+      [
+       "media_ended",
+       "0005-answer"
+      ],
+      [
+       "media_play",
+       "0006-reply"
+      ],
+      [
+       "media_playing",
+       "0006-reply"
+      ],
+      [
+       "media_ended",
+       "0006-reply"
+      ]
+     ],
+     "played_sentence": true,
+     "played_reply": true,
+     "errors": []
+    },
+    "click_ok": true
    },
-   "session_id": "20261128-115920-daad8f",
+   "session_id": "20261128-125507-5df73d",
+   "app_turn_mode": "auto",
    "finished_reason": "student",
    "warnings": [],
-   "deleted": 1,
+   "deleted": 0,
    "rejected": [
     {
-     "text": "यह दूसरी लाइन है",
-     "reason": "galat"
+     "text": "कलम अगलां सबाल",
+     "reason": "not_written"
     },
     {
-     "text": "कलम आज बारिश हुई",
+     "text": "कोलम लेक्स्ट सबाल",
+     "reason": "not_written"
+    },
+    {
+     "text": "कलम सवाल्दो",
+     "reason": "not_written"
+    },
+    {
+     "text": "कलम एकजाम खट्म।",
      "reason": "not_written"
     }
    ],
-   "steps": [],
-   "retries": 0,
+   "steps": [
+    {
+     "do": "practice",
+     "ok": true,
+     "name_heard": "मेरा नाम किरर है.",
+     "command_recognized": null,
+     "skipped": true,
+     "command_ok": false,
+     "command_tries": 2,
+     "secs": 63.2,
+     "optional": false
+    },
+    {
+     "do": "answer",
+     "text": "प्रकाश संश्लेषण में पौधे सूरज की रोशनी से अपना खाना बनाते हैं",
+     "ok": true,
+     "attempts": 1,
+     "galat": 0,
+     "forced": null,
+     "q": 1,
+     "think": {
+      "ms": 5000,
+      "app_spoke": []
+     },
+     "heard": [
+      "प्रकाश संच्लेश़ में पूदे सूरच्की रोशनी से अपना खाना बनाते हैं"
+     ],
+     "secs": 26.3,
+     "optional": false
+    },
+    {
+     "do": "command",
+     "text": "कलम, अगला सवाल",
+     "expect": "next",
+     "ok": false,
+     "tries": 3,
+     "issued": false,
+     "heard": [
+      "कलम अगलां सबाल",
+      "कोलम लेक्स्ट सबाल",
+      "कलम सवाल्दो"
+     ],
+     "parsed": [
+      "unknown",
+      "unknown",
+      "unknown"
+     ],
+     "q_before": 1,
+     "q_after": 1,
+     "secs": 72.4,
+     "optional": false
+    },
+    {
+     "do": "answer",
+     "text": "मानव हृदय में चार कक्ष होते हैं",
+     "ok": true,
+     "attempts": 1,
+     "galat": 0,
+     "forced": null,
+     "q": 1,
+     "heard": [
+      "मानव रिदै में चार कक्ष होती हैं"
+     ],
+     "secs": 17.1,
+     "optional": false
+    },
+    {
+     "do": "finish",
+     "text": "कलम, एग्ज़ाम ख़त्म",
+     "expect": "finish",
+     "ok": true,
+     "tries": 2,
+     "issued": true,
+     "heard": [
+      "कलम एकजाम खट्म।",
+      "कलम एकजाम खत्म करो"
+     ],
+     "parsed": [
+      "unknown",
+      "finish"
+     ],
+     "confirmed": true,
+     "app_said": [
+      "एग्ज़ाम ख़त्म करें?",
+      "एग्ज़ाम ख़त्म। आंसर सेव हो गया।"
+     ],
+     "secs": 40.8,
+     "optional": false
+    }
+   ],
+   "retries": 16,
    "notes": [],
    "interventions": [],
    "no_feedback_utts": [],
-   "metrics": {},
-   "secs": 6.8,
+   "keys": [],
+   "voice_controls": [],
+   "metrics": {
+    "phantom_utterances": [],
+    "silent_command_checks": [],
+    "dropped_student_utterances": [],
+    "vad_misses": [],
+    "max_clips": [],
+    "app_speech": {
+     "count": 22,
+     "seconds": 73.5
+    },
+    "echo_hits": [],
+    "server_echo_drops": 0,
+    "wer_saved": {
+     "wer_strict": 0.316,
+     "wer_folded": 0.158,
+     "cer_folded": 0.082,
+     "n": 2
+    },
+    "wer_raw_answers": {
+     "wer_strict": 0.316,
+     "wer_folded": 0.158,
+     "cer_folded": 0.082,
+     "n": 2
+    },
+    "saved_lines": [
+     {
+      "said": "प्रकाश संश्लेषण में पौधे सूरज की रोशनी से अपना खाना बनाते हैं",
+      "saved": "प्रकाश संच्लेश़ में पूदे सूरच्की रोशनी से अपना खाना बनाते हैं",
+      "wer_folded": 0.25,
+      "unsure": [],
+      "all_unsure": null
+     },
+     {
+      "said": "मानव हृदय में चार कक्ष होते हैं",
+      "saved": "मानव रिदै में चार कक्ष होती हैं",
+      "wer_folded": 0.0,
+      "unsure": [],
+      "all_unsure": null
+     }
+    ],
+    "replies": {
+     "said": 12,
+     "heard_as_said": 8,
+     "misheard": [
+      {
+       "said": "गलत है",
+       "heard": "गरत है",
+       "dropped": false
+      },
+      {
+       "said": "गलत है",
+       "heard": "गरत है",
+       "dropped": false
+      },
+      {
+       "said": "गलत है",
+       "heard": "गरत है",
+       "dropped": false
+      },
+      {
+       "said": "गलत है",
+       "heard": "गरत है",
+       "dropped": false
+      }
+     ]
+    },
+    "commands": {
+     "said": 7,
+     "understood": 1
+    },
+    "commands_heard": [
+     {
+      "said": "कलम, मदद",
+      "heard": "प्रारामु मुम्मदध",
+      "dropped": false,
+      "parsed": "answer",
+      "expect": "help"
+     },
+     {
+      "said": "कलम, मदद करो",
+      "heard": "खलम बदद करो",
+      "dropped": false,
+      "parsed": "answer",
+      "expect": "help"
+     },
+     {
+      "said": "कलम, अगला सवाल",
+      "heard": "कलम अगलां सबाल",
+      "dropped": false,
+      "parsed": "unknown",
+      "expect": "next"
+     },
+     {
+      "said": "कलम, नेक्स्ट सवाल",
+      "heard": "कोलम लेक्स्ट सबाल",
+      "dropped": false,
+      "parsed": "unknown",
+      "expect": "next"
+     },
+     {
+      "said": "कलम, सवाल दो",
+      "heard": "कलम सवाल्दो",
+      "dropped": false,
+      "parsed": "unknown",
+      "expect": "next"
+     },
+     {
+      "said": "कलम, एग्ज़ाम ख़त्म",
+      "heard": "कलम एकजाम खट्म।",
+      "dropped": false,
+      "parsed": "unknown",
+      "expect": "finish"
+     },
+     {
+      "said": "कलम, एग्ज़ाम ख़त्म करो",
+      "heard": "कलम एकजाम खत्म करो",
+      "dropped": false,
+      "parsed": "finish",
+      "expect": "finish"
+     }
+    ],
+    "turn_commands": {
+     "said": 0,
+     "understood": 0,
+     "heard": []
+    },
+    "turn_latency_ms": {
+     "median": 3393,
+     "max": 3791,
+     "n": 3,
+     "from": "end of speech",
+     "speech_to_readback_median": 3393,
+     "endpoint_median": 1292,
+     "server_stt_median": 1963
+    },
+    "reply_latency_ms": {
+     "median": 2424,
+     "n": 12
+    },
+    "prompts": {
+     "ask_reply": 4,
+     "confirm_first": 0,
+     "gave_up": 0,
+     "offer_unsure": 0,
+     "unknown_command": 4,
+     "send_reminder": 0,
+     "think_paused": 0
+    },
+    "beeps": {
+     "listen": 22,
+     "saved": 2,
+     "error": 4,
+     "tick": 49,
+     "sent": 0,
+     "hold": 0
+    },
+    "turn_events": {},
+    "keys": {
+     "taps": 0,
+     "holds": 0,
+     "no_effect": [],
+     "hold_ms_median": null,
+     "tap_ms_median": null
+    },
+    "http_errors": [],
+    "stt_non200": []
+   },
+   "parts_check": [],
+   "turn_words_written": [],
+   "documented_phrases": null,
+   "secs": 231.1,
    "console_errors": [],
    "console_warnings": [],
    "page_errors": [],
-   "passed": true,
-   "fail_reasons": []
+   "passed": false,
+   "fail_reasons": [
+    "lines per question {'1': 2, '2': 0, '3': 0} != expected {'1': 1, '2': 1}",
+    "step command next कलम, अगला सवाल failed"
+   ]
   }
  ],
  "bench": null

@@ -1,7 +1,7 @@
 {
   "id": "g_unknown_and_finish",
-  "title": "Unknown Kalam command (once 'no, do not write', once 'yes, write it'), then 'Kalam, exam khatam' + confirm",
-  "setup": {"student": "Neha", "paper": "science-hi", "minutes": 30, "extra": 0, "lang": "hi"},
+  "title": "Key mode, unknown Kalam command (once 'no, do not write', once 'yes, write it'), then 'Kalam, exam khatam' + confirm",
+  "setup": {"student": "Neha", "paper": "science-hi", "minutes": 30, "extra": 0, "lang": "hi", "turnMode": "key"},
   "voice": "hi",
   "room": {"noise": null, "echo_db": -10, "echo_delay_ms": 50},
   "steps": [

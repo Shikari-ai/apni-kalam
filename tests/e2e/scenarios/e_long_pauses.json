@@ -1,16 +1,16 @@
 {
   "id": "e_long_pauses",
-  "title": "Thinking pauses (4-6 s of silence on a question) and 12 s of silence while confirming",
-  "setup": {"student": "Kavya", "paper": "science-hi", "minutes": 30, "extra": 0, "lang": "hi"},
+  "title": "Key mode pauses: 4-6 s of silence before answering (no prompt), 12 s silent while confirming (one re-ask), 18 s waiting to send (exactly one 'hold Space to send', never an auto-send)",
+  "setup": {"student": "Kavya", "paper": "science-hi", "minutes": 30, "extra": 0, "lang": "hi", "turnMode": "key"},
   "voice": "hi",
   "room": {"noise": null, "echo_db": -10, "echo_delay_ms": 50},
   "steps": [
     {"do": "practice", "name": "काव्या", "command": "कलम, कितना टाइम बचा", "command_alts": ["कलम, मदद"], "expect_cmd": "time"},
     {"do": "answer", "text": "प्रकाश संश्लेषण में पौधे सूरज की रोशनी से अपना खाना बनाते हैं", "think_ms": 5000, "confirm_silence_ms": 12000},
-    {"do": "answer", "text": "इसमें ऑक्सीजन बाहर निकलती है", "think_ms": 4000},
+    {"do": "answer", "text": "इसमें ऑक्सीजन बाहर निकलती है", "think_ms": 4000, "send_after_ms": 18000},
     {"do": "command", "text": "कलम, अगला सवाल", "alts": ["कलम, नेक्स्ट सवाल", "कलम, सवाल दो"], "expect": "next"},
     {"do": "answer", "text": "मानव हृदय में चार कक्ष होते हैं", "think_ms": 6000},
     {"do": "finish", "text": "कलम, एग्ज़ाम ख़त्म", "alts": ["कलम, एग्ज़ाम ख़त्म करो", "कलम, परीक्षा समाप्त"], "expect": "finish", "confirm": "yes"}
   ],
-  "expect": {"lines_per_q": {"1": 2, "2": 1}, "finished_reason": "student", "no_prompt_in_think": true, "ask_reply_after_silence": 1}
+  "expect": {"lines_per_q": {"1": 2, "2": 1}, "finished_reason": "student", "no_prompt_in_think": true, "ask_reply_after_silence": 1, "reminder_before_send": 1}
 }

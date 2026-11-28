@@ -1,7 +1,7 @@
 {
   "id": "d_noisy_room",
-  "title": "Noisy room: babble + pink noise at 15 dB SNR for question 1, then 5 dB SNR for question 2",
-  "setup": {"student": "Meena", "paper": "science-hi", "minutes": 30, "extra": 0, "lang": "hi"},
+  "title": "Key mode, noisy room: babble + pink noise at 15 dB SNR for question 1, then 5 dB SNR for question 2",
+  "setup": {"student": "Meena", "paper": "science-hi", "minutes": 30, "extra": 0, "lang": "hi", "turnMode": "key"},
   "voice": "hi",
   "room": {"noise": {"bed": "mix", "snr_db": 15}, "echo_db": -10, "echo_delay_ms": 50},
   "steps": [

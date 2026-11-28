@@ -9,10 +9,13 @@ What it does:
  1. Student voices (fetch_voices.py) and clips (make_clips.py), only what is missing.
  2. Makes sure the app answers at http://localhost:8790 with the ear ready (starts it with
     docker compose up -d if it is not running; --build rebuilds).
- 3. Each scenario in its own process and its own fresh Chrome profile, killed after 6 min.
-    A scenario that dies because the app went away (another rebuild) is retried once.
- 4. Direct ear bench: every clip (clean, noisy, fast/slow) POSTed to /api/stt, scored, and
-    the transcripts run through the app's own parsers (parse_check.mjs).
+ 3. Each scenario in its own process and its own fresh Chrome profile. The driver stops a
+    scenario's spoken steps at its deadline (7 min in key mode, 5.5 min in auto mode) and the
+    process is killed after 9 min. A scenario that dies because the app went away (another
+    rebuild) is retried once.
+ 4. Direct ear bench: every clip (clean, noisy, fast/slow) POSTed to /api/stt in the mode the
+    app uses for it (answers and Kalam commands: answer; replies: reply; "Kalam, ruko / suno /
+    likho": command), scored, and the transcripts run through the app's own parsers.
  5. eval/e2e/<run>/ (screenshots, result.json, trace.json per scenario) and
     eval/e2e_report.md + eval/e2e_report.json.
 """
@@ -32,7 +35,7 @@ import textnorm as tn  # noqa: E402
 from common import (BASE_URL, BENCH_UTTERANCES, CLIPS_DIR, EVAL_DIR, HERE, MANIFEST, NOISY_DIR, ROOT,  # noqa: E402
                     load_scenarios, utterances_of)
 
-SCENARIO_TIMEOUT_S = 360
+SCENARIO_TIMEOUT_S = 540   # hard kill; the driver's own deadline is 420 s (key) / 330 s (auto)
 
 
 def health(base: str, timeout: float = 5):
@@ -155,10 +158,11 @@ def bench(base: str, scenarios: list[dict]) -> dict:
     t0 = time.time()
     for it in items + noisy:
         f = it.get("file") or CLIPS_DIR / manifest[it["key"]]["file"]
-        # the app sends mode=answer while it listens for a sentence (commands too), reply while confirming
-        mode = "reply" if it["kind"] == "reply" else "answer"
+        # the app sends mode=answer for a sentence (Kalam commands too: in key mode they are part of
+        # the sent sentence), reply while confirming, command for the early "Kalam, ruko/likho" check
+        mode = {"reply": "reply", "turn_cmd": "command"}.get(it["kind"], "answer")
         r = stt(base, Path(f).read_bytes(), it["lang"], mode)
-        rows.append({"text": it["text"], "voice": it["voice"], "lang": it["lang"], "kind": it["kind"], "expect": it.get("expect"),
+        rows.append({"text": it["text"], "voice": it["voice"], "lang": it["lang"], "kind": it["kind"], "expect": it.get("expect"), "mode": mode,
                      "cond": it["cond"], "heard": r.get("text", ""), "dropped": r.get("dropped"), "drop_reason": r.get("drop_reason") or r.get("error"),
                      "ms": r.get("ms"), "bench_only": bool(it.get("bench_only"))})
     # the app's own parsers over what was heard
@@ -177,7 +181,7 @@ def bench(base: str, scenarios: list[dict]) -> dict:
         r["near_wake_missed"] = bool(p.get("near_wake") and not p.get("wake"))
         if r["kind"] == "reply":
             r["understood"] = p.get("reply") == r["expect"]
-        elif r["kind"] == "command":
+        elif r["kind"] in ("command", "turn_cmd"):
             r["understood"] = r["parsed_command"] == r["expect"] or (r["expect"] == "unknown" and r["parsed_command"] == "unknown")
         else:
             c = tn.compare(r["text"], r["heard"] or "")

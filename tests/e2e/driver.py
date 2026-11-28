@@ -7,9 +7,21 @@ the DOM to see what the app is waiting for, and only speaks (plays a WAV into th
 mic, see fake_mic.js) when the app is listening, after a 0.5-2 s human delay. She judges
 every read-back like a person would: "sahi hai" when it matches what she said (folded WER
 <= 0.25), otherwise "galat" and she says it again; a misheard command gets a "galat"/"nahi"
-and a rephrase. The only clicks are the invigilator's: fill the setup form and Start.
-If the exam cannot be finished by voice, the harness ends it like an invigilator would
-(Esc, End exam) to collect the sheet, and the scenario is marked NOT finished unaided.
+and a rephrase.
+
+Turn ending (the setup option, docs/ONE_KEY_SPEC.md):
+  key (the app's default)  she speaks her answer (or a Kalam command), then HOLDS Space
+                           (~1.2 s, a real key press: Playwright keyboard.down / up) to send
+                           it. A TAP (~150 ms) pauses her thinking and resumes it. Replies
+                           ("sahi hai", "galat") end by themselves after ~1 s of quiet.
+                           A hands-free scenario never touches a key: "Kalam, ruko" pauses,
+                           "Kalam, suno" resumes, "Kalam, likho" sends.
+  auto                     the old flow: 1.5 s of quiet ends every sentence; no keys at all.
+
+The only clicks are the invigilator's: fill the setup form and Start. kalamDebug.key /
+utter / inject are never used in a voice scenario. If the exam cannot be finished by
+voice, the harness ends it like an invigilator would (Esc, End exam) to collect the sheet,
+and the scenario is marked NOT finished unaided.
 
 Writes <out>/result.json, setup.png, exam.png, sheet.png, trace.json.
 """
@@ -30,11 +42,32 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import textnorm as tn  # noqa: E402
-from common import BASE_URL, CLIPS_DIR, HERE, MANIFEST, clip_key, phrases_of  # noqa: E402
+from common import (BASE_URL, CLIPS_DIR, HERE, MANIFEST, PHRASES, TURN_LOG, answer_text, clip_key,  # noqa: E402
+                    phrases_of, turn_mode, turn_phrases_of, uses_voice_controls)
 
-ACCEPT_WER = 0.25          # the student says "sahi hai" when the read-back is this close
-STEP_DEADLINE_S = 315      # all spoken steps must be done by then
-HUMAN_DELAY = (0.5, 2.0)
+ACCEPT_WER = 0.25            # the student says "sahi hai" when the read-back is this close (folded WER) ...
+ACCEPT_CER = 0.15            # ... or this close in folded characters: she HEARS it, "इसमें" / "इस में" sound the same
+DEADLINE_S = {"key": 420, "auto": 330}   # all spoken steps must be done by then (scenario "deadline_s" overrides)
+HUMAN_DELAY = (0.5, 2.0)     # before she starts speaking
+SEND_DELAY = (0.3, 0.9)      # her last word -> she presses Space to send
+TAP_MS = 150                 # a tap (pause / resume thinking)
+HOLD_EXTRA_MS = 200          # she holds a little past the app's threshold (1.0 s -> 1.2 s)
+SEGMENT_GAP_MS = 1200        # quiet before a spoken "Kalam, ruko": the app cuts speech into segments at 800 ms
+VOICE_CONTROL_WAIT_S = 5     # how long she waits for "Kalam, ruko / suno / likho" to take effect (the app needs ~1.7 s)
+PART_MATCH = 0.6             # a saved line "contains" a part when the part's folded partial similarity >= this
+
+TURN_PHRASE_MATCH = 0.8      # a text "contains" a turn command phrase at this folded partial similarity
+
+
+def has_turn_phrase(text: str, phrases: list[str]) -> bool:
+    """Does `text` hold one of her spoken turn commands ("Kalam, likho" heard as "कलम लेक दो" too)?"""
+    return bool(text) and any(tn.partial_similarity(p, text) >= TURN_PHRASE_MATCH for p in phrases)
+
+
+def sounds_right(said: str, heard: str) -> bool:
+    """Would she accept this read-back of what she said? (folded WER or CER small enough)"""
+    c = tn.compare(said, heard)
+    return c["err_folded"] / max(1, c["ref_words_folded"]) <= ACCEPT_WER or c["err_chars"] / max(1, c["ref_chars"]) <= ACCEPT_CER
 
 
 class Deadline(Exception):
@@ -62,17 +95,31 @@ class Student:
         self.voice = sc.get("voice", "hi")
         self.speed = float(sc.get("speed", 1.0))
         self.phrases = phrases_of(sc)
+        self.turn_phrases = turn_phrases_of(sc)
+        self.documented = {k: v[0] for k, v in self.turn_phrases.items()}   # the phrasing the spec teaches
+        self.all_turn_phrases = [p for v in self.turn_phrases.values() for p in v]
+        self.uses_voice = uses_voice_controls(sc)
+        self.mode = turn_mode(sc)
+        self.key_mode = self.mode == "key"
+        self.hands_free = bool(sc.get("hands_free"))
+        self.app_hold_ms = int(round(float((sc.get("setup") or {}).get("hold", 1.0)) * 1000))
+        self.hold_press_ms = self.app_hold_ms + HOLD_EXTRA_MS
         self.log: list[dict] = []        # the app's own log entries (localLog), in order
         self.events: list[dict] = []     # harness instrument events (fake_mic.js)
-        self.utts: list[dict] = []       # what the student said
+        self.utts: list[dict] = []       # what the student said (a key-mode sentence = one record with parts)
+        self.said: list[dict] = []       # every clip she played (parts too), for timing
+        self.keys: list[dict] = []       # every Space press
+        self.voice_controls: list[dict] = []
         self.snap: dict = {}
         self.steps: list[dict] = []      # per-step outcome
         self.retries = 0
         self.notes: list[str] = []
         self.t_start = time.time()
-        self.deadline = self.t_start + STEP_DEADLINE_S
+        self.deadline_s = int(sc.get("deadline_s") or DEADLINE_S[self.mode])
+        self.deadline = self.t_start + self.deadline_s
         self.exam_shot = False
         self.interventions: list[str] = []
+        self._paused_since = None
 
     # ---- observation -------------------------------------------------------------------
     def poll(self) -> dict:
@@ -90,26 +137,61 @@ class Student:
 
     def check_deadline(self):
         if time.time() > self.deadline:
-            raise Deadline(f"scenario steps exceeded {STEP_DEADLINE_S} s")
+            raise Deadline(f"scenario steps exceeded {self.deadline_s} s")
 
     def done(self, s=None) -> bool:
         s = s or self.snap
         return bool(s.get("finished")) or s.get("screen") == "sheet"
 
+    def think_paused(self, s=None) -> bool:
+        s = s or self.snap
+        return s.get("state") == "LISTENING" and bool((s.get("turn") or {}).get("paused"))
+
     def wait_ready(self, timeout: float = 60) -> dict:
-        """Until the app listens with the mic open (or the exam is over)."""
+        """Until the app listens with the mic open (or the exam is over). Key mode: a sentence
+        that sits think-paused (mic closed on purpose) is returned after 1.5 s too, so the
+        step can resume it."""
         t_end = time.time() + timeout
         while True:
             self.check_deadline()
             s = self.poll()
             if self.done(s):
                 return s
-            if s.get("listening") and s.get("mic") and not s.get("speaking") and not s.get("transcribing") and not s.get("queue"):
+            calm = not s.get("speaking") and not s.get("transcribing") and not s.get("queue")
+            if s.get("listening") and s.get("mic") and calm:
+                self._paused_since = None
                 return s
+            if self.key_mode and self.think_paused(s) and calm:
+                self._paused_since = self._paused_since or time.time()
+                if time.time() - self._paused_since >= 1.5:
+                    return s
+            else:
+                self._paused_since = None
             if time.time() > t_end:
                 raise Stuck(f"app not listening after {timeout:.0f} s (state={s.get('state')}, shown={s.get('shown')}, "
                             f"listening={s.get('listening')}, mic={s.get('mic')}, speaking={s.get('speaking')}, "
-                            f"transcribing={s.get('transcribing')}, queue={s.get('queue')})")
+                            f"transcribing={s.get('transcribing')}, queue={s.get('queue')}, turn={s.get('turn')})")
+            time.sleep(0.1)
+
+    def last_sound_t(self) -> int:
+        for e in reversed(self.events):
+            if e["type"] in ("app_play", "app_play_end", "app_beep"):
+                return e["t"]
+        return 0
+
+    def wait_quiet(self, timeout: float = 40) -> dict:
+        """Until the app is not talking, beeping or transcribing (a Space press while Kalam
+        talks only interrupts it; while the ear works it is ignored)."""
+        t_end = time.time() + timeout
+        while True:
+            self.check_deadline()
+            s = self.poll()
+            if self.done(s):
+                return s
+            if not s.get("speaking") and not s.get("queue") and not s.get("transcribing") and now_ms() - self.last_sound_t() >= 450:
+                return s
+            if time.time() > t_end:
+                return s
             time.sleep(0.1)
 
     def idle(self, ms: float):
@@ -125,6 +207,18 @@ class Student:
     def human_delay(self):
         self.idle(self.rng.uniform(*HUMAN_DELAY) * 1000)
 
+    def wait_log(self, log_from: int, types: tuple, timeout: float, pred=None, give_up=None) -> dict | None:
+        t_end = time.time() + timeout
+        while True:
+            for e in self.log[log_from:]:
+                if e.get("type") in types and (pred is None or pred(e)):
+                    return e
+            if self.done() or time.time() > t_end or (give_up and give_up()):
+                return None
+            self.check_deadline()
+            self.poll()
+            time.sleep(0.1)
+
     def app_speech(self, t0: int, t1: int | None = None) -> list[dict]:
         t1 = t1 or now_ms() + 10 ** 9
         return [e for e in self.events if e["type"] == "app_play" and e.get("text") and t0 <= e["t"] <= t1]
@@ -132,8 +226,69 @@ class Student:
     def stt_entries(self) -> list[dict]:
         return [e for e in self.log if e.get("type") == "stt"]
 
+    def command_ear_texts(self, u: dict) -> list:
+        """What the app's early command check (mode=command) heard for this utterance."""
+        return [e.get("text") if e.get("text") else f"(dropped: {e.get('drop_reason')})" for e in self.events
+                if e["type"] == "stt_resp" and e.get("mode") == "command" and u["start"] - 200 <= (e.get("req_t") or 0) <= u["end"] + 4000]
+
+    # ---- the keyboard (key mode) -----------------------------------------------------
+    def press(self, ms: int, kind: str) -> dict:
+        """One real Space press, held `ms` (Playwright keyboard.down / up: real keydown and
+        keyup events, no repeat). Waits until the app is quiet first."""
+        self.wait_quiet()
+        state = self.snap.get("state")
+        t_down = now_ms()
+        self.page.keyboard.down("Space")
+        reg = None
+        try:
+            reg = self.page.evaluate("() => !!(window.kalamDebug && window.kalamDebug.state().pressing)")
+        except Exception:
+            pass
+        left = ms - (now_ms() - t_down)
+        if left > 0:
+            time.sleep(left / 1000)
+        self.page.keyboard.up("Space")
+        t_up = now_ms()
+        k = {"kind": kind, "down": t_down, "up": t_up, "ms": t_up - t_down, "registered": reg, "state": state, "q": self.snap.get("q")}
+        self.keys.append(k)
+        return k
+
+    def tap(self, why: str = "") -> dict:
+        log_from = len(self.log)
+        k = self.press(TAP_MS, "tap")
+        k["why"] = why
+        e = self.wait_log(log_from, ("think_paused", "think_resumed"), 4)
+        k["effect"] = e["type"] if e else None
+        if not e:
+            self.notes.append(f"tap ({why}) changed nothing (state {k['state']}, registered {k['registered']})")
+        return k
+
+    def hold_send(self, why: str = "") -> dict | None:
+        """Hold Space past the threshold to send her sentence; tries again if nothing happened."""
+        for attempt in range(3):
+            if self.done():
+                return None
+            log_from, ev_from = len(self.log), len(self.events)
+            k = self.press(self.hold_press_ms, "hold")
+            k["why"] = why
+            e = self.wait_log(log_from, ("turn_sent",), 3)
+            if e:
+                k["effect"] = "turn_sent"
+                chime = next((x for x in self.events[ev_from:] if x["type"] == "app_beep" and x.get("kind") == "sent"), None)
+                k["sent_at"] = chime["t"] if chime else k["down"] + self.app_hold_ms
+                k["chime"] = bool(chime)
+                return k
+            k["effect"] = None
+            self.notes.append(f"hold {attempt + 1} ({why}) did not send (state {self.snap.get('state')}, turn {self.snap.get('turn')}, "
+                              f"registered {k['registered']})")
+            if self.snap.get("state") != "LISTENING":
+                return None
+            self.idle(800)
+        return None
+
     # ---- speaking --------------------------------------------------------------------
-    def say(self, text: str, kind: str, voice: str | None = None, speed: float | None = None, intent: str = "") -> dict:
+    def say(self, text: str, kind: str, voice: str | None = None, speed: float | None = None, intent: str = "",
+            record: bool = True) -> dict:
         voice = voice or self.voice
         speed = float(speed if speed is not None else self.speed)
         key = clip_key(text, voice, speed)
@@ -145,26 +300,30 @@ class Student:
              "ev_from": len(self.events)}
         r = self.page.evaluate("([u]) => window.__student.play(u)", [f"/__e2e__/{key}.wav"])
         u.update(start=r["start"], end=r["end"], dur=r["dur"])
-        self.utts.append(u)
+        self.said.append({"text": text, "start": u["start"], "end": u["end"], "kind": kind})
+        if record:
+            self.utts.append(u)
         return u
 
-    def wait_processed(self, u: dict, timeout: float = 60) -> dict:
-        """Until the app has transcribed this utterance (an 'stt' log entry whose request
-        started after she began speaking), or it clearly never captured it."""
+    def wait_processed(self, u: dict, timeout: float = 60, want: str | None = None) -> dict:
+        """Until the app has transcribed this utterance (an 'stt' log entry after she began),
+        or it clearly never captured it. want: 'send' = a key-mode sentence she sent, None =
+        an utterance that ends by itself (auto mode, replies, practice)."""
         t_end = time.time() + timeout
         while True:
             self.check_deadline()
             self.poll()
             entries = self.stt_entries()[u["stt_from"]:]
-            reqs = [e for e in self.events[u["ev_from"]:] if e["type"] == "stt_req"]
+            reqs = [e for e in self.events[u["ev_from"]:] if e["type"] == "stt_req" and e.get("mode") != "command"]
             for e in entries:
-                if e.get("_used"):
+                end = e["data"].get("end")
+                if e.get("_used") or end == "segment" or (want == "send") != (end == "send"):
                     continue
                 e["_used"] = True
-                u["stt"] = {k: e["data"].get(k) for k in ("text", "clip_id", "dropped", "drop_reason", "ms", "kind", "mode", "unsure", "clip_ms", "peak_db", "floor_db")}
+                u["stt"] = {k: e["data"].get(k) for k in ("text", "clip_id", "dropped", "drop_reason", "ms", "kind", "mode", "unsure", "clip_ms", "peak_db", "floor_db", "end")}
                 u["stt"]["log_index"] = self.log.index(e)
                 return u
-            if not reqs and now_ms() > u["end"] + 7000 and self.snap.get("listening") and not self.snap.get("transcribing"):
+            if want != "send" and not reqs and now_ms() > u["end"] + 7000 and self.snap.get("listening") and not self.snap.get("transcribing"):
                 u["vad_miss"] = True
                 self.notes.append(f"no transcription request within 7 s of utterance {u['i']} ({u['text'][:40]!r}): "
                                   "the VAD missed it or was still capturing")
@@ -174,19 +333,215 @@ class Student:
                 return u
             time.sleep(0.1)
 
-    def speak_turn(self, text, kind, voice=None, speed=None, intent="", delay=True) -> dict:
+    def no_feedback_check(self, u: dict, after: int):
+        """A person who hears nothing back (no beep, no voice) waits a moment before trying again."""
+        if (u.get("stt") or {}).get("dropped") or u.get("vad_miss"):
+            self.idle(3000)
+            if not [e for e in self.events[u["ev_from"]:] if e["type"] in ("app_play", "app_beep") and e.get("kind") not in ("tick", "hold", "sent") and e["t"] > after]:
+                u["no_feedback"] = True
+
+    def speak_turn(self, text, kind, voice=None, speed=None, intent="", delay=True, expect=None) -> dict:
+        """One utterance that ends by itself (1.5 s quiet in auto mode, ~1 s for replies in key mode)."""
         if delay:
             self.human_delay()
         if self.done():
             return {"skipped": True}
         u = self.say(text, kind, voice, speed, intent)
+        if expect:
+            u["expect"] = expect
         self.wait_processed(u)
-        # A person who hears nothing back (no beep, no voice) waits a moment before trying again.
-        if (u.get("stt") or {}).get("dropped") or u.get("vad_miss"):
-            self.idle(3000)
-            if not [e for e in self.events[u["ev_from"]:] if e["type"] in ("app_play", "app_beep") and e.get("kind") != "tick" and e["t"] > u["end"]]:
-                u["no_feedback"] = True
+        self.no_feedback_check(u, u["end"])
         return u
+
+    def speak_sentence(self, text, kind, voice=None, speed=None, intent="", delay=True, step=None, attempt=0, expect=None) -> dict:
+        """One sentence for the answer listen: an answer, or a Kalam command.
+        Auto mode: say it, the app ends it on quiet. Key mode: say it (in parts with the
+        step's think-pause between them), then send it: hold Space, or "Kalam, likho"."""
+        step = step or {}
+        if not self.key_mode:
+            return self.speak_turn(text, kind, voice, speed, intent, delay, expect)
+        parts = step.get("parts") if kind == "answer" and step.get("parts") else [text]
+        if delay:
+            self.human_delay()
+        if self.done():
+            return {"skipped": True}
+        s = self.poll()
+        if self.think_paused(s):      # a sentence left paused: resume it first
+            self.resume_think("resume before speaking")
+            self.wait_ready(30)
+        turn = {"i": len(self.utts), "kind": kind, "intent": intent, "text": " ".join(parts), "voice": voice or self.voice,
+                "speed": float(speed if speed is not None else self.speed), "key": None, "state": s.get("state"), "q": s.get("q"),
+                "log_from": len(self.log), "stt_from": len(self.stt_entries()), "ev_from": len(self.events), "parts": [],
+                "pauses": [], "sentence": True}
+        if expect:
+            turn["expect"] = expect
+        self.utts.append(turn)
+        for j, part in enumerate(parts):
+            if j:
+                self.think_pause(turn, step.get("pause") or {}, short=attempt > 0)
+            if self.done():
+                break
+            turn["parts"].append(self.say(part, kind + "_part", voice, speed, intent, record=False))
+        if not turn["parts"]:
+            turn.update(start=now_ms(), end=now_ms(), dur=0, unprocessed=True)
+            return turn
+        turn.update(start=turn["parts"][0]["start"], end=turn["parts"][-1]["end"], dur=sum(p["dur"] for p in turn["parts"]))
+        if step.get("send_after_ms") and attempt == 0:
+            t0, log0 = now_ms(), len(self.log)
+            self.idle(step["send_after_ms"])
+            t1 = now_ms()
+            turn["before_send"] = {"ms": step["send_after_ms"], "app_spoke": [e["text"] for e in self.app_speech(t0, t1)],
+                                   "reminders": [e["data"] for e in self.log[log0:] if e.get("type") == "turn_reminder"],
+                                   "sent_by_itself": any(e.get("type") in ("turn_sent", "stt") for e in self.log[log0:])}
+        else:
+            self.idle(self.rng.uniform(*SEND_DELAY) * 1000)
+        if self.done():
+            return turn
+        via = step.get("send") or ("voice" if self.hands_free else "key")
+        turn["send_via"] = via
+        ev_from = len(self.events)
+        if via == "voice":
+            rec = self.voice_control("send", why=intent)
+            turn["voice_send"] = rec
+            if rec["ok"]:
+                chime = next((x for x in self.events[ev_from:] if x["type"] == "app_beep" and x.get("kind") == "sent"), None)
+                turn["sent_at"] = chime["t"] if chime else rec.get("sent_seen")
+            else:
+                # Hands-free failed: she cannot end her answer. The key is the fallback (the step is marked).
+                turn["voice_send_failed"] = True
+                self.notes.append(f"'Kalam, likho' never sent ({intent}); fell back to holding Space")
+                k = self.hold_send(intent + " (fallback)")
+                turn["hold"] = k
+                turn["sent_at"] = (k or {}).get("sent_at")
+        else:
+            k = self.hold_send(intent)
+            turn["hold"] = k
+            turn["sent_at"] = (k or {}).get("sent_at")
+        if not turn.get("sent_at"):
+            turn["not_sent"] = True
+            if not self.done():
+                self.notes.append(f"sentence {turn['i']} ({turn['text'][:40]!r}) was never sent")
+            return turn
+        self.wait_processed(turn, want="send")
+        self.no_feedback_check(turn, turn["sent_at"])
+        return turn
+
+    def resume_think(self, why: str):
+        if self.hands_free:
+            self.voice_control("think_resume", why=why)
+        else:
+            self.tap(why)
+
+    def think_pause(self, turn: dict, pause: dict, short: bool = False):
+        """Between two parts of her sentence: pause (tap / "Kalam, ruko"), think in silence,
+        resume (tap / "Kalam, suno"). Checks that nothing happens while she thinks."""
+        via = pause.get("via") or ("voice" if self.hands_free else "key")
+        ms = int(pause.get("ms", 5000))
+        if short:
+            ms = min(ms, 4000)    # a second try: she has thought it through already
+        rec = {"via": via, "ms": ms}
+        self.idle(self.rng.uniform(0.4, 0.9) * 1000)    # she stops, then pauses
+        if via == "voice":
+            r = self.voice_control("think_pause", why="think pause")
+            rec["pause_ok"] = r["ok"]
+        else:
+            k = self.tap("think pause")
+            rec["pause_ok"] = k.get("effect") == "think_paused"
+        self.wait_quiet()                                  # "Ruk gaya. Sochiye." ends
+        if pause.get("noise"):
+            set_room(self.page, pause["noise"], None)
+        t0, log0, ev0 = now_ms(), len(self.log), len(self.events)
+        s0 = self.poll()
+        rem0 = s0.get("remainingMs")
+        not_paused, stopped = [], 0
+        while now_ms() - t0 < ms:
+            self.check_deadline()
+            s = self.poll()
+            if self.done(s):
+                break
+            if not self.think_paused(s):
+                not_paused.append(s.get("shown") or s.get("state"))
+            if not s.get("timerRunning"):
+                stopped += 1
+            time.sleep(0.2)
+        t1 = now_ms()
+        rem1 = self.snap.get("remainingMs")
+        if pause.get("noise"):
+            set_room(self.page, (self.sc.get("room") or {}).get("noise"), None)
+        clock = (rem0 - rem1) if rem0 is not None and rem1 is not None else None
+        rec.update(
+            quiet_ms=t1 - t0,
+            app_spoke=[e["text"] for e in self.app_speech(t0, t1)],
+            beeps=[e.get("kind") for e in self.events[ev0:] if e["type"] == "app_beep" and e["t"] <= t1],
+            app_log=[e.get("type") for e in self.log[log0:] if e.get("type") not in ("stt",)],
+            heard=[e["data"].get("text") for e in self.log[log0:] if e.get("type") == "stt"],
+            command_checks=[e.get("text") for e in self.events[ev0:] if e["type"] == "stt_resp" and e.get("mode") == "command"],
+            clock_ms=clock,
+            clock_running=clock is not None and clock >= (t1 - t0) - 1500 and stopped == 0,
+            stayed_paused=not not_paused,
+            not_paused_states=sorted(set(not_paused)),
+        )
+        rec["prompt_or_timeout"] = bool(rec["app_spoke"]) or any(t in ("turn_reminder", "warning", "heard", "line_rejected", "turn_sent", "paused", "command")
+                                                                   for t in rec["app_log"])
+        if via == "voice":
+            r = self.voice_control("think_resume", why="resume")
+            rec["resume_ok"] = r["ok"]
+        else:
+            k = self.tap("resume")
+            rec["resume_ok"] = k.get("effect") == "think_resumed"
+        try:
+            self.wait_ready(30)                            # "Sun raha hoon", beep, mic open
+        except Stuck as e:
+            self.notes.append(f"after the think-pause: {e}")
+        self.idle(self.rng.uniform(0.3, 0.8) * 1000)
+        turn["pauses"].append(rec)
+
+    def voice_control(self, cmd: str, why: str = "") -> dict:
+        """Say "Kalam, ruko / suno / likho" and wait for it to take effect (rephrase if not)."""
+        want = TURN_LOG[cmd]
+        phrases = self.turn_phrases[cmd]     # she starts with what worked last time (see below)
+        rec = {"cmd": cmd, "why": why, "said": [], "heard": [], "ok": False, "tries": 0}
+        for i in range(3):                   # three tries, cycling through her phrasings
+            if self.done():
+                break
+            phrase = phrases[i % len(phrases)]
+            self.wait_quiet()
+            last_end = self.said[-1]["end"] if self.said else 0
+            gap = SEGMENT_GAP_MS - (now_ms() - last_end)
+            if gap > 0:
+                self.idle(gap)
+            if i:
+                self.retries += 1
+            log_from = len(self.log)
+            u = self.say(phrase, "turn_cmd", intent="turn:" + cmd)
+            u["expect"] = cmd
+            rec["tries"] += 1
+            rec["said"].append(phrase)
+            e = self.wait_log(log_from, (want,), VOICE_CONTROL_WAIT_S, pred=lambda e: (e.get("data") or {}).get("via") == "voice",
+                              give_up=lambda: self.ear_answered(u, 1500))
+            u["heard_raw"] = self.command_ear_texts(u)
+            rec["heard"].append(u["heard_raw"])
+            # its own stt entry (the app logs a recognised turn command, end='segment')
+            for se in self.stt_entries()[u["stt_from"]:]:
+                if not se.get("_used") and se["data"].get("end") == "segment":
+                    se["_used"] = True
+                    u["stt"] = {k: se["data"].get(k) for k in ("text", "clip_id", "dropped", "drop_reason", "ms", "kind", "mode", "clip_ms", "end")}
+                    u["stt"]["log_index"] = self.log.index(se)
+                    break
+            u["ok"] = bool(e)
+            if e:
+                rec["ok"] = True
+                rec["sent_seen"] = e.get("_seen")
+                if i % len(phrases):   # a person keeps saying what worked
+                    self.turn_phrases[cmd] = [phrase] + [x for x in phrases if x != phrase]
+                break
+        self.voice_controls.append(rec)
+        return rec
+
+    def ear_answered(self, u: dict, after_ms: int) -> bool:
+        """The app's command check for this utterance came back `after_ms` ago (and did nothing)."""
+        return any(e["type"] == "stt_resp" and e.get("mode") == "command" and u["start"] - 200 <= (e.get("req_t") or 0) <= u["end"] + 4000
+                   and now_ms() - e["t"] >= after_ms for e in self.events)
 
     def reply(self, yes: bool, attempt: int | None = None, voice: str | None = None, why: str = "") -> dict:
         """Say yes/no. If the app is still asking the same question after her last reply
@@ -199,7 +554,6 @@ class Student:
             attempt = last[2] + 1 if last and last[0] == ctx and last[1] == yes else 0
         self._last_reply = (ctx, yes, attempt)
         voice = voice or self.voice
-        from common import PHRASES
         lst = self.phrases["yes" if yes else "no"] if voice == self.voice else PHRASES[voice]["yes" if yes else "no"]
         text = lst[attempt % len(lst)]
         if attempt:
@@ -224,6 +578,9 @@ class Student:
             self.speak_turn(text, "practice", intent="practice:" + why)
         elif st in ("CONFIRMING", "CONFIRM_ACTION"):
             self.reply(False, why=why)
+        elif self.key_mode and self.think_paused(s):
+            self.notes.append(f"her sentence sat think-paused ({why}); she resumes it")
+            self.resume_think("resume (" + why + ")")
         else:
             self.idle(500)
 
@@ -248,7 +605,8 @@ class Student:
                 else:
                     if cmd_tries:
                         self.retries += 1
-                    self.speak_turn(cmd_texts[min(cmd_tries, len(cmd_texts) - 1)], "command", intent="practice_command")
+                    self.speak_turn(cmd_texts[min(cmd_tries, len(cmd_texts) - 1)], "command", intent="practice_command",
+                                    expect=st.get("expect_cmd"))
                     cmd_tries += 1
             elif state == "CONFIRMING" and (s.get("pending") or {}).get("practice"):
                 res["name_heard"] = s["pending"]["text"]
@@ -264,14 +622,16 @@ class Student:
         return res
 
     def step_answer(self, st: dict) -> dict:
-        text = st["text"]
-        res = {"do": "answer", "text": text, "ok": False, "attempts": 0, "galat": 0, "forced": st.get("reply")}
+        text = answer_text(st)
+        res = {"do": "answer", "text": text, "ok": False, "attempts": 0, "galat": 0, "forced": st.get("reply"),
+               "q": self.snap.get("q")}
+        if st.get("parts"):
+            res["parts"] = list(st["parts"])
         mine: list[dict] = []
         lines0 = len(self.snap.get("lines") or [])
         forced_done = False
         silence_done = False
         think_done = False
-        reply_tries = 0
         log_from = len(self.log)
         for _ in range(14):
             s = self.wait_ready(60)
@@ -289,6 +649,9 @@ class Student:
                     break
                 if res["attempts"] >= 3:
                     break
+                if self.key_mode and self.think_paused(s):
+                    self.react_unwanted(s, "answer")
+                    continue
                 if st.get("think_ms") and not think_done:
                     think_done = True
                     t0 = now_ms()
@@ -296,11 +659,10 @@ class Student:
                     res["think"] = {"ms": st["think_ms"], "app_spoke": [e["text"] for e in self.app_speech(t0)]}
                 if res["attempts"]:
                     self.retries += 1
-                u = self.speak_turn(text, "answer", speed=st.get("speed"), voice=st.get("voice"), intent="answer",
-                                    delay=not (st.get("think_ms") and res["attempts"] == 0))
+                u = self.speak_sentence(text, "answer", speed=st.get("speed"), voice=st.get("voice"), intent="answer",
+                                        delay=not (st.get("think_ms") and res["attempts"] == 0), step=st, attempt=res["attempts"])
                 res["attempts"] += 1
                 mine.append(u)
-                reply_tries = 0
             elif state == "CONFIRMING":
                 p = s.get("pending") or {}
                 if not self.my_clip(p.get("clipId"), mine):
@@ -316,11 +678,15 @@ class Student:
                     forced_done = True
                     self.reply(res["forced"] == "yes", why="scripted")
                     continue
-                good = tn.wer_folded(text, p.get("text") or "") <= ACCEPT_WER
+                heard = p.get("text") or ""
+                good = sounds_right(text, heard)
+                # A Kalam turn command written into her answer: she would not accept that.
+                if good and self.uses_voice and has_turn_phrase(heard, self.all_turn_phrases):
+                    good = False
+                    res.setdefault("turn_words_in_readback", []).append(heard)
                 if not good:
                     res["galat"] += 1
                 self.reply(good, why="read-back" if good else "misheard")
-                reply_tries += 1
             elif state == "CONFIRM_ACTION":
                 a = s.get("action") or {}
                 p = s.get("pending") or {}
@@ -328,13 +694,28 @@ class Student:
                     self.reply(True, why="write it marked unsure")       # after 3 galat: keep it, marked
                     res["wrote_unsure"] = True
                 elif a.get("kind") == "write_unknown" and self.my_clip(p.get("clipId"), mine) \
-                        and tn.wer_folded(text, p.get("text") or "") <= ACCEPT_WER:
+                        and sounds_right(text, p.get("text") or ""):
                     self.reply(True, why="answer heard as a Kalam command")
                 else:
                     self.react_unwanted(s, f"unwanted question {a.get('kind')}")
             elif state == "PRACTICE":
                 self.react_unwanted(s, "practice during an answer")
         res["heard"] = [(u.get("stt") or {}).get("text") for u in mine]
+        pauses = [p for u in mine for p in u.get("pauses") or []]
+        if pauses:
+            res["pauses"] = pauses
+        bs = [u["before_send"] for u in mine if u.get("before_send")]
+        if bs:
+            res["before_send"] = bs[0]
+        sends = [u.get("send_via") for u in mine if u.get("send_via")]
+        if sends:
+            res["send_via"] = sends
+            res["clip_ms"] = [(u.get("stt") or {}).get("clip_ms") for u in mine]
+        if any(u.get("voice_send_failed") for u in mine):
+            res["voice_send_failed"] = True
+            res["ok"] = False
+        if any(u.get("not_sent") for u in mine):
+            res["not_sent"] = sum(1 for u in mine if u.get("not_sent"))
         return res
 
     def step_command(self, st: dict) -> dict:
@@ -361,24 +742,28 @@ class Student:
                 res["ok"] = True
                 break
             if state == "LISTENING":
+                if self.key_mode and self.think_paused(s):
+                    self.react_unwanted(s, "command")
+                    continue
                 if res["tries"] >= len(texts):
                     break
                 alt = texts[res["tries"]]
                 if res["tries"]:
                     self.retries += 1
-                u = self.speak_turn(alt["text"], "command", voice=alt.get("voice"), intent="command:" + expect)
+                u = self.speak_sentence(alt["text"], "command", voice=alt.get("voice"), intent="command:" + expect, expect=expect)
                 res["tries"] += 1
                 mine.append(u)
                 res["heard"].append((u.get("stt") or {}).get("text"))
-                cmds = [e["data"].get("cmd") for e in self.new_log(u["log_from"], "command")]
-                unknown = [e for e in self.new_log(u["log_from"], "heard") if e["data"].get("kind") == "unknown_command"]
+                cmds = [e["data"].get("cmd") for e in self.new_log(u.get("log_from", len(self.log)), "command")]
+                unknown = [e for e in self.new_log(u.get("log_from", len(self.log)), "heard") if e["data"].get("kind") == "unknown_command"]
                 if expect == "unknown":
                     res["issued"] = bool(unknown)
                 elif expect in cmds:
                     res["issued"] = True
                 if res["issued"] and issued_at is None:
-                    issued_at = u["end"]
-                res.setdefault("parsed", []).append(cmds[-1] if cmds else ("unknown" if unknown else None))
+                    issued_at = u.get("sent_at") or u.get("end")
+                res.setdefault("parsed", []).append(next((c for c in reversed(cmds) if c not in ("send", "think_pause", "think_resume")), None)
+                                                    or ("unknown" if unknown else None))
             elif state == "CONFIRM_ACTION":
                 a = s.get("action") or {}
                 want = {"delete": "delete", "finish": "finish", "unknown": "write_unknown"}.get(expect)
@@ -416,6 +801,9 @@ class Student:
             if expect == "time":
                 res["time_said"] = any(re.search(r"मिनट|सेकंड|minute|second", sp) for sp in spoke)
                 res["ok"] = res["ok"] and res["time_said"]
+        if any(u.get("voice_send_failed") for u in mine):
+            res["voice_send_failed"] = True
+            res["ok"] = False
         return res
 
     def step_wait(self, st: dict) -> dict:
@@ -436,6 +824,7 @@ class Student:
             if s.get("state") in ("CONFIRMING", "CONFIRM_ACTION") and s.get("listening") and s.get("mic"):
                 self.react_unwanted(s, "question while she waits")
             time.sleep(0.2)
+        res["reminders"] = [e["data"] for e in self.new_log(log_from, "turn_reminder")]
         if kind == "wait_warning":
             self.wait_ready(30)
         return res
@@ -476,12 +865,22 @@ def fill_setup(page, setup: dict):
     page.fill("#minutes", str(setup.get("minutes", 30)))
     page.fill("#extra", str(setup.get("extra", 0)))
     page.select_option("#lang", setup.get("lang", "hi"))
+    # Turn ending: the invigilator's choice. Key (the default) or Automatic.
+    page.select_option("#turn-mode", "auto" if setup.get("turnMode") == "auto" else "key")
+    page.dispatch_event("#turn-mode", "change")
+    if setup.get("turnMode") != "auto" and setup.get("hold"):
+        page.fill("#hold", f"{float(setup['hold']):.1f}")
+        page.dispatch_event("#hold", "change")
 
 
 def invigilator_end(page, stu: Student | None, why: str):
     """Esc + End exam: only used when the voice flow could not finish (marks the run)."""
     if stu:
         stu.interventions.append(why)
+    try:
+        page.keyboard.up("Space")     # never leave a key down
+    except Exception:
+        pass
     try:
         page.keyboard.press("Escape")
         page.wait_for_selector("#end-btn", state="visible", timeout=5000)
@@ -527,6 +926,11 @@ def sheet_checks(page, sid: str | None, base: str, out: Path, expect_lpq: dict) 
     res["clips_ok"] = (server or {}).get("clips_ok")
     srv_lines = (server or {}).get("lines") or []
     res["server_lines"] = [{k: l.get(k) for k in ("q", "text", "unsure", "all_unsure", "clip_id", "reply_clip_id", "t", "via", "id")} for l in srv_lines]
+    srv_log = (server or {}).get("log") or []
+    res["server_turn_events"] = [{"type": e.get("type"), **{k: (e.get("data") or {}).get(k) for k in ("via", "q", "t", "pauses", "reason")}}
+                                 for e in srv_log if e.get("type") in ("think_paused", "think_resumed", "turn_sent", "turn_reminder")]
+    started = next((e.get("data") or {} for e in srv_log if e.get("type") == "started"), {})
+    res["server_started"] = {k: started.get(k) for k in ("turn_mode", "hold_ms")}
     # lines per question on the sheet vs expected
     lpq = {str(i + 1): len(b["lines"]) for i, b in enumerate(dom["blocks"]) if not b["title"].startswith("Other")}
     res["lines_per_q"] = lpq
@@ -578,10 +982,30 @@ def sheet_checks(page, sid: str | None, base: str, out: Path, expect_lpq: dict) 
 
 
 # ---------------------------------------------------------------------------------------------
+def pair_stt_responses(log: list[dict], ev: list[dict]) -> dict:
+    """stt log index -> the fetch hook's 200 answer it came from (same mode, same text, before
+    the entry was seen). Key mode sends many short command checks (mode=command) that the app
+    only logs when they are a turn command, so plain order pairing does not work."""
+    resps = [e for e in ev if e["type"] == "stt_resp" and e.get("status") == 200]
+    used, out = set(), {}
+    for i, e in enumerate(log):
+        if e.get("type") != "stt":
+            continue
+        d = e["data"]
+        if d.get("drop_reason") == "no_audio":
+            continue
+        seen = e.get("_seen", 10 ** 15) + 100
+        cands = [j for j, r in enumerate(resps) if j not in used and r["t"] <= seen and (r.get("mode") or d.get("mode")) == d.get("mode")]
+        j = next((j for j in cands if (resps[j].get("text") or "") == (d.get("text") or "")), cands[0] if cands else None)
+        if j is not None:
+            used.add(j)
+            out[i] = resps[j]
+    return out
+
+
 def compute_metrics(stu: Student, sheet: dict) -> dict:
     ev, log, utts = stu.events, stu.log, stu.utts
     m: dict = {}
-    # map stt log entries -> utterances
     by_clip = {}
     for u in utts:
         c = (u.get("stt") or {}).get("clip_id")
@@ -589,47 +1013,61 @@ def compute_metrics(stu: Student, sheet: dict) -> dict:
             by_clip[c] = u
     used = {(u.get("stt") or {}).get("log_index") for u in utts if u.get("stt")}
     stt_all = [(i, e) for i, e in enumerate(log) if e.get("type") == "stt"]
-    resps = [e for e in ev if e["type"] == "stt_resp" and e.get("status") == 200]
+    resp_of = pair_stt_responses(log, ev)
+    req_time = lambda i, e: (resp_of[i].get("req_t") or resp_of[i]["t"] - (resp_of[i].get("rt") or 0)) if i in resp_of else e.get("_seen", 0) - 2000
     # results that arrived after the student stopped waiting (deadline): pair by request time
-    for k, (i, e) in enumerate(stt_all):
+    for i, e in stt_all:
         if i in used:
             continue
-        req_t = (resps[k]["t"] - (resps[k].get("rt") or 0)) if k < len(resps) else e.get("_seen", 0) - 2000
-        u = next((u for u in utts if not u.get("stt") and u["start"] <= req_t <= u["end"] + 10000), None)
+        req_t = req_time(i, e)
+        end = e["data"].get("end")
+        u = next((u for u in utts if not u.get("stt") and (u.get("sent_at") is not None) == (end == "send")
+                  and (u["kind"] == "turn_cmd") == (end == "segment") and u.get("start") and u["start"] <= req_t <= (u.get("sent_at") or u["end"]) + 10000), None)
         if u:
-            u["stt"] = {kk: e["data"].get(kk) for kk in ("text", "clip_id", "dropped", "drop_reason", "ms", "kind", "mode", "unsure", "clip_ms")}
+            u["stt"] = {kk: e["data"].get(kk) for kk in ("text", "clip_id", "dropped", "drop_reason", "ms", "kind", "mode", "unsure", "clip_ms", "end")}
             u["stt"].update(log_index=i, late=True)
             used.add(i)
             if u["stt"].get("clip_id"):
                 by_clip[u["stt"]["clip_id"]] = u
     phantoms = [e["data"] for i, e in stt_all if i not in used]
     m["phantom_utterances"] = [{"text": p.get("text"), "dropped": p.get("dropped"), "reason": p.get("drop_reason"),
-                                "clip_ms": p.get("clip_ms"), "peak_db": p.get("peak_db")} for p in phantoms]
+                                "clip_ms": p.get("clip_ms"), "peak_db": p.get("peak_db"), "end": p.get("end")} for p in phantoms]
+    # key mode: early command checks of speech she never said (noise, echo) - not acted on unless a turn command
+    spans = [(x["start"] - 300, x["end"] + 3000) for x in stu.said]
+    m["silent_command_checks"] = [e.get("text") or f"(dropped: {e.get('drop_reason')})" for e in ev
+                                  if e["type"] == "stt_resp" and e.get("mode") == "command"
+                                  and not any(a <= (e.get("req_t") or 0) <= b for a, b in spans)]
     m["dropped_student_utterances"] = [{"said": u["text"], "reason": u["stt"].get("drop_reason")} for u in utts
                                        if u.get("stt") and u["stt"].get("dropped")]
     m["vad_misses"] = [u["text"] for u in utts if u.get("vad_miss")]
     m["max_clips"] = [e["data"].get("text") or "(dropped)" for _, e in stt_all if e["data"].get("end") == "max"]
-    # app speech (TTS) with times
     plays = [e for e in ev if e["type"] == "app_play" and e.get("text")]
     m["app_speech"] = {"count": len(plays), "seconds": round(sum((e.get("dur") or 0) for e in plays) / 1000, 1)}
-    # echo hits: anything the ear heard that is the app's own prompt. Each stt log entry is
-    # paired (in order) with the fetch hook's 200 answers, so we know when its audio was sent;
-    # only prompts spoken BEFORE that can have leaked into it (its own read-back comes after).
+    # echo hits: anything the ear heard that is the app's own prompt. Only prompts spoken
+    # BEFORE the audio was captured can leak into it (for a key-mode sentence: up to its send).
     saved_clips = {l.get("clip_id") for l in (sheet.get("server_lines") or stu.snap.get("lines") or [])}
     hits = []
-    for k, (i, e) in enumerate(stt_all):
+    for i, e in stt_all:
         d = e["data"]
         text = d.get("text") or ""
         if not text or len(tn.tokens(text)) < 2:
             continue
-        sent = (resps[k]["t"] - (resps[k].get("rt") or 0)) if k < len(resps) else e.get("_seen", 0) - 2000
         src = next((u for u in utts if (u.get("stt") or {}).get("log_index") == i), None)
-        before = src["start"] if src else sent
-        recent = [p["text"] for p in plays if before - 45000 <= p["t"] < before]
+        if src:
+            t_from, t_to = src["start"] - 45000, src.get("sent_at") or src["start"]
+        else:
+            t_to = req_time(i, e)
+            t_from = t_to - 45000
+        recent = [p["text"] for p in plays if t_from <= p["t"] < t_to]
         if not recent:
             continue
         psim = max(tn.partial_similarity(text, p) for p in recent)
-        ssim = tn.similarity(text, src["text"]) if src else 0.0
+        # what she really said into that clip: a key-mode sentence also holds any turn command
+        # she said that the app did not catch ("कलम, लिखो" heard as "खलम लिको" stays in it)
+        said = src["text"] if src else ""
+        if src and src.get("sent_at"):
+            said = " ".join(x["text"] for x in stu.said if src["start"] - 100 <= x["start"] <= src["sent_at"]) or said
+        ssim = tn.similarity(text, said) if src else 0.0
         if psim >= 0.7 and (src is None or ssim < 0.5) and psim > ssim + 0.1:
             hits.append({"heard": text, "prompt_similarity": round(psim, 2), "student_said": src["text"] if src else None,
                          "saved": d.get("clip_id") in saved_clips})
@@ -650,33 +1088,49 @@ def compute_metrics(stu: Student, sheet: dict) -> dict:
     m["wer_saved"] = tn.rates(saved_counts)
     m["wer_raw_answers"] = tn.rates(raw_counts)
     m["saved_lines"] = saved_rows
-    # recognition of replies and commands (did the ear+parser get what she meant)
+    # recognition of replies and commands (did the ear + parser get what she meant)
     rep = [u for u in utts if u["kind"] == "reply" and u.get("stt")]
-    m["replies"] = {"said": len(rep), "heard_as_said": sum(1 for u in rep if _reply_ok(u, log))}
-    m["commands_heard"] = [{"said": u["text"], "heard": (u.get("stt") or {}).get("text"), "dropped": (u.get("stt") or {}).get("dropped")}
-                           for u in utts if u["kind"] == "command"]
-    # turn latency: end of her answer -> start of the app's read-back
-    lat, endp, sttms = [], [], []
-    for k, u in enumerate(utts):
+    m["replies"] = {"said": len(rep), "heard_as_said": sum(1 for u in rep if _reply_ok(u, log)),
+                    "misheard": [{"said": u["text"], "heard": u["stt"].get("text"), "dropped": u["stt"].get("dropped")}
+                                 for u in rep if not _reply_ok(u, log)]}
+    cmd_utts = [u for u in utts if u["kind"] == "command" and u.get("expect")]
+    for u in cmd_utts:
+        u["parsed"] = _cmd_parsed(u, log) if u.get("stt") else None
+    m["commands"] = {"said": len(cmd_utts), "understood": sum(1 for u in cmd_utts if u["parsed"] == u["expect"])}
+    m["commands_heard"] = [{"said": u["text"], "heard": (u.get("stt") or {}).get("text"), "dropped": (u.get("stt") or {}).get("dropped"),
+                            "parsed": u.get("parsed"), "expect": u.get("expect")} for u in cmd_utts]
+    tc = [u for u in utts if u["kind"] == "turn_cmd"]
+    m["turn_commands"] = {"said": len(tc), "understood": sum(1 for u in tc if u.get("ok")),
+                          "heard": [{"said": u["text"], "expect": u.get("expect"), "ok": u.get("ok"), "heard": u.get("heard_raw")} for u in tc]}
+    # turn latency: the moment her sentence ended (auto: end of speech; key: the send) -> the app's read-back
+    order = sorted(utts, key=lambda u: u.get("start") or 0)
+    starts = sorted(x["start"] for x in stu.said)
+    lat, from_speech, endp, sttms = [], [], [], []
+    for u in order:
         if u["kind"] not in ("answer", "practice") or not u.get("stt") or u["stt"].get("dropped"):
             continue
-        nxt = utts[k + 1]["start"] if k + 1 < len(utts) else 10 ** 15
-        p = next((e for e in plays if u["end"] < e["t"] < nxt), None)
-        req = next((e for e in ev if e["type"] == "stt_req" and e["t"] > u["start"]), None)
+        ref = u.get("sent_at") or u["end"]
+        nxt = next((t for t in starts if t > ref), 10 ** 15)
+        p = next((e for e in plays if ref < e["t"] < nxt), None)
+        if u.get("sent_at"):
+            req = next((e for e in ev if e["type"] == "stt_req" and e.get("mode") != "command" and e["t"] >= ref - 100), None)
+        else:
+            req = next((e for e in ev if e["type"] == "stt_req" and e.get("mode") != "command" and e["t"] > u["start"]), None)
         if p:
-            lat.append(p["t"] - u["end"])
+            lat.append(p["t"] - ref)
+            from_speech.append(p["t"] - u["end"])
         if req:
-            endp.append(req["t"] - u["end"])
+            endp.append(req["t"] - ref)
         if u["stt"].get("ms") is not None:
             sttms.append(u["stt"]["ms"])
     med = lambda xs: int(statistics.median(xs)) if xs else None
-    m["turn_latency_ms"] = {"median": med(lat), "max": max(lat) if lat else None, "n": len(lat),
-                            "endpoint_median": med(endp), "server_stt_median": med(sttms)}
+    m["turn_latency_ms"] = {"median": med(lat), "max": max(lat) if lat else None, "n": len(lat), "from": "send" if stu.key_mode else "end of speech",
+                            "speech_to_readback_median": med(from_speech), "endpoint_median": med(endp), "server_stt_median": med(sttms)}
     rlat = []
-    for k, u in enumerate(utts):
+    for u in order:
         if u["kind"] == "reply" and u.get("stt") and not u["stt"].get("dropped"):
-            nxt = utts[k + 1]["start"] if k + 1 < len(utts) else 10 ** 15
-            b = next((e for e in ev if e["type"] in ("app_beep", "app_play") and e.get("kind") != "tick" and u["end"] < e["t"] < nxt), None)
+            nxt = next((t for t in starts if t > u["end"]), 10 ** 15)
+            b = next((e for e in ev if e["type"] in ("app_beep", "app_play") and e.get("kind") not in ("tick", "hold") and u["end"] < e["t"] < nxt), None)
             if b:
                 rlat.append(b["t"] - u["end"])
     m["reply_latency_ms"] = {"median": med(rlat), "n": len(rlat)}
@@ -686,9 +1140,21 @@ def compute_metrics(stu: Student, sheet: dict) -> dict:
         "gave_up": sum(1 for p in plays if re.search(r"यह लाइन नहीं लिखी|I did not write this line", p["text"])),
         "offer_unsure": sum(1 for p in plays if re.search(r"शायद मार्क|marked as unsure", p["text"])),
         "unknown_command": sum(1 for p in plays if re.search(r"मैंने सुना|I heard:", p["text"])),
+        "send_reminder": sum(1 for p in plays if re.search(r"भेजना हो तो|Hold Space to send", p["text"])),
+        "think_paused": sum(1 for p in plays if re.search(r"रुक गया|Paused\. Take your time", p["text"])),
     }
     beeps = [e for e in ev if e["type"] == "app_beep"]
-    m["beeps"] = {k: sum(1 for b in beeps if b.get("kind") == k) for k in ("listen", "saved", "error", "tick")}
+    m["beeps"] = {k: sum(1 for b in beeps if b.get("kind") == k) for k in ("listen", "saved", "error", "tick", "sent", "hold")}
+    # one-key turns
+    tl = [e for e in log if e.get("type") in ("think_paused", "think_resumed", "turn_sent", "turn_reminder")]
+    m["turn_events"] = {f"{t}/{via}": sum(1 for e in tl if e["type"] == t and ((e.get("data") or {}).get("via") or (e.get("data") or {}).get("reason")) == via)
+                        for t in ("think_paused", "think_resumed", "turn_sent", "turn_reminder") for via in ("key", "voice", "silence", "full")
+                        if any(e["type"] == t and ((e.get("data") or {}).get("via") or (e.get("data") or {}).get("reason")) == via for e in tl)}
+    m["keys"] = {"taps": sum(1 for k in stu.keys if k["kind"] == "tap"), "holds": sum(1 for k in stu.keys if k["kind"] == "hold"),
+                 "no_effect": [{"kind": k["kind"], "why": k.get("why"), "state": k.get("state"), "registered": k.get("registered")}
+                               for k in stu.keys if not k.get("effect")],
+                 "hold_ms_median": med([k["ms"] for k in stu.keys if k["kind"] == "hold"]),
+                 "tap_ms_median": med([k["ms"] for k in stu.keys if k["kind"] == "tap"])}
     m["http_errors"] = [e for e in ev if e["type"] in ("http_error", "fetch_error")]
     m["stt_non200"] = [e for e in ev if e["type"] == "stt_resp" and e.get("status") != 200]
     return m
@@ -707,11 +1173,29 @@ def _reply_ok(u, log) -> bool:
     return False
 
 
+def _cmd_parsed(u, log):
+    """What the app made of a Kalam command she sent: the command, 'unknown', or 'answer'."""
+    i = u["stt"].get("log_index")
+    if i is None:
+        return None
+    if u["stt"].get("dropped"):
+        return "dropped"
+    for e in log[i + 1:i + 6]:
+        d = e.get("data") or {}
+        if e.get("type") == "command" and d.get("cmd") not in ("send", "think_pause", "think_resume"):
+            return d.get("cmd")
+        if e.get("type") == "heard" and d.get("kind") == "unknown_command":
+            return "unknown"
+        if e.get("type") == "heard" and d.get("kind") in ("answer", "practice"):
+            return "answer"
+    return None
+
+
 # ---------------------------------------------------------------------------------------------
 def run_logic_only(page, sc: dict, out: Path, base: str) -> dict:
     """LOGIC-ONLY scenario: text events through kalamDebug.utter (no audio, no ear)."""
     res = {"steps": [], "notes": ["LOGIC-ONLY: uses kalamDebug.utter (a debug hook), not a voice test"]}
-    t_end = time.time() + STEP_DEADLINE_S
+    t_end = time.time() + DEADLINE_S["auto"]
     for item in sc["script"]:
         want = item["expect_state"]
         ok = False
@@ -731,6 +1215,22 @@ def run_logic_only(page, sc: dict, out: Path, base: str) -> dict:
     return res
 
 
+def parts_check(steps: list[dict], server_lines: list[dict]) -> list[dict]:
+    """For each answer said in parts: exactly one saved line on that question holds every part."""
+    out = []
+    for st in steps:
+        if st.get("do") != "answer" or not st.get("parts"):
+            continue
+        q = st.get("q")
+        lines = [l for l in server_lines if q is None or l.get("q") == q]
+        sims = [[round(tn.partial_similarity(p, l.get("text") or ""), 2) for p in st["parts"]] for l in lines]
+        both = [l.get("text") for l, s in zip(lines, sims) if all(x >= PART_MATCH for x in s)]
+        anyp = [l.get("text") for l, s in zip(lines, sims) if any(x >= PART_MATCH for x in s)]
+        out.append({"q": q, "parts": st["parts"], "lines": [l.get("text") for l in lines], "similarity": sims,
+                    "lines_with_all_parts": both, "lines_with_a_part": anyp, "ok": len(both) == 1 and len(anyp) == 1})
+    return out
+
+
 # ---------------------------------------------------------------------------------------------
 def main() -> int:
     ap = argparse.ArgumentParser()
@@ -747,6 +1247,7 @@ def main() -> int:
     manifest = json.loads(MANIFEST.read_text("utf-8"))
     seed = args.seed if args.seed is not None else sum(map(ord, sc["id"]))
     result = {"id": sc["id"], "title": sc.get("title"), "logic_only": bool(sc.get("logic_only")), "seed": seed,
+              "turn_mode": turn_mode(sc), "hands_free": bool(sc.get("hands_free")),
               "started": time.strftime("%Y-%m-%d %H:%M:%S"), "error": None, "finished_unaided": False}
     console: list[dict] = []
     page_errors: list[str] = []
@@ -782,6 +1283,7 @@ def main() -> int:
             page.wait_for_function("() => window.kalamDebug && window.__student && document.querySelectorAll('#paper option').length > 1", timeout=30000)
             # wait for the ear to be ready (the invigilator would wait for the green pill)
             t_h = time.time()
+            h = None
             while time.time() - t_h < 240:
                 try:
                     h = http_json(f"{args.base}/api/health", 5)
@@ -799,6 +1301,7 @@ def main() -> int:
             page.wait_for_timeout(300)
             page.screenshot(path=str(out / "setup.png"))
             result["pills"] = page.evaluate("() => [...document.querySelectorAll('.pill .txt')].map(x => x.textContent)")
+            result["setup_turn_mode"] = page.evaluate("() => document.getElementById('turn-mode').value")
             page.click("#start-btn")
 
             if sc.get("logic_only"):
@@ -853,6 +1356,8 @@ def main() -> int:
             stu.poll()
             result["sheet"] = sheet
             result["session_id"] = sid
+            # the turn mode the app really ran in (its 'started' log entry, else the machine state)
+            result["app_turn_mode"] = (sheet.get("server_started") or {}).get("turn_mode") or stu.snap.get("turnMode")
             fin = [e["data"] for e in stu.log if e.get("type") == "finished"]
             result["finished_reason"] = fin[-1].get("reason") if fin else None
             result["warnings"] = [e["data"].get("minutes") for e in stu.log if e.get("type") == "warning"]
@@ -863,7 +1368,13 @@ def main() -> int:
             result["notes"] = stu.notes
             result["interventions"] = stu.interventions
             result["no_feedback_utts"] = [u["text"] for u in stu.utts if u.get("no_feedback")]
+            result["keys"] = [{k: v for k, v in kk.items()} for kk in stu.keys]
+            result["voice_controls"] = stu.voice_controls
             result["metrics"] = compute_metrics(stu, sheet) if not sc.get("logic_only") else {}
+            result["parts_check"] = parts_check(stu.steps, sheet.get("server_lines") or [])
+            saved_texts = [l.get("text") or "" for l in sheet.get("server_lines") or []]
+            result["turn_words_written"] = [t for t in saved_texts if stu.uses_voice and has_turn_phrase(t, stu.all_turn_phrases)]
+            result["documented_phrases"] = stu.documented if stu.uses_voice else None
             ctx.close()
     except Exception as e:
         result["error"] = result.get("error") or f"{type(e).__name__}: {e}"
@@ -877,7 +1388,8 @@ def main() -> int:
     result["passed"], result["fail_reasons"] = verdict(sc, result)
     # trace for debugging
     if stu:
-        trace = {"utterances": stu.utts, "events": stu.events, "log": [{k: v for k, v in e.items() if k != "_used"} for e in stu.log]}
+        trace = {"utterances": stu.utts, "said": stu.said, "keys": stu.keys, "events": stu.events,
+                 "log": [{k: v for k, v in e.items() if k != "_used"} for e in stu.log]}
         (out / "trace.json").write_text(json.dumps(trace, ensure_ascii=False, indent=1, default=str), "utf-8")
     (out / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=1, default=str), "utf-8")
     print(json.dumps({"id": sc["id"], "passed": result["passed"], "finished_unaided": result["finished_unaided"],
@@ -892,6 +1404,8 @@ def verdict(sc: dict, r: dict) -> tuple[bool, list[str]]:
         why.append(r["error"])
     if not r.get("finished_unaided"):
         why.append("not finished unaided")
+    if not r.get("logic_only") and r.get("app_turn_mode") and r["app_turn_mode"] != r.get("turn_mode"):
+        why.append(f"the app ran in {r['app_turn_mode']} mode, the setup asked for {r.get('turn_mode')}")
     sh = r.get("sheet") or {}
     if not sh.get("visible"):
         why.append("answer sheet not shown")
@@ -931,6 +1445,55 @@ def verdict(sc: dict, r: dict) -> tuple[bool, list[str]]:
         n = sum(1 for c in cs for t in c["app_spoke"] if re.search(r"सही है या गलत|yes or no", t))
         if n != ex["ask_reply_after_silence"]:
             why.append(f"expected {ex['ask_reply_after_silence']} 'sahi hai ya galat?' during the silent confirm, got {n}")
+    # one-key turns
+    if ex.get("reminder_before_send") is not None:
+        bs = [st["before_send"] for st in r.get("steps") or [] if st.get("before_send")]
+        n = sum(len(b["reminders"]) for b in bs)
+        if not bs:
+            why.append("no wait-before-send happened")
+        elif n != ex["reminder_before_send"]:
+            why.append(f"expected {ex['reminder_before_send']} 'hold Space to send' reminder(s) while she waited to send, got {n} ({[b['app_spoke'] for b in bs]})")
+        if any(b["sent_by_itself"] for b in bs):
+            why.append("the sentence was sent (or transcribed) while she waited, without a hold")
+    if ex.get("think_pause"):
+        pauses = [p for st in r.get("steps") or [] for p in st.get("pauses") or []]
+        if not pauses:
+            why.append("no think-pause happened")
+        first = pauses[0] if pauses else {}
+        if pauses and not (first.get("pause_ok") and first.get("resume_ok")):
+            why.append(f"think-pause {'did not start' if not first.get('pause_ok') else 'did not resume'} ({first.get('via')})")
+        if pauses and first.get("prompt_or_timeout"):
+            why.append(f"something happened during the {first.get('quiet_ms')} ms think-pause: spoke {first.get('app_spoke')}, log {first.get('app_log')}")
+        if pauses and not first.get("stayed_paused"):
+            why.append(f"the sentence left the think-pause by itself ({first.get('not_paused_states')})")
+        if pauses and not first.get("clock_running"):
+            why.append(f"the exam clock did not keep running during the think-pause (clock moved {first.get('clock_ms')} ms in {first.get('quiet_ms')} ms)")
+    if ex.get("one_line_all_parts"):
+        pc = r.get("parts_check") or []
+        if not pc or not all(p["ok"] for p in pc):
+            why.append(f"not exactly one saved line holding all parts of her paused answer: {[(p['lines_with_all_parts'], p['lines_with_a_part']) for p in pc]}")
+    if ex.get("pause_not_recorded"):
+        for st in r.get("steps") or []:
+            for p, cm in zip(st.get("pauses") or [], st.get("clip_ms") or []):
+                if cm and p.get("quiet_ms") and cm >= p["quiet_ms"]:
+                    why.append(f"the sent clip ({cm} ms) is longer than the think-pause ({p['quiet_ms']} ms): the pause was recorded")
+    if ex.get("voice_controls"):
+        vc = r.get("voice_controls") or []
+        bad = [v for v in vc if not v.get("ok")]
+        if not vc:
+            why.append("no voice turn control was said")
+        if bad:
+            why.append("voice turn controls that never worked: " + "; ".join(f"{v['cmd']} said {v['said']} heard {v['heard']}" for v in bad))
+        # the phrasing the spec teaches must work at least once
+        for cmd, phrase in (r.get("documented_phrases") or {}).items():
+            tries = [(v, i) for v in vc if v["cmd"] == cmd for i, s in enumerate(v["said"]) if s == phrase]
+            if tries and not any(v["ok"] and i == len(v["said"]) - 1 for v, i in tries):
+                heard = [v["heard"][i] for v, i in tries]
+                why.append(f"the documented '{phrase}' never worked ({len(tries)} tries, heard {heard})")
+    if ex.get("no_keys") and r.get("keys"):
+        why.append(f"a hands-free run pressed Space {len(r['keys'])} time(s)")
+    if r.get("turn_words_written") and not r.get("logic_only"):
+        why.append(f"a turn command was written into an answer: {r['turn_words_written']}")
     if r.get("page_errors"):
         why.append(f"{len(r['page_errors'])} uncaught page error(s)")
     if r.get("logic"):

@@ -1,0 +1,16 @@
+{
+  "id": "j_voice_controls",
+  "title": "Hands-free key mode (Space never pressed): 'Kalam, ruko' pauses, 8 s of thinking, 'Kalam, suno' resumes, 'Kalam, likho' sends every answer and command",
+  "setup": {"student": "Farah", "paper": "science-hi", "minutes": 30, "extra": 0, "lang": "hi", "turnMode": "key"},
+  "voice": "hi",
+  "hands_free": true,
+  "room": {"noise": null, "echo_db": -10, "echo_delay_ms": 50},
+  "steps": [
+    {"do": "practice", "name": "फ़रहा", "command": "कलम, कितना टाइम बचा", "command_alts": ["कलम, मदद"], "expect_cmd": "time"},
+    {"do": "answer", "parts": ["प्रकाश संश्लेषण में पौधे सूरज की रोशनी लेते हैं", "और पानी से अपना खाना बनाते हैं"], "pause": {"via": "voice", "ms": 8000}},
+    {"do": "command", "text": "कलम, अगला सवाल", "alts": ["कलम, नेक्स्ट सवाल", "कलम, सवाल दो"], "expect": "next"},
+    {"do": "answer", "text": "मानव हृदय में चार कक्ष होते हैं"},
+    {"do": "finish", "text": "कलम, एग्ज़ाम ख़त्म", "alts": ["कलम, एग्ज़ाम ख़त्म करो", "कलम, परीक्षा समाप्त"], "expect": "finish", "confirm": "yes"}
+  ],
+  "expect": {"lines_per_q": {"1": 1, "2": 1}, "finished_reason": "student", "think_pause": true, "one_line_all_parts": true, "voice_controls": true, "no_keys": true}
+}

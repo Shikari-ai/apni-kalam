@@ -1,0 +1,15 @@
+{
+  "id": "k_auto_hindi",
+  "title": "Automatic mode (setup option): Hindi paper, 1.5 s of quiet ends each sentence, a 5 s thinking pause before an answer, agla sawaal, exam khatam; no key pressed",
+  "setup": {"student": "Kiran", "paper": "science-hi", "minutes": 30, "extra": 5, "lang": "hi", "turnMode": "auto"},
+  "voice": "hi",
+  "room": {"noise": null, "echo_db": -10, "echo_delay_ms": 50},
+  "steps": [
+    {"do": "practice", "name": "मेरा नाम किरण है", "command": "कलम, मदद", "command_alts": ["कलम, मदद करो"], "expect_cmd": "help"},
+    {"do": "answer", "text": "प्रकाश संश्लेषण में पौधे सूरज की रोशनी से अपना खाना बनाते हैं", "think_ms": 5000},
+    {"do": "command", "text": "कलम, अगला सवाल", "alts": ["कलम, नेक्स्ट सवाल", "कलम, सवाल दो"], "expect": "next"},
+    {"do": "answer", "text": "मानव हृदय में चार कक्ष होते हैं"},
+    {"do": "finish", "text": "कलम, एग्ज़ाम ख़त्म", "alts": ["कलम, एग्ज़ाम ख़त्म करो", "कलम, परीक्षा समाप्त"], "expect": "finish", "confirm": "yes"}
+  ],
+  "expect": {"lines_per_q": {"1": 1, "2": 1}, "finished_reason": "student", "no_prompt_in_think": true, "no_keys": true}
+}

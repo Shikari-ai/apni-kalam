@@ -1,7 +1,7 @@
 {
   "id": "b_hinglish_galat",
-  "title": "Hinglish paper: a 'galat' on purpose, then the corrected sentence re-said and saved",
-  "setup": {"student": "Ritu", "paper": "mixed-hinglish", "minutes": 30, "extra": 0, "lang": "hi"},
+  "title": "Key mode, Hinglish paper: a 'galat' on purpose, then the corrected sentence re-said and saved",
+  "setup": {"student": "Ritu", "paper": "mixed-hinglish", "minutes": 30, "extra": 0, "lang": "hi", "turnMode": "key"},
   "voice": "hi",
   "room": {"noise": null, "echo_db": -10, "echo_delay_ms": 50},
   "steps": [

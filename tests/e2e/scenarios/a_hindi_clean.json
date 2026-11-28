@@ -1,7 +1,7 @@
 {
   "id": "a_hindi_clean",
-  "title": "Hindi paper, quiet room: practice, then 3 answers, every read-back 'sahi hai'",
-  "setup": {"student": "Priya Sharma", "paper": "science-hi", "minutes": 30, "extra": 10, "lang": "hi"},
+  "title": "Key mode, Hindi paper, quiet room: practice, then 3 answers, every read-back 'sahi hai'",
+  "setup": {"student": "Priya Sharma", "paper": "science-hi", "minutes": 30, "extra": 10, "lang": "hi", "turnMode": "key"},
   "voice": "hi",
   "room": {"noise": null, "echo_db": -10, "echo_delay_ms": 50},
   "steps": [

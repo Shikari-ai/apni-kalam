@@ -27,6 +27,42 @@ PHRASES = {
 }
 
 
+# Hands-free turn control (docs/ONE_KEY_SPEC.md): "Kalam, ruko" pauses, "Kalam, suno" resumes,
+# "Kalam, likho" sends. Each list = her first phrasing, then what she says if it did not work.
+TURN_PHRASES = {
+    "hi": {"think_pause": ["कलम, रुको", "कलम, रुकिए"], "think_resume": ["कलम, सुनो", "कलम, चलो"],
+           "send": ["कलम, लिखो", "कलम, भेजो", "कलम, लिख दो"]},
+    "en": {"think_pause": ["Kalam, wait", "Kalam, pause"], "think_resume": ["Kalam, continue", "Kalam, resume"],
+           "send": ["Kalam, send", "Kalam, likho"]},
+}
+# The first phrasing of each is the one docs/ONE_KEY_SPEC.md teaches ("Kalam, ruko / likho";
+# "suno" for resume): a run fails if a documented phrasing never worked.
+TURN_LOG = {"think_pause": "think_paused", "think_resume": "think_resumed", "send": "turn_sent"}
+
+
+def turn_mode(sc: dict) -> str:
+    """'key' (the app's default: tap Space = pause, hold = send) or 'auto' (pause to finish)."""
+    return "auto" if (sc.get("setup") or {}).get("turnMode") == "auto" else "key"
+
+
+def turn_phrases_of(sc: dict) -> dict:
+    voice = sc.get("voice", "hi")
+    base = {k: list(v) for k, v in TURN_PHRASES[voice].items()}
+    for k, v in (sc.get("turn_phrases") or {}).items():
+        base[k] = list(v) if isinstance(v, list) else [v]
+    return base
+
+
+def answer_text(st: dict) -> str:
+    """The whole sentence of an answer step (its parts joined, when she says it in parts)."""
+    return " ".join(st["parts"]) if st.get("parts") else st.get("text", "")
+
+
+def uses_voice_controls(sc: dict) -> bool:
+    return bool(sc.get("hands_free")) or any(
+        (st.get("pause") or {}).get("via") == "voice" or st.get("send") == "voice" for st in sc.get("steps", []))
+
+
 def clip_key(text: str, voice: str, speed: float) -> str:
     return hashlib.sha1(f"{voice}|{float(speed):.2f}|{text}".encode("utf-8")).hexdigest()[:16]
 
@@ -76,7 +112,11 @@ def utterances_of(sc: dict) -> list[dict]:
             for a in st.get("command_alts", []):
                 add(a, "command", st, st.get("expect_cmd"))
         elif do == "answer":
-            add(st.get("text"), "answer", st)
+            if st.get("parts"):
+                for part in st["parts"]:
+                    add(part, "answer", st)
+            else:
+                add(st.get("text"), "answer", st)
         elif do in ("command", "finish"):
             add(st.get("text"), "command", st, st.get("expect"))
             for a in st.get("alts", []):
@@ -90,6 +130,10 @@ def utterances_of(sc: dict) -> list[dict]:
                 for kk in ("yes", "no"):
                     for t in PHRASES[st[k]][kk]:
                         add(t, "reply", {"voice": st[k], "speed": speed}, kk)
+    if uses_voice_controls(sc):
+        for cmd, lst in turn_phrases_of(sc).items():
+            for t in lst:
+                add(t, "turn_cmd", expect=cmd)
     seen, uniq = set(), []
     for u in out:
         k = clip_key(u["text"], u["voice"], u["speed"])
@@ -113,6 +157,12 @@ BENCH_UTTERANCES = [
         ("कलम, सवाल दोबारा", "hi", "command", "repeat_question", "hi"), ("कलम, पढ़ के सुनाओ", "hi", "command", "read", "hi"),
         ("कलम, लास्ट लाइन हटाओ", "hi", "command", "delete", "hi"), ("कलम, कितना टाइम बचा", "hi", "command", "time", "hi"),
         ("Kalam, next question", "en", "command", "next", "en"), ("Kalam, read answer", "en", "command", "read", "en"),
+        # one-key turn commands, transcribed by the app as short segments (mode=command)
+        ("कलम, रुको", "hi", "turn_cmd", "think_pause", "hi"), ("कलम, सुनो", "hi", "turn_cmd", "think_resume", "hi"),
+        ("कलम, लिखो", "hi", "turn_cmd", "send", "hi"), ("कलम, रुकिए", "hi", "turn_cmd", "think_pause", "hi"),
+        ("कलम, चलो", "hi", "turn_cmd", "think_resume", "hi"), ("कलम, लिख दो", "hi", "turn_cmd", "send", "hi"),
+        ("Kalam, wait", "en", "turn_cmd", "think_pause", "en"), ("Kalam, continue", "en", "turn_cmd", "think_resume", "en"),
+        ("Kalam, send", "en", "turn_cmd", "send", "en"),
     ]
 ]
 for _u in BENCH_UTTERANCES:

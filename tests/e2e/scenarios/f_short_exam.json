@@ -1,7 +1,7 @@
 {
   "id": "f_short_exam",
-  "title": "Short exam (2 min, no extra): the 1-minute warning at a pause, then time up finishes on its own",
-  "setup": {"student": "Sana", "paper": "science-hi", "minutes": 2, "extra": 0, "lang": "hi"},
+  "title": "Key mode, short exam (2 min, no extra): the 1-minute warning at a pause, then time up finishes on its own",
+  "setup": {"student": "Sana", "paper": "science-hi", "minutes": 2, "extra": 0, "lang": "hi", "turnMode": "key"},
   "voice": "hi",
   "room": {"noise": null, "echo_db": -10, "echo_delay_ms": 50},
   "steps": [

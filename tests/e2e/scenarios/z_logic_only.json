@@ -1,8 +1,8 @@
 {
   "id": "z_logic_only",
   "logic_only": true,
-  "title": "LOGIC-ONLY (no audio, not a voice test): drives core.js with kalamDebug.utter text events to check the flow and the sheet without the ear",
-  "setup": {"student": "Logic Test", "paper": "science-hi", "minutes": 30, "extra": 0, "lang": "hi"},
+  "title": "LOGIC-ONLY (no audio, not a voice test): drives core.js in key mode with kalamDebug.utter text events (an utterance in LISTENING = a sent sentence) to check the flow and the sheet without the ear",
+  "setup": {"student": "Logic Test", "paper": "science-hi", "minutes": 30, "extra": 0, "lang": "hi", "turnMode": "key"},
   "voice": "hi",
   "url_params": "debug=1&quiet=1",
   "script": [

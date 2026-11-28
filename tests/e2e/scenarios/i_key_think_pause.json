@@ -1,0 +1,14 @@
+{
+  "id": "i_key_think_pause",
+  "title": "Key mode think-pause: part 1, tap Space, 20 s of quiet in a low-noise room, tap, part 2, hold Space -> exactly ONE saved line with both parts, no prompt in the pause, clock running",
+  "setup": {"student": "Anjali", "paper": "science-hi", "minutes": 30, "extra": 0, "lang": "hi", "turnMode": "key", "hold": 1.0},
+  "voice": "hi",
+  "room": {"noise": {"bed": "pink", "snr_db": 35}, "echo_db": -10, "echo_delay_ms": 50},
+  "notes": "Room noise: pink at -55 dBFS (35 dB under her speech) from before Start, so the pause is quiet but not digital silence.",
+  "steps": [
+    {"do": "practice", "name": "अंजलि", "command": "कलम, कितना टाइम बचा", "command_alts": ["कलम, मदद"], "expect_cmd": "time"},
+    {"do": "answer", "parts": ["प्रकाश संश्लेषण में पौधे सूरज की रोशनी लेते हैं", "और पानी से अपना खाना बनाते हैं"], "pause": {"via": "key", "ms": 20000}},
+    {"do": "finish", "text": "कलम, एग्ज़ाम ख़त्म", "alts": ["कलम, एग्ज़ाम ख़त्म करो", "कलम, परीक्षा समाप्त"], "expect": "finish", "confirm": "yes"}
+  ],
+  "expect": {"lines_per_q": {"1": 1}, "finished_reason": "student", "think_pause": true, "one_line_all_parts": true, "pause_not_recorded": true}
+}

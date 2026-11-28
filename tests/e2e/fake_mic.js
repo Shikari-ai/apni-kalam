@@ -10,8 +10,10 @@
 //    gain (a laptop speaker heard by its own mic, with no hardware echo cancellation).
 // 3. Instruments (window.__student.events): app speech starts/ends with the text spoken
 //    (fetch /api/tts -> decodeAudioData -> AudioBufferSourceNode.start), earcons by
-//    frequency, /api/stt requests and answers, HTTP errors, <audio> playback on the sheet.
-// Nothing here calls the app's debug hooks; the harness only "speaks".
+//    frequency (incl. the key-mode hold tone and "sent" chime), /api/stt requests and
+//    answers with their mode (answer / reply / command), HTTP errors, <audio> playback.
+// Nothing here calls the app's debug hooks; the harness only "speaks" and presses real
+// keys (Playwright keyboard.down / up on Space, see driver.py).
 (() => {
   if (window.__student) return;
   const events = [];
@@ -139,15 +141,21 @@
     }
     return o;
   };
-  const BEEP_KIND = { 600: 'listen', 880: 'saved', 220: 'error', 1000: 'tick' };
+  // Earcons by their first frequency (web/audio.js BEEPS). The key-mode "sent" chime is 880 Hz then
+  // 1320 Hz (both oscillators start in one go), so an 880 followed by a 1320 is relabelled 'sent';
+  // the rising tone while Space is held starts at 300 Hz ('hold').
+  const BEEP_KIND = { 600: 'listen', 880: 'saved', 220: 'error', 1000: 'tick', 300: 'hold', 1320: 'sent2' };
   OscillatorNode.prototype.start = function (...a) {
     if (this.context !== sctx && !this.__rec) {
       this.__rec = true;
       const f0 = this.__f0 ?? this.frequency.value;
       const kind = BEEP_KIND[Math.round(f0)] || 'tone_' + Math.round(f0);
-      // the error earcon is two oscillators; log the pair once
       const last = events.length ? events[events.length - 1] : null;
-      if (!(kind === 'error' && last && last.type === 'app_beep' && last.kind === 'error' && Date.now() - last.t < 50)) rec('app_beep', { kind });
+      const recent = last && last.type === 'app_beep' && Date.now() - last.t < 50;
+      if (kind === 'sent2') {
+        if (recent && last.kind === 'saved') last.kind = 'sent';
+        else rec('app_beep', { kind: 'tone_1320' });
+      } else if (!(kind === 'error' && recent && last.kind === 'error')) rec('app_beep', { kind });   // the error earcon is two oscillators; log the pair once
     }
     return origOscStart.apply(this, a);
   };
@@ -160,7 +168,8 @@
     if (url.includes('/api/tts') && init && typeof init.body === 'string') {
       try { ttsText = JSON.parse(init.body).text; } catch (e) { /* */ }
     }
-    if (url.includes('/api/stt')) rec('stt_req', { url, bytes: init && init.body && (init.body.size ?? init.body.byteLength) });
+    const sttMode = url.includes('/api/stt') ? ((/[?&]mode=([a-z]+)/.exec(url) || [])[1] || null) : null;
+    if (sttMode) rec('stt_req', { url, mode: sttMode, bytes: init && init.body && (init.body.size ?? init.body.byteLength) });
     let res;
     try { res = await origFetch(input, init); } catch (e) { rec('fetch_error', { url, msg: String(e) }); throw e; }
     try {
@@ -169,8 +178,8 @@
         if (res.ok && len) ttsByLen.set(len, ttsText);
         rec('tts_fetch', { status: res.status, text: ttsText, ms: Date.now() - t0, bytes: len || null, engine: res.headers.get('x-tts-engine') });
       } else if (url.includes('/api/stt')) {
-        res.clone().json().then((j) => rec('stt_resp', { status: res.status, text: j.text ?? null, dropped: j.dropped ?? null, drop_reason: j.drop_reason ?? j.error ?? null, ms: j.ms ?? null, rt: Date.now() - t0, level_db: j.level_db ?? null }))
-          .catch(() => rec('stt_resp', { status: res.status }));
+        res.clone().json().then((j) => rec('stt_resp', { status: res.status, mode: sttMode, req_t: t0, text: j.text ?? null, dropped: j.dropped ?? null, drop_reason: j.drop_reason ?? j.error ?? null, ms: j.ms ?? null, rt: Date.now() - t0, level_db: j.level_db ?? null }))
+          .catch(() => rec('stt_resp', { status: res.status, mode: sttMode, req_t: t0 }));
       } else if (res.status >= 400) {
         rec('http_error', { url, status: res.status });
       }
@@ -263,6 +272,11 @@
         remainingMs: s.remainingMs, timerStarted: s.timerStarted, logLen: (s.log || []).length,
         log: (s.log || []).slice(logFrom || 0), mic: m ? m[1] === 'true' : null,
         lang: core.lang || null,
+        // one-key turns (docs/ONE_KEY_SPEC.md), read only
+        turnMode: s.turnMode ?? core.turnMode ?? null, holdMs: core.holdMs ?? null,
+        turn: s.turn ? { paused: !!s.turn.paused, sending: !!s.turn.sending, reminded: !!s.turn.reminded, pauses: s.turn.pauses ?? 0, via: s.turn.via ?? null } : null,
+        audioTurn: s.audioTurn || null, pressing: !!s.pressing, checking: s.checking ?? 0, paused: !!s.paused,
+        timerRunning: !!(core.timer && core.timer.running), pendingWarning: core.pendingWarning ?? null,
       });
       return out;
     },

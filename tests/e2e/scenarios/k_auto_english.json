@@ -1,0 +1,18 @@
+{
+  "id": "k_auto_english",
+  "title": "Automatic mode (setup option): English paper, read answer, delete last line + confirm, next question, time left, finish; no key pressed",
+  "setup": {"student": "Kabir", "paper": "english", "minutes": 30, "extra": 0, "lang": "en", "turnMode": "auto"},
+  "voice": "en",
+  "room": {"noise": null, "echo_db": -10, "echo_delay_ms": 50},
+  "steps": [
+    {"do": "practice", "name": "My name is Kabir", "command": "Kalam, help", "command_alts": ["Kalam, madad"], "expect_cmd": "help"},
+    {"do": "answer", "text": "Photosynthesis is the process by which green plants make food from sunlight, water and carbon dioxide."},
+    {"do": "answer", "text": "Plants give out oxygen during photosynthesis."},
+    {"do": "command", "text": "Kalam, read answer", "alts": ["Kalam, padh ke sunao"], "expect": "read"},
+    {"do": "command", "text": "Kalam, delete last line", "alts": ["Kalam, last line hatao"], "expect": "delete", "confirm": "yes"},
+    {"do": "command", "text": "Kalam, next question", "alts": ["Kalam, agla sawaal"], "expect": "next"},
+    {"do": "command", "text": "Kalam, how much time left", "alts": ["Kalam, kitna time bacha"], "expect": "time"},
+    {"do": "finish", "text": "Kalam, finish exam", "alts": ["Kalam, exam khatam"], "expect": "finish", "confirm": "yes"}
+  ],
+  "expect": {"lines_per_q": {"1": 1}, "finished_reason": "student", "deleted": 1, "no_keys": true}
+}

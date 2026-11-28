@@ -1,7 +1,7 @@
 {
   "id": "h_speech_rate",
-  "title": "Fast (1.3x) and slow (0.75x) speech for the answers",
-  "setup": {"student": "Pooja", "paper": "science-hi", "minutes": 30, "extra": 0, "lang": "hi"},
+  "title": "Key mode, fast (1.3x) and slow (0.75x) speech for the answers",
+  "setup": {"student": "Pooja", "paper": "science-hi", "minutes": 30, "extra": 0, "lang": "hi", "turnMode": "key"},
   "voice": "hi",
   "room": {"noise": null, "echo_db": -10, "echo_delay_ms": 50},
   "steps": [
