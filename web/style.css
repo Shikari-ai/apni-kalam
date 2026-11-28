@@ -157,8 +157,11 @@ kbd {
 .field input:focus, .field select:focus { border-color: var(--yellow); }
 .row { display: grid; grid-template-columns: 1fr 1fr 1.6fr; gap: 14px; }
 .row.two { grid-template-columns: 2.6fr 1fr; }
-@media (max-width: 620px) { .row { grid-template-columns: 1fr 1fr; } .row .field:last-child { grid-column: 1 / -1; } .row.two { grid-template-columns: 1fr; } }
-.field input:disabled { opacity: 0.5; }
+/* Turn ending on its own line, then hold time and auto-send side by side (all widths). */
+.row.turn { grid-template-columns: 1fr 1fr; }
+.row.turn .field:first-child { grid-column: 1 / -1; }
+@media (max-width: 620px) { .row { grid-template-columns: 1fr 1fr; } .row .field:last-child { grid-column: 1 / -1; } .row.two { grid-template-columns: 1fr; } .row.turn .field:last-child { grid-column: auto; } }
+.field input:disabled, .field select:disabled { opacity: 0.5; }
 .hint { margin: -6px 0 16px; color: var(--muted); font-size: 15px; }
 
 .paper-preview {
@@ -361,6 +364,7 @@ u.unsure { text-decoration: underline; text-decoration-thickness: 3px; text-unde
 .turn-btn[data-mode="recording"] { border-color: var(--ok); color: var(--ok); }
 .turn-btn[data-mode="paused"] { border-color: var(--focus); color: var(--focus); }
 .turn-btn[data-mode="speaking"] { border-color: #fff; color: #fff; }
+.turn-btn[data-mode="confirm"] { border-color: var(--yellow); color: var(--yellow); } /* double tap: hear the read-back again */
 .turn-btn:disabled { border-color: var(--line); color: var(--muted); cursor: default; }
 .exam.one-key .debug { bottom: 160px; }
 

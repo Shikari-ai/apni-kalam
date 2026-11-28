@@ -89,6 +89,17 @@ export const LINES = Object.freeze({
     think_paused: 'रुक गया। सोचिए।', // "Ruk gaya. Sochiye."
     think_resumed: 'सुन रहा हूँ।', // "Sun raha hoon."
     send_reminder: 'भेजना हो तो स्पेस दबाकर रखिए।', // "Bhejna ho to Space dabaa kar rakhiye."
+    // One-key v2 (docs/ONE_KEY_V2.md). Double tap = review: saved lines, progress, time, then how to go on.
+    review_lines: 'सवाल {n}, अब तक आपने लिखा: {lines}', // "Sawaal {q}, ab tak aapne likha: ..."
+    review_empty: 'इस सवाल का अभी कुछ नहीं लिखा।', // "Is sawaal ka abhi kuch nahi likha."
+    // "{total} mein se {done} sawaalon ke jawab likhe" (done of total; one and none read naturally)
+    review_progress: '{total} में से {done} सवालों के जवाब लिखे।',
+    review_progress_one: '{total} में से एक सवाल का जवाब लिखा।',
+    review_progress_none: '{total} में से अभी किसी सवाल का जवाब नहीं लिखा।',
+    review_go_on: 'आगे बोलने के लिए स्पेस दबाइए।', // "Aage bolne ke liye Space dabaiye."
+    // The auto-send guard: she spoke, then stayed silent until the setup value. Masculine like
+    // every other line (the Piper Hindi voice is male); the spec's romanisation says "Bhej rahi hoon".
+    auto_sending: 'भेज रहा हूँ।', // "Bhej raha hoon."
 
     shayad: 'शायद', // spoken before a word the recogniser was unsure of
   }),
@@ -164,6 +175,13 @@ export const LINES = Object.freeze({
     think_paused: 'Paused. Take your time.',
     think_resumed: 'Listening.',
     send_reminder: 'Hold Space to send.',
+    review_lines: 'Question {n}, so far you wrote: {lines}',
+    review_empty: 'Nothing written for this question yet.',
+    review_progress: 'Answered {done} of {total} questions.',
+    review_progress_one: 'Answered 1 of {total} questions.',
+    review_progress_none: 'Answered 0 of {total} questions.',
+    review_go_on: 'Tap Space to go on.',
+    auto_sending: 'Sending it.',
 
     shayad: 'maybe',
   }),

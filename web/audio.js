@@ -75,6 +75,90 @@ export function classifyPress(downMs, upMs, holdMs = 1000) {
   return Number.isFinite(d) && d >= h ? 'hold' : 'tap';
 }
 
+/** One-key v2: a second short press starting this soon after the first release makes a double tap. */
+export const DOUBLE_MS = 400;
+
+/**
+ * The one-key gesture (docs/ONE_KEY_V2.md), pure: no timers, no clock. The app passes the time of
+ * every press down(t) and release up(t) (key or pointer, ms from one clock) and calls due(t) when
+ * `nextDue` comes. Each call returns the gestures that just completed:
+ *   {type:'hold',   downAt}  held for holdMs: fired AT the threshold, while still held (send)
+ *   {type:'tap',    downAt}  a short press and no second press within doubleMs of its release
+ *                            (so a tap acts doubleMs after the release)
+ *   {type:'double', downAt}  two short presses, the second starting within doubleMs of the first release
+ * downAt = when the first press of the gesture went down (where her sentence ends). A short press
+ * followed within the window by a hold is just a hold (the quick press was a fumble). Presses after
+ * a double tap start fresh.
+ */
+export function createKeyGesture({ holdMs = 1000, doubleMs = DOUBLE_MS } = {}) {
+  const hold = Number(holdMs) > 0 ? Number(holdMs) : 1000;
+  const win = Number(doubleMs) >= 0 ? Number(doubleMs) : DOUBLE_MS;
+  let downAt = null; // the press that is down now, or null
+  let held = false; // ... and it already counted as a hold
+  let firstDown = null; // a short press was released and waits for a second one: when it went down
+  let releasedAt = null; // ... and when it was released
+  let second = false; // the press that is down is the second of a possible double tap
+
+  function clearWaiting() { firstDown = null; releasedAt = null; second = false; }
+
+  return {
+    holdMs: hold,
+    doubleMs: win,
+    down(t) {
+      t = Number(t);
+      if (downAt != null || !Number.isFinite(t)) return []; // already down (key repeat, key + button)
+      const out = [];
+      if (releasedAt != null) {
+        if (t - releasedAt <= win) second = true;
+        else { out.push({ type: 'tap', downAt: firstDown }); clearWaiting(); } // its window had passed
+      }
+      downAt = t;
+      held = false;
+      return out;
+    },
+    up(t) {
+      t = Number(t);
+      if (downAt == null) return [];
+      const d = Number.isFinite(t) ? t - downAt : 0;
+      const start = second ? firstDown : downAt;
+      const wasHeld = held;
+      downAt = null;
+      held = false;
+      if (wasHeld) { clearWaiting(); return []; } // the hold already fired at the threshold
+      if (d >= hold) { clearWaiting(); return [{ type: 'hold', downAt: start }]; } // the threshold timer was late
+      if (second) { clearWaiting(); return [{ type: 'double', downAt: start }]; }
+      firstDown = start;
+      releasedAt = t;
+      return []; // a tap, unless a second press comes within the window
+    },
+    due(t) {
+      t = Number(t);
+      if (!Number.isFinite(t)) return [];
+      if (downAt != null && !held && t - downAt >= hold) {
+        held = true;
+        const start = second ? firstDown : downAt;
+        clearWaiting();
+        return [{ type: 'hold', downAt: start }];
+      }
+      if (downAt == null && releasedAt != null && t - releasedAt >= win) {
+        const start = firstDown;
+        clearWaiting();
+        return [{ type: 'tap', downAt: start }];
+      }
+      return [];
+    },
+    /** When due() should be called next (ms), or null. */
+    get nextDue() {
+      if (downAt != null) return held ? null : downAt + hold;
+      return releasedAt != null ? releasedAt + win : null;
+    },
+    get pressing() { return downAt != null; },
+    get waiting() { return downAt == null && releasedAt != null; }, // a tap waits for a possible second press
+    get busy() { return downAt != null || releasedAt != null; }, // a gesture is in progress
+    reset() { downAt = null; held = false; clearWaiting(); },
+  };
+}
+
 // ---------------------------------------------------------------- the key-mode sentence (pure)
 
 /**
@@ -84,6 +168,10 @@ export function classifyPress(downMs, upMs, holdMs = 1000) {
  * clip are the same audio. mark(start, end, speechMs) remembers a stretch of speech by sample
  * position (position = samples appended so far); drop(id) cuts that stretch out again (a spoken
  * "Kalam, ruko / likho" is never part of the answer). Full at maxMs: append() then returns false.
+ * mark(start, end, speechMs, voicedEnd): voicedEnd = position just after the last voiced frame of
+ * that stretch (lastSpeechEnd gives the latest one still kept). cut(position) throws away everything
+ * recorded from `position` on (one-key v2: the sentence ends where the key went down, or at her
+ * last speech + 0.5 s for an auto-send); appending goes on from there.
  */
 export function createTurnBuffer({ sampleRate = SAMPLE_RATE, maxMs = TURN_MAX_MS } = {}) {
   const maxSamples = Math.round((maxMs / 1000) * sampleRate);
@@ -91,7 +179,7 @@ export function createTurnBuffer({ sampleRate = SAMPLE_RATE, maxMs = TURN_MAX_MS
   let total = 0;
   let paused = false;
   let full = false;
-  const segs = new Map(); // id -> {start, end, speechMs, dropped}
+  const segs = new Map(); // id -> {start, end, speechMs, voicedEnd, dropped}
   let nextId = 1;
 
   // Dropped ranges, sorted and merged.
@@ -117,12 +205,13 @@ export function createTurnBuffer({ sampleRate = SAMPLE_RATE, maxMs = TURN_MAX_MS
     },
     pause() { paused = true; },
     resume() { paused = false; },
-    mark(start, end, speechMs = 0) {
+    mark(start, end, speechMs = 0, voicedEnd = null) {
       const s = Math.max(0, Math.min(total, Math.round(start)));
       const e = Math.max(s, Math.min(total, Math.round(end)));
       if (e <= s) return null;
       const id = nextId++;
-      segs.set(id, { start: s, end: e, speechMs: Math.max(0, speechMs || 0), dropped: false });
+      const v = voicedEnd == null || !Number.isFinite(Number(voicedEnd)) ? e : Math.max(s, Math.min(e, Math.round(voicedEnd)));
+      segs.set(id, { start: s, end: e, speechMs: Math.max(0, speechMs || 0), voicedEnd: v, dropped: false });
       return id;
     },
     drop(id) {
@@ -130,6 +219,33 @@ export function createTurnBuffer({ sampleRate = SAMPLE_RATE, maxMs = TURN_MAX_MS
       if (!s || s.dropped) return false;
       s.dropped = true;
       return true;
+    },
+    /** Keep only what was recorded before `position`; returns how many samples were thrown away. */
+    cut(position) {
+      const p = Math.max(0, Math.round(Number(position)));
+      if (!Number.isFinite(p) || p >= total) return 0;
+      const removed = total - p;
+      let pos = 0;
+      let i = 0;
+      while (i < chunks.length && pos + chunks[i].length <= p) pos += chunks[i++].length;
+      if (i < chunks.length) {
+        if (p > pos) { // the cut lands inside chunk i: keep its start
+          chunks[i] = chunks[i].subarray(0, p - pos);
+          chunks.length = i + 1;
+        } else chunks.length = i;
+      }
+      total = p;
+      full = false;
+      // Stretches after the cut are gone; one that crosses it ends there (its speech too).
+      for (const [id, s] of segs) {
+        if (s.start >= p) { segs.delete(id); continue; }
+        if (s.end > p) {
+          s.end = p;
+          s.voicedEnd = Math.min(s.voicedEnd, p);
+          s.speechMs = Math.min(s.speechMs, ((p - s.start) / sampleRate) * 1000);
+        }
+      }
+      return removed;
     },
     combine() {
       const cs = cuts();
@@ -161,6 +277,8 @@ export function createTurnBuffer({ sampleRate = SAMPLE_RATE, maxMs = TURN_MAX_MS
     get heard() { return kept().length > 0; }, // some speech kept in the sentence
     get speechMs() { return kept().reduce((n, s) => n + s.speechMs, 0); },
     get segments() { return kept().length; },
+    /** Position just after her last voiced frame that is still in the sentence, or null. */
+    get lastSpeechEnd() { return kept().reduce((m, s) => (m == null || s.voicedEnd > m ? s.voicedEnd : m), null); },
   };
 }
 
@@ -538,8 +656,15 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
  * Key mode (listen({end:'key'})): no 'utterance' until sendTurn(); instead
  *   'segment' (clip + {seg, paused})  a stretch of speech ended (800 ms quiet); seg = its id in the
  *                                     sentence (null if it was not recorded, e.g. while paused)
- *   'silence' (ms, {heard})           heard = the sentence already holds some speech
+ *   'silence' (ms, {heard, speechMs, quietMs})  heard = the sentence already holds some speech,
+ *                                     speechMs = how much; quietMs = her quiet since her last voiced
+ *                                     frame in this sentence: it keeps counting while we talk (a
+ *                                     reminder is not her speech), stops while the sentence is paused,
+ *                                     and starts again when a paused sentence goes on
  *   'turnfull' ({ms})                 the 5-minute cap: nothing more is recorded until it is sent
+ * One-key v2: markTurn() -> {turn, pos} (where the sentence stands now, taken when the key goes down);
+ * pauseTurn({at}) / sendTurn({at}) first cut the sentence back to that mark, sendTurn({end:'speech',
+ * tailMs}) cuts it at her last speech + tailMs (the auto-send). The clip then says cutMs.
  */
 export function createAudio(options = {}) {
   const opts = { tailMs: 300, levelEveryMs: 40, tickEveryMs: 700, volume: 1, ...options };
@@ -589,10 +714,12 @@ export function createAudio(options = {}) {
   let turnLive = false; // frames go into it now (listening, not paused, not muted)
   let keyArmed = false; // the VAD is armed for a key-mode turn: its ends are segments
   let recBase = 0; // position where recording last (re)started; a segment never reaches before it
-  let segOpen = null; // {start} of the speech stretch in progress (turn positions), if recorded
+  let segOpen = null; // {start, voicedEnd, sinceVoice} of the speech stretch in progress (turn positions), if recorded
   let turnStartedAt = 0;
   let turnPeakDb = -140;
   let fullReported = false;
+  let turnSeq = 0; // bumps with every new sentence, so a mark from an old one is never applied
+  let quietSamples = 0; // her quiet in this sentence since her last real speech (see 'silence')
 
   const now = () => performance.now();
 
@@ -644,8 +771,22 @@ export function createAudio(options = {}) {
       fullReported = true;
       emit('turnfull', { ms: turn.ms });
     }
+    // Her quiet runs while the sentence is open and not paused, even while we talk.
+    if (turn && !turn.paused) {
+      quietSamples += f.length;
+      if (segOpen) segOpen.sinceVoice += f.length;
+    }
     dispatch(vad.push(f, gated));
-    if (kept) turnPeakDb = Math.max(turnPeakDb, vad.lastDb);
+    if (kept) {
+      turnPeakDb = Math.max(turnPeakDb, vad.lastDb);
+      // A voiced frame inside a speech stretch: her speech reaches up to here. (It only counts
+      // as speech once the stretch is long enough to be a segment, so a cough or a key click
+      // never resets her quiet.)
+      if (segOpen && vad.speaking && vad.lastDb >= vad.thresholds().keep) {
+        segOpen.voicedEnd = turn.position;
+        segOpen.sinceVoice = 0;
+      }
+    }
     levelPeak = Math.max(levelPeak, vad.lastDb);
     const t = now();
     if (t - lastLevelAt >= opts.levelEveryMs) {
@@ -663,7 +804,7 @@ export function createAudio(options = {}) {
   function dispatch(events) {
     for (const e of events) {
       if (e.type === 'start') {
-        if (keyArmed && turn && turnLive) segOpen = { start: Math.max(recBase, turn.position - (e.samples || 0)) };
+        if (keyArmed && turn && turnLive) segOpen = { start: Math.max(recBase, turn.position - (e.samples || 0)), voicedEnd: null, sinceVoice: 0 };
         emit('speechstart', e);
       } else if (e.type === 'end') {
         if (keyArmed) { segmentEnded(e); continue; } // key mode: silence never ends the turn
@@ -672,7 +813,11 @@ export function createAudio(options = {}) {
       } else if (e.type === 'blip') {
         if (keyArmed) segOpen = null;
         emit('blip', e);
-      } else if (e.type === 'silence') emit('silence', e.ms, { heard: turnHeard() });
+      } else if (e.type === 'silence') {
+        emit('silence', e.ms, turn
+          ? { heard: turnHeard(), speechMs: Math.round(turn.speechMs), quietMs: Math.round((quietSamples / SAMPLE_RATE) * 1000) }
+          : { heard: false });
+      }
       else if (e.type === 'noisy') emit('noisy', e.noisy, e);
       else if (e.type === 'calibrated') {
         const r = { floorDb: e.floorDb, noisy: e.noisy, timedOut: false };
@@ -851,6 +996,7 @@ export function createAudio(options = {}) {
         turn.pause();
         turnLive = false;
       } else {
+        if (turn.paused) quietSamples = 0; // a paused sentence goes on: her quiet starts again
         turn.resume();
         turnLive = true;
         recBase = turn.position;
@@ -883,11 +1029,13 @@ export function createAudio(options = {}) {
 
   function startTurn() {
     turn = createTurnBuffer({ sampleRate: SAMPLE_RATE, maxMs: opts.turnMaxMs ?? TURN_MAX_MS });
+    turnSeq++;
     turnStartedAt = Date.now();
     turnPeakDb = -140;
     fullReported = false;
     segOpen = null;
     recBase = 0;
+    quietSamples = 0;
   }
 
   function dropTurn() {
@@ -904,7 +1052,22 @@ export function createAudio(options = {}) {
     const s = segOpen;
     segOpen = null;
     if (!s || !turn) return null;
-    return turn.mark(s.start, turn.position, speechMs);
+    if (s.voicedEnd != null) quietSamples = s.sinceVoice; // real speech: her quiet counts from its last voiced frame
+    return turn.mark(s.start, turn.position, speechMs, s.voicedEnd);
+  }
+
+  /** Where the open sentence stands now (take it when the key goes down), or null. */
+  function markTurn() {
+    return turn ? { turn: turnSeq, pos: turn.position } : null;
+  }
+
+  /** Cut the open sentence back to a mark from markTurn() (only the same sentence). Returns samples cut. */
+  function cutTurn(mark) {
+    if (!turn || !mark || mark.turn !== turnSeq || !(mark.pos < turn.position)) return 0;
+    closeSegment();
+    const n = turn.cut(mark.pos);
+    recBase = Math.min(recBase, turn.position);
+    return n;
   }
 
   function segmentEnded(e) {
@@ -915,9 +1078,11 @@ export function createAudio(options = {}) {
   }
 
   /** Think-pause: stop feeding the sentence now; what it holds is kept. The VAD keeps listening
-   *  for voice commands (segments are not recorded while paused). */
-  function pauseTurn() {
+   *  for voice commands (segments are not recorded while paused). pauseOpts.at = a markTurn() mark:
+   *  first cut back to it (a key tap acts 400 ms after its release; that bit is not her answer). */
+  function pauseTurn(pauseOpts = {}) {
     if (!turn) return false;
+    if (pauseOpts && pauseOpts.at) cutTurn(pauseOpts.at);
     closeSegment();
     turn.pause();
     turnLive = false;
@@ -928,6 +1093,7 @@ export function createAudio(options = {}) {
   /** Resume: new frames are appended to the same sentence (listen({end:'key', keep:true}) does this too). */
   function resumeTurn() {
     if (!turn) return false;
+    if (turn.paused) quietSamples = 0;
     turn.resume();
     if (keyArmed) {
       turnLive = true;
@@ -943,11 +1109,23 @@ export function createAudio(options = {}) {
     return !!turn && id != null && turn.drop(id);
   }
 
-  /** Send: close the sentence and emit ONE combined clip as 'utterance' (reason 'send'). */
-  function sendTurn() {
+  /**
+   * Send: close the sentence and emit ONE combined clip as 'utterance' (reason 'send').
+   * sendOpts.at = a markTurn() mark: the sentence ends there (where the key went down; what came
+   * during the hold is silence by definition). sendOpts.end = 'speech': it ends at her last voiced
+   * frame + tailMs (default 500 ms; the auto-send). Without either it is sent whole.
+   */
+  function sendTurn(sendOpts = {}) {
     if (!turn) return null;
     closeSegment();
     const t = turn;
+    const so = sendOpts || {};
+    let cut = 0;
+    if (so.at) cut = cutTurn(so.at);
+    else if (so.end === 'speech' && t.lastSpeechEnd != null) {
+      const tail = Math.round(((so.tailMs ?? 500) / 1000) * SAMPLE_RATE);
+      cut = cutTurn({ turn: turnSeq, pos: t.lastSpeechEnd + tail });
+    }
     const samples = t.combine();
     const endedAt = Date.now();
     const clip = {
@@ -962,6 +1140,7 @@ export function createAudio(options = {}) {
       peakDb: Math.round(turnPeakDb * 10) / 10,
       heard: t.heard,
       segments: t.segments,
+      cutMs: Math.round((cut / SAMPLE_RATE) * 1000), // audio thrown away at the end (cut at press / speech)
       startedAt: turnStartedAt,
       endedAt,
     };
@@ -1218,7 +1397,7 @@ export function createAudio(options = {}) {
 
   return {
     init, unlock, calibrate, listen, mute, startNow, endNow, feed,
-    pauseTurn, resumeTurn, sendTurn, dropSegment, discardTurn, holdTone,
+    pauseTurn, resumeTurn, sendTurn, dropSegment, discardTurn, holdTone, markTurn,
     playWav, beep, startTicking, stopTicking, stopPlayback, hold, enqueue, setVolume, close,
     on, encodeWav,
     vad,
@@ -1228,7 +1407,10 @@ export function createAudio(options = {}) {
         armed: vad.armed, mode: vad.mode, speaking: vad.speaking, gated: isGated(), playing: !!current,
         queued: queue.length, floorDb: vad.floorDb, noisy: vad.noisy, micOpen,
         // key mode: the open sentence, or null
-        turn: turn ? { paused: turn.paused, live: turnLive, ms: Math.round(turn.ms), heard: turnHeard(), segments: turn.segments, full: turn.full } : null,
+        turn: turn ? {
+          paused: turn.paused, live: turnLive, ms: Math.round(turn.ms), heard: turnHeard(), segments: turn.segments, full: turn.full,
+          speechMs: Math.round(turn.speechMs), quietMs: Math.round((quietSamples / SAMPLE_RATE) * 1000),
+        } : null,
       };
     },
     isPlaying: () => !!current || queue.length > 0,

@@ -961,8 +961,12 @@ test('hold sends: "sent" chime, ONE combined sentence read back, saved as one li
   assert.deepEqual(h.logs('turn_sent').map((d) => [d.via, d.pauses]), [['key', 1]]);
 });
 
-test('key mode: silence never ends or sends; one reminder after 15 s once she has spoken', () => {
-  const h = boot();
+// With the auto-send guard OFF (setup "Auto-send after silence: Off") key mode keeps the v1
+// behaviour: silence never sends. remindMs is set to v1's 15 s here (the v2 default is 8 s).
+test('key mode, auto-send off: silence never ends or sends; one reminder once she has spoken', () => {
+  const OFF = { autoSendMs: 0, remindMs: 15000 };
+  const h = boot(OFF);
+  assert.equal(h.s.autoSendMs, 0);
   assert.deepEqual(keys(h.silence(60000)), [], 'thinking before speaking: no prompt');
   assert.deepEqual(keys(h.send({ type: 'silence', ms: 30000, heard: false })), []);
   assert.deepEqual(keys(h.send({ type: 'silence', ms: 14000, heard: true })), []);
@@ -982,11 +986,11 @@ test('key mode: silence never ends or sends; one reminder after 15 s once she ha
   h.say('sahi hai');
   assert.deepEqual(keys(h.send({ type: 'silence', ms: 15000, heard: true })), ['send_reminder']);
   // Never while she is paused.
-  const g = boot();
+  const g = boot(OFF);
   g.send({ type: 'key_tap' });
   assert.deepEqual(keys(g.send({ type: 'silence', ms: 60000, heard: true })), []);
   // The 5-minute recording cap asks too, never sends.
-  const f = boot();
+  const f = boot(OFF);
   assert.deepEqual(keys(f.send({ type: 'turn_full' })), ['send_reminder']);
   assert.ok(!f.all.some((e) => e.type === 'capture'));
 });
@@ -1152,6 +1156,255 @@ test('virtual student: part 1, tap, 20 s quiet, tap, part 2, hold -> one saved l
   assert.equal(h.s.lines[0].text, `${part1} ${part2}`);
   assert.equal(h.s.lines[0].clip_id, 'turn1', 'the sealed clip is the one that was transcribed');
   assert.equal(h.logs('line_saved').length, 1);
+});
+
+// ===========================================================================
+// One-key v2 (docs/ONE_KEY_V2.md): double tap = review, cut at press, auto-send guard
+// ===========================================================================
+
+const captures = (fx) => fx.filter((e) => e.type === 'capture');
+// A silence event as audio.js sends it in key mode: she spoke `speechMs`, has been quiet `quietMs`.
+const quietFor = (quietMs, speechMs = 2000, ms = quietMs) => ({ type: 'silence', ms, heard: speechMs > 0, speechMs, quietMs });
+
+// Save one answer line on the current question (key mode).
+function answer(h, text) {
+  h.send({ type: 'key_hold' });
+  h.say(text);
+  h.say('sahi hai');
+}
+
+test('v2 lines: review, progress and auto-send in both languages, Hindi in Devanagari', () => {
+  assert.equal(t('review_lines', 'hi', { n: 2, lines: 'क. ख.' }), 'सवाल 2, अब तक आपने लिखा: क. ख.');
+  assert.equal(t('review_empty', 'hi'), 'इस सवाल का अभी कुछ नहीं लिखा।');
+  assert.equal(t('review_progress', 'hi', { done: 2, total: 5 }), '5 में से 2 सवालों के जवाब लिखे।');
+  assert.equal(t('review_progress_one', 'hi', { total: 5 }), '5 में से एक सवाल का जवाब लिखा।');
+  assert.equal(t('review_go_on', 'hi'), 'आगे बोलने के लिए स्पेस दबाइए।');
+  assert.equal(t('auto_sending', 'hi'), 'भेज रहा हूँ।');
+  assert.equal(t('review_lines', 'en', { n: 2, lines: 'A. B.' }), 'Question 2, so far you wrote: A. B.');
+  assert.equal(t('review_empty', 'en'), 'Nothing written for this question yet.');
+  assert.equal(t('review_progress', 'en', { done: 2, total: 5 }), 'Answered 2 of 5 questions.');
+  assert.equal(t('review_go_on', 'en'), 'Tap Space to go on.');
+  assert.equal(t('auto_sending', 'en'), 'Sending it.');
+  assert.equal(t('send_reminder', 'hi'), 'भेजना हो तो स्पेस दबाकर रखिए।', 'the reminder line is unchanged');
+});
+
+test('double tap while answering: pause (partial kept), speak saved lines + progress + time, stay paused', () => {
+  const h = boot();
+  answer(h, 'Paudhe hare hote hain');
+  answer(h, 'Unme chlorophyll hota hai');
+  // She speaks part of a new sentence, then double taps.
+  assert.deepEqual(h.step({ type: 'segment', text: 'Aur woh', seg: 1 }), []);
+  let fx = h.send({ type: 'key_double' });
+  assert.deepEqual(captures(fx), [{ type: 'capture', op: 'pause', end: 'press' }], 'paused exactly like a tap; cut where the key went down');
+  assert.ok(!fx.some((e) => e.type === 'capture' && e.op === 'send'), 'nothing is sent');
+  assert.deepEqual(keys(fx), ['review_lines', 'review_progress_one', 'time_left', 'review_go_on']);
+  assert.equal(spoken(fx), 'सवाल 1, अब तक आपने लिखा: Paudhe hare hote hain. Unme chlorophyll hota hai. '
+    + '3 में से एक सवाल का जवाब लिखा। 20 मिनट बचे हैं। आगे बोलने के लिए स्पेस दबाइए।');
+  assert.ok(!beeps(fx).includes('listen'), 'no "speak now" beep: she is paused');
+  assert.deepEqual(lastListen(fx), keyListen(true, true), 'the same sentence, still paused');
+  assert.equal(h.s.name, STATES.LISTENING);
+  assert.equal(h.s.turn.paused, true);
+  assert.equal(h.s.pending, null);
+  assert.deepEqual(h.logs('turn_review').at(-1), { via: 'key', kind: 'answer', q: 1, lines: 2, was_paused: false, t: 0 });
+  // Paused: no prompts, however long.
+  assert.deepEqual(keys(h.send(quietFor(60000))), []);
+  // A single tap goes on into the same sentence; new speech appends; hold sends both parts as one.
+  fx = h.send({ type: 'key_tap' });
+  assert.deepEqual(keys(fx), ['think_resumed']);
+  assert.deepEqual(lastListen(fx), keyListen(true, false));
+  fx = h.send({ type: 'key_hold' });
+  assert.deepEqual(captures(fx), [{ type: 'capture', op: 'send', end: 'press' }]);
+  h.say('Aur woh dhoop se khana banate hain');
+  h.say('sahi hai');
+  assert.deepEqual(h.s.lines.map((l) => l.text), ['Paudhe hare hote hain', 'Unme chlorophyll hota hai', 'Aur woh dhoop se khana banate hain']);
+  assert.deepEqual(h.logs('turn_sent').at(-1), { via: 'key', pauses: 1, q: 1, t: 0 }, 'the review pause counts as a pause');
+});
+
+test('review: only this question, "shayad" before unsure words, progress counts questions, none / many', () => {
+  const h = boot({ minutes: 30, extra: 10 });
+  let fx = h.send({ type: 'key_double' });
+  assert.deepEqual(keys(fx), ['review_empty', 'review_progress_none', 'time_left_extra', 'review_go_on']);
+  assert.match(spoken(fx), /^इस सवाल का अभी कुछ नहीं लिखा। 3 में से अभी किसी सवाल का जवाब नहीं लिखा। 40 मिनट बचे हैं, एक्स्ट्रा टाइम मिलाकर।/);
+  h.send({ type: 'key_tap' });
+  h.send({ type: 'key_hold' });
+  h.say('Paudhe hare hote hain', [1]); // "hare" unsure
+  h.say('sahi hai');
+  h.say('Kalam, agla sawaal');
+  answer(h, 'H2O');
+  h.say('Kalam, sawaal teen');
+  answer(h, 'Oxygen aur nitrogen');
+  h.say('Kalam, sawaal ek');
+  fx = h.send({ type: 'key_double' });
+  assert.deepEqual(keys(fx), ['review_lines', 'review_progress', 'time_left_extra', 'review_go_on']);
+  assert.match(spoken(fx), /^सवाल 1, अब तक आपने लिखा: Paudhe शायद hare hote hain\. 3 में से 3 सवालों के जवाब लिखे।/);
+  assert.ok(!spoken(fx).includes('H2O'), 'other questions are not read');
+});
+
+test('review while already think-paused: no second pause, just the review; English exam in English', () => {
+  const h = boot({ lang: 'en' });
+  h.send({ type: 'key_tap' });
+  const fx = h.send({ type: 'key_double' });
+  assert.deepEqual(captures(fx), [], 'already paused');
+  assert.equal(spoken(fx), 'Nothing written for this question yet. Answered 0 of 3 questions. 20 minutes left. Tap Space to go on.');
+  assert.equal(h.s.turn.paused, true);
+  assert.equal(h.logs('turn_review').at(-1).was_paused, true);
+  assert.equal(h.s.turn.pauses, 1);
+});
+
+test('a time warning waiting at the review is covered by its time line', () => {
+  const h = boot({ minutes: 16 });
+  h.advance(61000);
+  assert.equal(h.s.pendingWarning, 15);
+  const fx = h.send({ type: 'key_double' });
+  assert.equal(keys(fx).filter((k) => k.startsWith('time_left')).length, 1, 'said once');
+  assert.equal(h.s.pendingWarning, null);
+  assert.equal(h.logs('warning').length, 1);
+});
+
+test('double tap while confirming repeats the read-back; the line stays pending, tries untouched', () => {
+  const h = boot();
+  h.send({ type: 'key_hold' });
+  h.say('Paudhe hare hote hain', [1]);
+  assert.equal(h.s.name, STATES.CONFIRMING);
+  h.silence(8000); // one unclear try
+  assert.equal(h.s.pending.tries, 1);
+  const fx = h.send({ type: 'key_double' });
+  assert.deepEqual(keys(fx), ['readback']);
+  assert.equal(spoken(fx), 'मैंने लिखा: Paudhe शायद hare hote hain। सही है?');
+  assert.deepEqual(listens(fx), ['reply']);
+  assert.equal(h.s.name, STATES.CONFIRMING);
+  assert.equal(h.s.pending.tries, 1);
+  assert.ok(!fx.some((e) => e.type === 'capture'));
+  assert.equal(h.logs('turn_review').at(-1).kind, 'readback');
+  h.say('sahi hai');
+  assert.equal(h.s.lines.length, 1);
+});
+
+test('double tap is ignored elsewhere: practice, yes/no questions, while speaking or sending, auto mode', () => {
+  const p = exam();
+  p.send({ type: 'start' }); p.step({ type: 'tts_done' }); p.send({ type: 'calibrated' });
+  assert.equal(p.s.name, STATES.PRACTICE);
+  assert.deepEqual(p.step({ type: 'key_double' }), []);
+  const h = boot();
+  h.say('Kalam, exam khatam');
+  assert.equal(h.s.name, STATES.CONFIRM_ACTION);
+  assert.deepEqual(h.step({ type: 'key_double' }), []);
+  h.say('galat');
+  h.step({ type: 'key_tap' }); // "Ruk gaya" is being said
+  assert.equal(h.s.name, STATES.SPEAKING);
+  assert.deepEqual(h.step({ type: 'key_double' }), []);
+  h.step({ type: 'tts_done' });
+  h.send({ type: 'key_hold' });
+  assert.deepEqual(h.step({ type: 'key_double' }), [], 'sent: the ear has it');
+  const a = boot({ turnMode: 'auto' });
+  assert.deepEqual(a.step({ type: 'key_double' }), []);
+  a.say('Paudhe hare hote hain');
+  assert.deepEqual(a.step({ type: 'key_double' }), [], 'auto mode: Space is push-to-talk');
+});
+
+test('capture effects say where the sentence ends: key = press, voice = as recorded', () => {
+  const h = boot();
+  assert.deepEqual(captures(h.send({ type: 'key_tap' })), [{ type: 'capture', op: 'pause', end: 'press' }]);
+  h.send({ type: 'key_tap' });
+  assert.deepEqual(captures(h.send({ type: 'key_hold' })), [{ type: 'capture', op: 'send', end: 'press' }]);
+  const v = boot();
+  assert.deepEqual(captures(v.send({ type: 'segment', text: 'Kalam, ruko', seg: 2 })), [{ type: 'capture', op: 'drop', seg: 2 }, { type: 'capture', op: 'pause' }]);
+  assert.deepEqual(captures(v.send({ type: 'segment', text: 'Kalam, likho', seg: 3 })), [{ type: 'capture', op: 'drop', seg: 3 }, { type: 'capture', op: 'send' }]);
+});
+
+test('auto-send guard: reminder at 8 s, at 15 s "Bhej raha hoon" then sent like a hold, read back, saved', () => {
+  const h = boot();
+  assert.equal(h.s.autoSendMs, 15000, 'on by default, 15 s');
+  assert.equal(h.logs('started')[0].auto_send_ms, 15000);
+  assert.equal(h.logs('started')[0].remind_ms, 8000);
+  assert.deepEqual(keys(h.send(quietFor(7500))), []);
+  let fx = h.send(quietFor(8000));
+  assert.deepEqual(keys(fx), ['send_reminder'], 'one gentle reminder at 8 s (the v1 line)');
+  assert.deepEqual(lastListen(fx), keyListen(true), 'her sentence is kept');
+  assert.deepEqual(h.logs('turn_reminder').at(-1), { reason: 'silence', ms: 8000, q: 1, t: 0 });
+  // The reminder was our speech: audio.js reports her quiet running on (quietMs), ms restarts.
+  assert.deepEqual(keys(h.send(quietFor(14500, 2000, 4000))), []);
+  fx = h.step(quietFor(15000, 2000, 4500));
+  assert.deepEqual(keys(fx), ['auto_sending']);
+  assert.equal(spoken(fx), 'भेज रहा हूँ।');
+  assert.equal(h.s.name, STATES.SPEAKING);
+  assert.deepEqual(captures(fx), [], 'sent after the line is spoken');
+  fx = h.step({ type: 'tts_done' });
+  assert.deepEqual(beeps(fx), ['sent'], 'the "sent" chime, as for a hold');
+  assert.deepEqual(captures(fx), [{ type: 'capture', op: 'send', end: 'speech' }], 'cut at her last speech + 0.5 s');
+  assert.ok(!fx.some((e) => e.type === 'listen'));
+  assert.equal(h.s.turn.sending, true);
+  assert.equal(h.s.waitingFor, 'transcript');
+  assert.deepEqual(h.logs('turn_auto_sent'), [{ silence_ms: 15000, q: 1, t: 0 }]);
+  assert.deepEqual(h.logs('turn_sent').at(-1), { via: 'auto', pauses: 0, q: 1, t: 0 });
+  // The normal read-back / "sahi hai" flow.
+  fx = h.say('Paudhe hare hote hain');
+  assert.deepEqual(keys(fx), ['readback']);
+  assert.deepEqual(h.logs('heard').at(-1).turn, { via: 'auto', pauses: 0 });
+  h.say('sahi hai');
+  assert.deepEqual(h.s.lines.map((l) => l.text), ['Paudhe hare hote hain']);
+  // The next sentence is guarded again from the start.
+  assert.deepEqual(keys(h.send(quietFor(8000))), ['send_reminder']);
+});
+
+test('auto-send guard never acts while think-paused, before real speech, or when switched off', () => {
+  const paused = boot();
+  paused.send({ type: 'key_tap' });
+  for (const q of [8000, 15000, 60000, 600000]) assert.deepEqual(keys(paused.send(quietFor(q))), [], 'a tap means she is thinking');
+  assert.ok(!paused.all.some((e) => e.type === 'capture' && e.op === 'send'));
+
+  const empty = boot();
+  for (const q of [8000, 15000, 60000]) assert.deepEqual(keys(empty.send(quietFor(q, 0))), [], 'empty sentence');
+  for (const q of [8000, 15000, 60000]) assert.deepEqual(keys(empty.send(quietFor(q, 590))), [], 'under 600 ms of speech (a cough, a "hmm")');
+  assert.deepEqual(keys(empty.send(quietFor(15000, 600))), ['auto_sending'], '600 ms is enough');
+
+  // Without speechMs (older callers) the heard flag decides, as for the v1 reminder.
+  const v1 = boot();
+  assert.deepEqual(keys(v1.send({ type: 'silence', ms: 15000, heard: false })), []);
+  assert.deepEqual(keys(v1.send({ type: 'silence', ms: 15000, heard: true })), ['auto_sending']);
+
+  const off = boot({ autoSendMs: 0 });
+  assert.deepEqual(keys(off.send(quietFor(8000))), ['send_reminder'], 'off: the reminder still comes at 8 s');
+  for (const q of [15000, 30000, 600000]) assert.deepEqual(keys(off.send(quietFor(q))), [], 'off: never sent');
+  assert.ok(!off.all.some((e) => e.type === 'capture' && e.op === 'send'));
+  assert.equal(off.logs('started')[0].auto_send_ms, 0);
+});
+
+test('auto-send setting: 10 / 20 / 30 s, off, clamped; the reminder is skipped if the send comes first', () => {
+  for (const [v, want] of [[10000, 10000], [20000, 20000], [30000, 30000], [0, 0], ['off', 0], [false, 0], [undefined, 15000], [null, 15000], [1000, 5000], [999999, 60000], ['x', 15000]]) {
+    assert.equal(createMachine({ questions: Q, autoSendMs: v }).state.autoSendMs, want, String(v));
+  }
+  const h = boot({ autoSendMs: 30000 });
+  assert.deepEqual(keys(h.send(quietFor(8000))), ['send_reminder']);
+  assert.deepEqual(keys(h.send(quietFor(20000))), [], 'not yet');
+  assert.deepEqual(keys(h.step(quietFor(30000))), ['auto_sending']);
+  const g = boot({ autoSendMs: 10000, remindMs: 12000 });
+  assert.deepEqual(keys(g.step(quietFor(10000))), ['auto_sending'], 'no reminder first');
+  assert.equal(g.logs('turn_reminder').length, 0);
+});
+
+test('Esc during "Bhej raha hoon" calls the auto-send off; after resume she records on', () => {
+  const h = boot({ minutes: 20 });
+  h.step(quietFor(15000));
+  assert.equal(h.s.name, STATES.SPEAKING);
+  assert.ok(h.s.turn.autoSend);
+  h.send({ type: 'pause' });
+  assert.equal(h.s.turn.autoSend, null);
+  const fx = h.send({ type: 'resume' });
+  assert.deepEqual(keys(fx), ['resumed', 'resume_at']);
+  assert.deepEqual(lastListen(fx), keyListen(true), 'the same sentence, recording again');
+  assert.ok(!h.all.some((e) => e.type === 'capture' && e.op === 'send'));
+  assert.equal(h.logs('turn_auto_sent').length, 0);
+  // Her quiet starts again after resume (audio.js restarts quietMs): guarded again.
+  assert.deepEqual(keys(h.step(quietFor(15000))), ['auto_sending']);
+});
+
+test('a press while "Bhej raha hoon" plays only stops the voice; the send still happens', () => {
+  const h = boot();
+  h.step(quietFor(15000));
+  assert.deepEqual(h.step({ type: 'key_tap' }), [], 'speaking: keys mean nothing to the machine');
+  const fx = h.step({ type: 'tts_done' }); // the app cut the line short
+  assert.deepEqual(captures(fx), [{ type: 'capture', op: 'send', end: 'speech' }]);
 });
 
 // Last: every speech effect seen in all tests above is a real line in both

@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import {
   createVad, createAudio, frameDb, percentile, encodeWav, parseWav, beepPlan, beepDuration, levelToUnit,
   SAMPLE_RATE, FRAME_SAMPLES, classifyPress, createTurnBuffer, holdTonePlan, KEY_SEGMENT_END_MS,
+  createKeyGesture, DOUBLE_MS,
 } from '../web/audio.js';
 import { createMachine, STATES } from '../web/core.js';
 import { Resampler } from '../web/pcm-worklet.js';
@@ -606,6 +607,302 @@ test('virtual student (machine + audio): part 1, tap, 20 s silence, tap, part 2,
   assert.equal(m.state.lines.length, 1);
   assert.equal(m.state.lines[0].text, 'Paudhe dhoop se khana banate hain');
   assert.equal(m.state.lines[0].clip_id, 'c1');
+  audio.close();
+});
+
+// ---------------------------------------------------------------- one-key v2 (docs/ONE_KEY_V2.md)
+
+/** Drive a gesture like the app: presses as [downMs, upMs], due() whenever nextDue comes. */
+function gestureRun(presses, { holdMs = 1000, until = 5000 } = {}) {
+  const g = createKeyGesture({ holdMs });
+  const out = [];
+  const marks = []; // [t, 'down'|'up']
+  for (const [d, u] of presses) marks.push([d, 'down'], [u, 'up']);
+  marks.sort((a, b) => a[0] - b[0]);
+  let i = 0;
+  for (let t = 0; t <= until; t++) {
+    if (g.nextDue != null && t >= g.nextDue) out.push(...g.due(t).map((a) => ({ ...a, at: t })));
+    while (i < marks.length && marks[i][0] === t) {
+      const [mt, kind] = marks[i++];
+      out.push(...g[kind](mt).map((a) => ({ ...a, at: mt })));
+    }
+  }
+  return out;
+}
+
+test('gesture: a single tap acts 400 ms after its release (the double-tap window)', () => {
+  assert.equal(DOUBLE_MS, 400);
+  assert.deepEqual(gestureRun([[100, 250]]), [{ type: 'tap', downAt: 100, at: 650 }]);
+  const g = createKeyGesture();
+  assert.deepEqual(g.down(0), []);
+  assert.equal(g.pressing, true);
+  assert.equal(g.nextDue, 1000, 'the hold threshold');
+  assert.deepEqual(g.up(150), []);
+  assert.equal(g.waiting, true);
+  assert.equal(g.busy, true);
+  assert.equal(g.nextDue, 550, 'the end of the window');
+  assert.deepEqual(g.due(549), []);
+  assert.deepEqual(g.due(550), [{ type: 'tap', downAt: 0 }]);
+  assert.equal(g.busy, false);
+  assert.equal(g.nextDue, null);
+});
+
+test('gesture: double tap = two short presses, the second starting within 400 ms of the first release', () => {
+  assert.deepEqual(gestureRun([[0, 150], [400, 520]]), [{ type: 'double', downAt: 0, at: 520 }]);
+  assert.deepEqual(gestureRun([[0, 150], [549, 700]]), [{ type: 'double', downAt: 0, at: 700 }], '399 ms after the release');
+  assert.deepEqual(gestureRun([[0, 150], [551, 700]]), [{ type: 'tap', downAt: 0, at: 550 }, { type: 'tap', downAt: 551, at: 1100 }], 'too late: two taps');
+  const e = createKeyGesture(); // a press exactly 400 ms after the release, before the timer ran
+  e.down(0); e.up(150);
+  assert.deepEqual(e.down(550), [], 'exactly 400 ms still counts');
+  assert.deepEqual(e.up(650), [{ type: 'double', downAt: 0 }]);
+  // A late timer: the window passed but due() never ran. The old tap comes out on the next press.
+  const g = createKeyGesture();
+  g.down(0); g.up(100);
+  assert.deepEqual(g.down(900), [{ type: 'tap', downAt: 0 }]);
+  assert.deepEqual(g.up(1000), []);
+  assert.deepEqual(g.due(1400), [{ type: 'tap', downAt: 900 }]);
+  // Three quick presses: a double, then a fresh press.
+  assert.deepEqual(gestureRun([[0, 100], [300, 400], [600, 700]]),
+    [{ type: 'double', downAt: 0, at: 400 }, { type: 'tap', downAt: 600, at: 1100 }]);
+});
+
+test('gesture: hold fires at the threshold while held; release after it does nothing more', () => {
+  assert.deepEqual(gestureRun([[200, 2000]]), [{ type: 'hold', downAt: 200, at: 1200 }]);
+  assert.deepEqual(gestureRun([[0, 999]]), [{ type: 'tap', downAt: 0, at: 1399 }], '1 ms short is a tap');
+  assert.deepEqual(gestureRun([[0, 700]], { holdMs: 600 }), [{ type: 'hold', downAt: 0, at: 600 }], 'hold time 0.6 s');
+  assert.deepEqual(gestureRun([[0, 1400]], { holdMs: 1500 }), [{ type: 'tap', downAt: 0, at: 1800 }], 'hold time 1.5 s');
+  // The threshold timer was late: the release still classifies it as a hold.
+  const g = createKeyGesture();
+  g.down(0);
+  assert.deepEqual(g.up(1300), [{ type: 'hold', downAt: 0 }]);
+  // A quick press, then a hold within the window: just a hold, cut where the FIRST press went down.
+  assert.deepEqual(gestureRun([[0, 120], [300, 1600]]), [{ type: 'hold', downAt: 0, at: 1300 }]);
+});
+
+test('gesture: repeat and double downs are ignored; bad times never act; reset drops a waiting tap', () => {
+  const g = createKeyGesture();
+  g.down(0);
+  assert.deepEqual(g.down(50), [], 'key repeat / key and button together');
+  assert.deepEqual(g.up(100), []);
+  assert.deepEqual(g.up(120), [], 'a second release');
+  g.reset();
+  assert.equal(g.busy, false);
+  assert.deepEqual(g.due(5000), [], 'the waiting tap is gone');
+  assert.deepEqual(g.down(NaN), []);
+  assert.equal(g.pressing, false);
+  assert.deepEqual(createKeyGesture({ holdMs: 0 }).holdMs, 1000, 'bad hold time: the default');
+});
+
+test('turn buffer: cut keeps only what came before the mark; segments are trimmed; appends go on', () => {
+  const tb = createTurnBuffer();
+  const a = tone(500, -20, 300);
+  for (let i = 0; i < a.length; i += FRAME_SAMPLES) tb.append(a.subarray(i, i + FRAME_SAMPLES));
+  const s1 = tb.mark(0, N(300), 280, N(260));
+  const s2 = tb.mark(N(400), N(500), 90, N(480));
+  assert.equal(tb.lastSpeechEnd, N(480));
+  assert.equal(tb.cut(N(450) + 7), N(50) - 7, 'cut inside a 20 ms frame');
+  assert.equal(tb.position, N(450) + 7);
+  assert.equal(tb.combine().length, N(450) + 7);
+  assert.deepEqual(Array.from(tb.combine().subarray(0, 64)), Array.from(a.subarray(0, 64)));
+  assert.equal(tb.segments, 2);
+  assert.equal(tb.lastSpeechEnd, N(450) + 7, 'the crossing stretch now ends at the cut');
+  assert.ok(tb.speechMs <= 280 + 50.5);
+  assert.equal(tb.cut(N(400)), N(50) + 7, 'cut at a stretch start removes it');
+  assert.equal(tb.segments, 1);
+  assert.equal(tb.lastSpeechEnd, N(260));
+  assert.equal(tb.cut(N(999)), 0, 'beyond the end: nothing');
+  assert.equal(tb.cut(N(400)), 0, 'at the end: nothing');
+  tb.append(new Float32Array(FRAME_SAMPLES).fill(0.5));
+  assert.equal(tb.position, N(400) + FRAME_SAMPLES, 'appending goes on from the cut');
+  assert.equal(tb.combine()[N(400)], 0.5);
+  assert.equal(tb.drop(s2), false, 'a stretch the cut removed is gone');
+  assert.equal(tb.drop(s1), true);
+  assert.equal(tb.lastSpeechEnd, null);
+  assert.equal(tb.cut(0), N(400) + FRAME_SAMPLES);
+  assert.equal(tb.combine().length, 0);
+  // A full buffer is not full after a cut.
+  const f = createTurnBuffer({ maxMs: 100 });
+  for (let i = 0; i < 6; i++) f.append(new Float32Array(FRAME_SAMPLES));
+  assert.equal(f.full, true);
+  f.cut(N(40));
+  assert.equal(f.full, false);
+  assert.equal(f.append(new Float32Array(FRAME_SAMPLES)), true);
+});
+
+test('createAudio cut at press: a hold sends the sentence up to where the key went down', async () => {
+  const { audio, got } = fakeAudio();
+  await audio.listen({ mode: 'answer', end: 'key' });
+  audio.feed(cat(noise(300, -55), tone(1200, -25), noise(1000, -55, 2))); // her answer, then she is done
+  const mark = audio.markTurn(); // Space goes down
+  near(mark.pos / 16, 2500, 0.01, 'mark position (ms)');
+  audio.feed(cat(noise(600, -55, 3), tone(200, -30, 900), noise(300, -55, 4))); // the hold (here un-gated: a key click too)
+  const clip = audio.sendTurn({ at: mark });
+  assert.equal(got.utterances.length, 1);
+  near(clip.ms, 2500, 1, 'ends at the key press');
+  near(clip.cutMs, 1100, 1, 'the hold audio is thrown away');
+  assert.equal(clip.samples.length, mark.pos);
+  assert.ok(frameDb(clip.samples.subarray(N(2400), N(2420))) < -45, 'no key click in it');
+  assert.equal(clip.segments, 1, 'the click segment went with the cut');
+  audio.close();
+});
+
+test('createAudio: pauseTurn({at}) cuts back to the press, then pauses; marks of an old sentence are ignored', async () => {
+  const { audio } = fakeAudio();
+  await audio.listen({ mode: 'answer', end: 'key' });
+  audio.feed(cat(noise(300, -55), tone(1000, -25), noise(900, -55, 2)));
+  const mark = audio.markTurn();
+  audio.feed(noise(550, -55, 3)); // the tap and its 400 ms window
+  assert.equal(audio.pauseTurn({ at: mark }), true);
+  near(audio.state.turn.ms, mark.pos / 16, 1, 'cut back to the press');
+  assert.equal(audio.state.turn.paused, true);
+  audio.feed(noise(2000, -55, 5));
+  near(audio.state.turn.ms, mark.pos / 16, 1, 'nothing recorded while paused');
+  // Resume and send whole: part 2 follows directly after the cut.
+  await audio.listen({ mode: 'answer', end: 'key', keep: true });
+  audio.feed(cat(tone(500, -25, 500), noise(900, -55, 6)));
+  const clip = audio.sendTurn();
+  near(clip.ms, mark.pos / 16 + 1400, 1);
+  assert.ok(frameDb(clip.samples.subarray(mark.pos + N(100), mark.pos + N(120))) > -30, 'part 2 right after the press point');
+  assert.equal(clip.cutMs, 0);
+  // A mark from the sentence before is never applied to a new one.
+  await audio.listen({ mode: 'answer', end: 'key' });
+  audio.feed(noise(1000, -55, 7));
+  const fresh = audio.state.turn.ms;
+  audio.pauseTurn({ at: mark });
+  assert.equal(audio.state.turn.ms, fresh);
+  assert.equal(audio.sendTurn({ at: mark }).cutMs, 0);
+  audio.close();
+});
+
+test('createAudio: silence info has speechMs and quietMs; quiet runs through our speech, restarts after a pause', async () => {
+  const { audio } = fakeAudio();
+  const silences = [];
+  audio.on('silence', (ms, info) => silences.push({ ms, ...info }));
+  await audio.listen({ mode: 'answer', end: 'key' });
+  audio.feed(noise(2000, -55));
+  let s = silences.at(-1);
+  assert.equal(s.heard, false);
+  assert.equal(s.speechMs, 0);
+  near(s.quietMs, 2000, 20, 'quiet from the turn start');
+  audio.feed(cat(tone(1500, -25), noise(3000, -55, 2)));
+  s = silences.at(-1);
+  assert.equal(s.heard, true);
+  near(s.speechMs, 1500, 40, 'speech');
+  // The VAD's own count starts when the segment closes (800 ms after her last word); quietMs
+  // counts from her last voiced frame.
+  near(s.quietMs - s.ms, KEY_SEGMENT_END_MS, 20, 'quiet since her last voiced frame');
+  near(audio.state.turn.quietMs, 3000, 20, 'now');
+  // We talk (the app mutes, plays a reminder, listens on with keep): her quiet keeps counting.
+  audio.mute();
+  audio.feed(noise(2500, -55, 3)); // the reminder line
+  await audio.listen({ mode: 'answer', end: 'key', keep: true });
+  audio.feed(noise(1000, -55, 4));
+  s = silences.at(-1);
+  near(s.ms, 1000, 20, 'the VAD counts from the new listen');
+  near(s.quietMs, 6500, 20, '3 s + 2.5 s reminder + 1 s');
+  // A cough (a blip under 250 ms) is not speech: the quiet goes on.
+  audio.feed(cat(tone(120, -25), noise(1000, -55, 5)));
+  near(silences.at(-1).quietMs, 7620, 30, 'blip does not reset');
+  // Think-pause: no quiet counted; going on restarts it.
+  audio.pauseTurn();
+  audio.feed(noise(5000, -55, 6));
+  assert.equal(audio.state.turn.quietMs, 7620);
+  await audio.listen({ mode: 'answer', end: 'key', keep: true, paused: false });
+  audio.feed(noise(1500, -55, 7));
+  near(silences.at(-1).quietMs, 1500, 20, 'starts again after the pause');
+  // Not in key mode: no sentence, nothing to report.
+  await audio.listen({ mode: 'reply' });
+  audio.feed(noise(600, -55, 8));
+  assert.deepEqual(Object.keys(silences.at(-1)).sort(), ['heard', 'ms']);
+  audio.close();
+});
+
+test('createAudio: sendTurn({end:"speech"}) ends the sentence 0.5 s after her last voiced frame', async () => {
+  const { audio } = fakeAudio();
+  await audio.listen({ mode: 'answer', end: 'key' });
+  audio.feed(cat(noise(400, -55), tone(1000, -25), noise(1000, -55, 2), tone(600, -25, 500), noise(16000, -55, 3)));
+  const clip = audio.sendTurn({ end: 'speech', tailMs: 500 });
+  near(clip.ms, 400 + 1000 + 1000 + 600 + 500, 1, 'last speech + 0.5 s');
+  near(clip.cutMs, 16000 - 500, 1);
+  assert.equal(clip.segments, 2);
+  audio.close();
+  // Nothing voiced: nothing is cut.
+  const b = fakeAudio().audio;
+  await b.listen({ mode: 'answer', end: 'key' });
+  b.feed(noise(3000, -55));
+  assert.equal(b.sendTurn({ end: 'speech' }).cutMs, 0);
+  b.close();
+});
+
+test('virtual student (machine + audio): she forgets to send: reminder at 8 s, auto-send at 15 s, cut at speech + 0.5 s', async () => {
+  const { audio, got } = fakeAudio();
+  const m = createMachine({ questions: ['Photosynthesis kya hai?'], minutes: 30, practice: false });
+  const spoken = [];
+  const logs = [];
+  const run = (fx) => {
+    for (const e of fx) {
+      if (e.type === 'say' || e.type === 'say_text') { audio.mute(); spoken.push(e.key || e.keys.join('+')); }
+      else if (e.type === 'log') logs.push(e);
+      else if (e.type === 'listen') {
+        if (e.end === 'key') audio.listen({ mode: e.mode, end: 'key', keep: e.keep, paused: e.paused });
+        else audio.listen({ mode: e.mode });
+      } else if (e.type === 'capture') {
+        if (e.op === 'pause') audio.pauseTurn();
+        else if (e.op === 'send') audio.sendTurn(e.end === 'speech' ? { end: 'speech', tailMs: 500 } : {});
+      }
+    }
+    if (m.state.name === STATES.SPEAKING) run(m.step({ type: 'tts_done' }));
+  };
+  const step = (ev) => run(m.step(ev));
+  audio.on('silence', (ms, info) => step({ type: 'silence', ms, ...info }));
+  step({ type: 'tick', now: 1 });
+  step({ type: 'start' });
+  step({ type: 'tts_done' });
+  step({ type: 'calibrated' });
+  assert.equal(m.state.name, STATES.LISTENING);
+
+  // Silence events come every 500 ms of the VAD's count, which starts 800 ms after her last word,
+  // so the guard sees her quiet at 1.3 s, 1.8 s, ... (8.3 s, 15.3 s).
+  audio.feed(cat(noise(300, -55), tone(2000, -25), noise(7000, -55, 2))); // she answers, then waits 7 s
+  assert.deepEqual(spoken.slice(2), [], 'nothing before 8 s');
+  audio.feed(noise(1500, -55, 3)); // 8.5 s
+  assert.deepEqual(spoken.slice(2), ['send_reminder']);
+  audio.feed(noise(6000, -55, 4)); // 14.5 s: the reminder was our speech, her quiet ran on
+  assert.equal(got.utterances.length, 0, 'not yet');
+  audio.feed(noise(1000, -55, 5)); // 15.5 s
+  assert.deepEqual(spoken.slice(2), ['send_reminder', 'auto_sending']);
+  assert.equal(got.utterances.length, 1, 'sent for her');
+  const clip = got.utterances[0];
+  near(clip.ms, 300 + 2000 + 500, 1, 'her answer + 0.5 s; the long quiet is not sent');
+  near(logs.find((e) => e.event === 'turn_auto_sent').data.silence_ms, 15000, 500, 'logged');
+  assert.equal(m.state.turn.sending, true);
+  step({ type: 'utterance', text: 'Paudhe dhoop se khana banate hain', words: [], clipId: 'c1' });
+  assert.equal(m.state.name, STATES.CONFIRMING);
+  step({ type: 'utterance', text: 'sahi hai', words: [], clipId: 'c2' });
+  assert.equal(m.state.lines.length, 1);
+  audio.close();
+});
+
+test('virtual student (machine + audio): think-paused for 60 s is never auto-sent', async () => {
+  const { audio, got } = fakeAudio();
+  const m = createMachine({ questions: ['Q'], minutes: 30, practice: false });
+  const run = (fx) => {
+    for (const e of fx) {
+      if (e.type === 'say' || e.type === 'say_text') audio.mute();
+      else if (e.type === 'listen' && e.end === 'key') audio.listen({ mode: e.mode, end: 'key', keep: e.keep, paused: e.paused });
+      else if (e.type === 'capture' && e.op === 'pause') audio.pauseTurn();
+      else if (e.type === 'capture' && e.op === 'send') audio.sendTurn();
+    }
+    if (m.state.name === STATES.SPEAKING) run(m.step({ type: 'tts_done' }));
+  };
+  const step = (ev) => run(m.step(ev));
+  audio.on('silence', (ms, info) => step({ type: 'silence', ms, ...info }));
+  step({ type: 'tick', now: 1 }); step({ type: 'start' }); step({ type: 'tts_done' }); step({ type: 'calibrated' });
+  audio.feed(cat(noise(300, -55), tone(2000, -25), noise(1000, -55, 2)));
+  step({ type: 'key_tap' });
+  audio.feed(noise(60000, -55, 3));
+  assert.equal(got.utterances.length, 0);
+  assert.equal(m.state.turn.paused, true);
   audio.close();
 });
 

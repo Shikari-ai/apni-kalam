@@ -22,9 +22,18 @@
 //    "Kalam, likho" sends, "Kalam, suno" resumes (heard as {type:'segment'}).
 //    The answer listen effect is {type:'listen', mode:'answer', end:'key',
 //    keep, paused}: keep = continue the same sentence buffer. Capture effects
-//    {type:'capture', op:'pause'|'send'|'drop', seg?} steer the recording.
-//    One reminder after 15 s of quiet ("Hold Space to send"), never auto-send.
+//    {type:'capture', op:'pause'|'send'|'drop', seg?, end?} steer the recording.
 //    The think-pause does not stop the exam clock.
+//  One-key v2 (docs/ONE_KEY_V2.md, the app times the gestures):
+//    {type:'key_double'} = review: pause like a tap (partial kept), then speak the
+//    lines saved for this question, progress and time left; she stays paused and
+//    a tap goes on. While confirming, a double tap reads the sentence back again.
+//    Capture effects that come from a key carry end:'press' (the app cuts the
+//    sentence where the key went down); an auto-send carries end:'speech' (cut at
+//    her last speech + 0.5 s).
+//    Auto-send guard: she spoke (>= 600 ms) and is silent, not paused: one
+//    reminder at 8 s ("Hold Space to send"), at autoSendMs (15 s, 0 = off)
+//    "Bhej raha hoon" and the sentence is sent as a hold would send it.
 //  'auto': the old behaviour, 1.5 s of quiet ends a sentence.
 // Replies (CONFIRMING, CONFIRM_ACTION) and the practice round auto-end in both modes.
 
@@ -59,8 +68,19 @@ export const DEFAULTS = Object.freeze({
   maxTries: 3, // unclear replies (or galat in a row) before the ladder steps up
   turnMode: 'key', // 'key': tap = pause/resume, hold = send | 'auto': 1.5 s quiet ends a sentence
   holdMs: 1000, // key mode: a press at least this long is "send" (the app times the key; 600-1500)
-  remindMs: 15000, // key mode: this much quiet after she spoke (not paused) -> one "Hold Space to send"
+  remindMs: 8000, // key mode: this much quiet after she spoke (not paused) -> one "Hold Space to send"
+  autoSendMs: 15000, // key mode: this much quiet after she spoke (not paused) -> sent for her; 0 = off
+  guardSpeechMs: 600, // key mode: the sentence needs this much speech before the reminder / auto-send
 });
+
+// The auto-send choices on the setup screen (seconds); anything else is clamped into 5-60 s.
+export const AUTO_SEND_CHOICES = Object.freeze([0, 10, 15, 20, 30]);
+function autoSendOf(v) {
+  if (v === false || v === 'off') return 0;
+  const n = Number(v ?? DEFAULTS.autoSendMs);
+  if (!Number.isFinite(n)) return DEFAULTS.autoSendMs;
+  return n <= 0 ? 0 : Math.min(60000, Math.max(5000, Math.round(n)));
+}
 
 // Commands that only tell her something. Allowed while a line or a question
 // is waiting; the waiting question is asked again afterwards.
@@ -125,8 +145,10 @@ export function createMachine(config = {}) {
     finishedReason: null, // 'student' | 'time'
     turnMode: cfg.turnMode === 'auto' ? 'auto' : 'key',
     holdMs: Math.min(1500, Math.max(600, Number(cfg.holdMs) || DEFAULTS.holdMs)),
+    autoSendMs: autoSendOf(config.autoSendMs), // key mode: quiet that sends for her (0 = off)
     // Key mode, while an answer turn is open (LISTENING and the speech in
-    // between): {paused, sending, reminded, pauses, via, held}. null otherwise.
+    // between): {paused, sending, reminded, pauses, via, held, autoSend}. null otherwise.
+    // autoSend = {silence_ms} while "Bhej raha hoon" plays before an auto-send.
     turn: null,
   };
   const keyMode = () => S.turnMode === 'key';
@@ -187,8 +209,10 @@ export function createMachine(config = {}) {
       // the sentence recorded so far (after a think-pause, a reminder, a time
       // warning or an invigilator pause). Paused: no beep, nothing recorded.
       const keep = !!S.turn;
-      if (!S.turn) S.turn = { paused: false, sending: false, reminded: false, pauses: 0, via: null, held: null };
+      if (!S.turn) S.turn = { paused: false, sending: false, reminded: false, pauses: 0, via: null, held: null, autoSend: null };
       const T = S.turn;
+      // "Bhej raha hoon" has been said: send now instead of listening on.
+      if (T.autoSend) return sendTurn('auto');
       T.sending = false;
       if (!T.paused) out({ type: 'beep', kind: 'listen' });
       out({ type: 'listen', mode, end: 'key', keep, paused: T.paused });
@@ -203,15 +227,54 @@ export function createMachine(config = {}) {
   // A key-mode answer turn she can still pause or send.
   const turnOpen = () => keyMode() && S.name === LISTENING && !!S.turn && !S.turn.sending;
 
+  // The capture effect for a pause or a send. A key gesture ends the sentence where
+  // the key went down (end:'press', the app knows that moment); an auto-send ends it
+  // at her last speech + 0.5 s (end:'speech'); a voice command keeps it whole (its
+  // own audio is dropped separately).
+  function capture(op, via) {
+    const end = via === 'key' ? 'press' : via === 'auto' ? 'speech' : null;
+    out(end ? { type: 'capture', op, end } : { type: 'capture', op });
+  }
+
   // Tap / "Kalam, ruko": stop recording now (the partial is kept), say so softly.
   // A waiting time warning rides along: this is her pause. The clock keeps running.
   function pauseThink(via) {
     const T = S.turn;
     T.paused = true;
     T.pauses++;
-    out({ type: 'capture', op: 'pause' });
+    capture('pause', via);
     log('think_paused', { via, q: S.q, t: examT() });
     speak([line('think_paused')], LISTENING);
+  }
+
+  // Double tap while answering: pause exactly like a think-pause (the partial is
+  // kept), then tell her what is written for this question, how far she is and the
+  // time left. She stays paused; a tap goes on into the same sentence.
+  function review(via) {
+    const T = S.turn;
+    const wasPaused = T.paused;
+    if (!wasPaused) {
+      T.paused = true;
+      T.pauses++;
+      capture('pause', via);
+    }
+    const saved = linesOf(S.q);
+    log('turn_review', { via, kind: 'answer', q: S.q, lines: saved.length, was_paused: wasPaused, t: examT() });
+    speak([reviewLine(S.q), progressLine(), timeLine(), line('review_go_on')], LISTENING);
+  }
+
+  // "Sawaal 2, ab tak aapne likha: ..." (with "shayad" before unsure words, like "Kalam, padh ke sunao").
+  function reviewLine(q) {
+    const ls = linesOf(q);
+    if (!ls.length) return line('review_empty');
+    return line('review_lines', { n: q, lines: ls.map((l) => withStop(trimEnd(spokenOf(l)))).join(' ') });
+  }
+
+  // "{total} mein se {done} sawaalon ke jawab likhe": questions with at least one saved line.
+  function progressLine() {
+    const done = new Set(S.lines.map((l) => l.q)).size;
+    const key = done === 0 ? 'review_progress_none' : done === 1 ? 'review_progress_one' : 'review_progress';
+    return line(key, { done, total: S.total });
   }
 
   // Tap again / "Kalam, suno": "Sun raha hoon", beep, record on into the same sentence.
@@ -223,15 +286,27 @@ export function createMachine(config = {}) {
 
   // Hold / "Kalam, likho": the "sent" chime, then the app closes the ONE combined
   // recording and transcribes it; its {type:'utterance'} goes on as today.
+  // via: 'key' (hold) | 'voice' ("Kalam, likho") | 'auto' (the silence guard).
   function sendTurn(via) {
     const T = S.turn;
+    if (via === 'auto') log('turn_auto_sent', { silence_ms: T.autoSend?.silence_ms ?? null, q: S.q, t: examT() });
+    T.autoSend = null;
     T.sending = true;
     T.paused = false;
     T.via = via;
     S.waitingFor = 'transcript';
     log('turn_sent', { via, pauses: T.pauses, q: S.q, t: examT() });
     out({ type: 'beep', kind: 'sent' });
-    out({ type: 'capture', op: 'send' });
+    capture('send', via);
+  }
+
+  // The guard: she spoke, then stayed silent (not paused) until the setup value.
+  // Say "Bhej raha hoon", then send exactly as a hold would (enter() does the send
+  // when the line has been spoken), then the normal read-back.
+  function autoSend(quietMs) {
+    S.silenceActed = true;
+    S.turn.autoSend = { silence_ms: Math.round(quietMs) };
+    speak([line('auto_sending')], LISTENING);
   }
 
   function turnCommand(cmd, via) {
@@ -249,6 +324,16 @@ export function createMachine(config = {}) {
   function onKeyHold() {
     if (!turnOpen()) return;
     sendTurn('key');
+  }
+
+  // Double tap: review while answering (paused or not); while a sentence waits for
+  // "sahi hai", hear its read-back again. Ignored everywhere else.
+  function onKeyDouble() {
+    if (turnOpen()) return review('key');
+    if (keyMode() && S.name === CONFIRMING && S.pending) {
+      log('turn_review', { via: 'key', kind: 'readback', q: S.pending.q, t: examT() });
+      return speak([readbackLine()], CONFIRMING);
+    }
   }
 
   // A short stretch of speech inside the turn, transcribed early only to spot
@@ -468,6 +553,8 @@ export function createMachine(config = {}) {
       noise_floor: S.noiseFloor,
       turn_mode: S.turnMode,
       hold_ms: S.holdMs,
+      remind_ms: cfg.remindMs,
+      auto_send_ms: S.autoSendMs,
     });
     log('question', { q: 1, text: S.question, t: 0 });
     speak([...prefix, questionLine()], LISTENING);
@@ -821,7 +908,10 @@ export function createMachine(config = {}) {
 
   // `ms` = how long she has been quiet since this listen began or her last
   // speech ended. Thinking pauses while answering never prompt her.
-  // Key mode: `heard` = the current sentence already holds some speech.
+  // Key mode: `heard` = the current sentence already holds some speech,
+  // `speechMs` = how much, `quietMs` = her quiet since her last speech in this
+  // sentence, which runs on through our own lines (a reminder, a warning) and
+  // starts again when a think-pause ends (falls back to `ms`).
   function onSilence(ev) {
     const ms = Number(ev.ms) || 0;
     if (S.silenceActed) return;
@@ -834,12 +924,18 @@ export function createMachine(config = {}) {
         S.silenceActed = true;
         return speak([], LISTENING);
       }
-      // The safety net: she spoke, then waits (perhaps for the app). Ask once
-      // per turn. Never while paused, never an auto-send.
-      if (!T.paused && !T.reminded && ev.heard === true && ms >= cfg.remindMs) {
+      // The guard (she forgot to press): never while she is thinking (a tap is
+      // deliberate), never before she has really spoken.
+      if (T.paused) return;
+      const spoke = ev.speechMs != null ? Number(ev.speechMs) >= cfg.guardSpeechMs : ev.heard === true;
+      if (!spoke) return;
+      const quiet = Number(ev.quietMs ?? ms) || 0;
+      if (S.autoSendMs > 0 && quiet >= S.autoSendMs) return autoSend(quiet);
+      // One gentle reminder per sentence first.
+      if (!T.reminded && quiet >= cfg.remindMs) {
         S.silenceActed = true;
         T.reminded = true;
-        log('turn_reminder', { reason: 'silence', ms, q: S.q, t: examT() });
+        log('turn_reminder', { reason: 'silence', ms: Math.round(quiet), q: S.q, t: examT() });
         speak([line('send_reminder')], LISTENING);
       }
       return;
@@ -877,6 +973,9 @@ export function createMachine(config = {}) {
   function onPause(ev) {
     if (!(LISTEN_STATES.has(S.name) || S.name === SPEAKING)) return;
     S.pausedFrom = S.name === SPEAKING ? S.after : S.name;
+    // An auto-send that was about to happen is called off: after the invigilator
+    // she may want to go on. Her quiet starts again at resume.
+    if (S.turn) S.turn.autoSend = null;
     S.name = PAUSED;
     S.after = null;
     S.listenMode = null;
@@ -932,6 +1031,7 @@ export function createMachine(config = {}) {
       case 'resume': onResume(ev); break;
       case 'key_tap': onKeyTap(ev); break;
       case 'key_hold': onKeyHold(ev); break;
+      case 'key_double': onKeyDouble(ev); break;
       case 'segment': onSegment(ev); break;
       case 'turn_full': onTurnFull(ev); break;
       default: break;

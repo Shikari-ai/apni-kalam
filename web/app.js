@@ -16,6 +16,9 @@ const STT_WAIT_MS = 180000;       // keep retrying while the model is still load
 const KEY_REPLY_END_MS = 1000;    // key mode: "sahi hai" / "galat" ends after ~1 s of quiet
 const CMD_SEGMENT_MS = 2500;      // key mode: speech up to this long is checked for "Kalam, ruko / likho"
 const MIN_SEND_MS = 300;          // key mode: a sent sentence shorter than this holds nothing to write
+// One-key v2 (docs/ONE_KEY_V2.md)
+const SPEECH_TAIL_MS = 500;       // auto-send: the sentence ends this long after her last speech
+const AUTO_SEND_DEFAULT_S = 15;   // setup "Auto-send after silence" (Off / 10 / 15 / 20 / 30 s)
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -273,10 +276,14 @@ function onLevel(level, info) {
 }
 
 // audio.js reports quiet time while it waits for speech; the machine decides what it means.
-// Key mode: info.heard = her sentence already holds speech (only then the "hold to send" reminder).
+// Key mode: info.heard / speechMs = how much speech her sentence holds, quietMs = her quiet since
+// her last speech in it (the reminder at 8 s and the auto-send guard run on these).
 function onSilence(ms, info) {
   if (!machine || finished || !listening || transcribing || stateName() === 'PAUSED') return;
-  feed(listening.key ? { type: 'silence', ms, heard: !!info?.heard } : { type: 'silence', ms });
+  if (listening.key && gesture?.busy) return;   // she is pressing the key right now: she is here
+  feed(listening.key
+    ? { type: 'silence', ms, heard: !!info?.heard, speechMs: info?.speechMs, quietMs: info?.quietMs }
+    : { type: 'silence', ms });
 }
 
 function onAudioError(err) {
@@ -426,6 +433,8 @@ function readSetup() {
   };
   // Hold time in seconds on the form (0.6-1.5, default 1.0), milliseconds for the machine.
   const hold = Number($('hold').value);
+  // Auto-send after silence: seconds on the form ("0" = off), milliseconds for the machine.
+  const autoS = Number($('auto-send').value);
   return {
     student: $('student').value.trim(),
     paper: currentPaper(),
@@ -434,12 +443,13 @@ function readSetup() {
     lang: $('lang').value === 'en' ? 'en' : 'hi',
     turnMode: $('turn-mode').value === 'auto' ? 'auto' : 'key',
     holdMs: Number.isFinite(hold) && $('hold').value !== '' ? Math.round(Math.min(1.5, Math.max(0.6, hold)) * 10) * 100 : 1000,
+    autoSendMs: Number.isFinite(autoS) && $('auto-send').value !== '' ? Math.max(0, Math.round(autoS * 1000)) : AUTO_SEND_DEFAULT_S * 1000,
   };
 }
 
 function savePrefs() {
   const s = readSetup();
-  prefs.set('setup', { student: s.student, minutes: s.minutes, extra: s.extra, lang: s.lang, turnMode: s.turnMode, holdMs: s.holdMs });
+  prefs.set('setup', { student: s.student, minutes: s.minutes, extra: s.extra, lang: s.lang, turnMode: s.turnMode, holdMs: s.holdMs, autoSendMs: s.autoSendMs });
   if (s.paper) prefs.set('paper', s.paper.id);
   syncTurnFields();
 }
@@ -452,10 +462,20 @@ function restorePrefs() {
   if (s.lang) $('lang').value = s.lang;
   if (s.turnMode === 'auto' || s.turnMode === 'key') $('turn-mode').value = s.turnMode;
   if (s.holdMs) $('hold').value = (s.holdMs / 1000).toFixed(1);
+  setAutoSend(s.autoSendMs);
   syncTurnFields();
 }
-// The hold time only matters in key mode.
-function syncTurnFields() { $('hold').disabled = $('turn-mode').value === 'auto'; }
+// Pick the auto-send choice for a value in ms (unknown values keep the default).
+function setAutoSend(ms) {
+  const v = String(Math.round(Number(ms) / 1000));
+  if (ms != null && [...$('auto-send').options].some((o) => o.value === v)) $('auto-send').value = v;
+}
+// The hold time and the auto-send guard only matter in key mode.
+function syncTurnFields() {
+  const auto = $('turn-mode').value === 'auto';
+  $('hold').disabled = auto;
+  $('auto-send').disabled = auto;
+}
 
 function note(tone, text) { const n = $('start-note'); n.className = 'note ' + (tone || ''); n.textContent = text || ''; }
 function micStatus(tone, text) { const n = $('mic-status'); n.className = 'mic-status ' + (tone || ''); n.textContent = text; }
@@ -551,8 +571,10 @@ const examSeconds = () => {
 const Q_BASE = 1;         // core.js numbers questions from 1, in its state and in every log
 
 // Feed one event into the pure machine and act on what it returns.
+// cutAt (key gestures only): audio.markTurn() from when the key went down. A capture effect the
+// machine marks end:'press' gets it as `at`, so the sentence is cut where the key went down.
 const debugTrail = [];
-function feed(event) {
+function feed(event, cutAt = null) {
   if (!machine) return [];
   let effects;
   try { effects = machine.step(event) || []; } catch (e) {
@@ -565,6 +587,7 @@ function feed(event) {
   }
   for (const fx of effects) {
     if (!fx || !fx.type) continue;
+    if (fx.type === 'capture' && fx.end === 'press' && cutAt) fx.at = cutAt;   // before it can run
     if (fx.type === 'log') logEvent(fx.event, fx.data);
     else if (fx.type === 'render') renderSoon();
     else enqueue(fx);
@@ -686,13 +709,17 @@ function startListening(mode, fx = {}) {
 }
 
 // The machine steers the key-mode sentence: pause (keep it), drop a spoken command, send it.
+// end:'press' = cut it where the key went down (fx.at, added by feed()); end:'speech' = the
+// auto-send: cut it at her last speech + 0.5 s; no end (voice) = as recorded.
 function runCapture(fx) {
   const a = audio;
-  if (fx.op === 'pause') a?.pauseTurn?.();
+  const at = fx.end === 'press' ? fx.at || null : null;
+  if (fx.op === 'pause') a?.pauseTurn?.(at ? { at } : {});
   else if (fx.op === 'drop') a?.dropSegment?.(fx.seg);
   else if (fx.op === 'send') {
     turnGen++;
-    if (a?.state?.turn) a.sendTurn();   // emits the ONE combined clip as 'utterance' -> onUtterance
+    const how = at ? { at } : fx.end === 'speech' ? { end: 'speech', tailMs: SPEECH_TAIL_MS } : {};
+    if (a?.state?.turn) a.sendTurn(how);   // emits the ONE combined clip as 'utterance' -> onUtterance
     else if (noMic) { view.heard = '(debug: kalamDebug.utter("...") delivers the sent sentence)'; }
     else feed({ type: 'utterance', text: '', words: [], now: vnow() });   // nothing was recorded
   }
@@ -701,8 +728,11 @@ function runCapture(fx) {
 
 function onUtterance(clip) {
   if (micTest) { micTestUtterance(clip); return; }
-  if (!machine || finished || !listening || stateName() === 'PAUSED') return;   // stray audio: ignore
-  const mode = listening.mode;
+  // A sent key-mode sentence the machine waits for is never stray, even when the app spoke just
+  // before sending it (the auto-send says "Bhej raha hoon" first, and speaking closes `listening`).
+  const awaited = clip?.reason === 'send' && stateName() === 'LISTENING' && S().waitingFor === 'transcript';
+  if (!machine || finished || (!listening && !awaited) || stateName() === 'PAUSED') return;   // stray audio: ignore
+  const mode = listening?.mode || 'answer';
   listening = null;
   pushToTalk = false;
   // Key mode: she sent, but the sentence is (almost) empty: nothing to write, the machine buzzes.
@@ -778,6 +808,7 @@ async function processWav(wav, mode, clip = null) {
     dropped: res.dropped, drop_reason: res.drop_reason, no_speech_prob: res.no_speech_prob,
     avg_logprob: res.avg_logprob, duration: res.duration, ms: res.ms, t: examSeconds(),
     clip_ms: clip?.ms ?? null, peak_db: clip?.peakDb ?? null, floor_db: clip?.floorDb ?? null, end: clip?.reason ?? null,
+    cut_ms: clip?.cutMs ?? null,   // key mode: audio cut off the end (at the key press / after her last speech)
   });
   transcribing = false;
   view.heard = text || (res.dropped ? `(not written: ${res.drop_reason || 'no speech'})` : '');
@@ -862,6 +893,9 @@ function togglePause(reason = 'invigilator') {
     interruptSpeechNow?.();
     listening = null;
     pushToTalk = false;
+    // Key mode: her sentence is kept but paused, so after Resume her quiet starts again (the
+    // auto-send guard never counts the invigilator's pause as her forgetting to send).
+    try { if (keyTurns()) audio?.pauseTurn?.(); } catch { /* ignore */ }
     try { audio?.mute?.(); } catch { /* ignore */ }
     $('paused-msg').textContent = 'The timer is stopped and the mic is closed.';
     feed({ type: 'pause', reason, now: vnow() });
@@ -909,12 +943,14 @@ async function onStart(ev) {
     if (id) prefs.set('lastSession', id);
     machine = mods.core.createMachine({
       lang: cfg.lang, questions: cfg.paper.questions.slice(), minutes: cfg.minutes, extra: cfg.extra, student: exam.student,
-      turnMode: cfg.turnMode, holdMs: cfg.holdMs,
+      turnMode: cfg.turnMode, holdMs: cfg.holdMs, autoSendMs: cfg.autoSendMs,
     });
+    gesture = null;   // timed with this exam's hold time
     showScreen('exam');
     $('session-label').textContent = exam.local ? 'not stored on a server' : `session ${exam.id}`;
     $('key-hint').innerHTML = cfg.turnMode === 'key'
-      ? `<kbd>Space</kbd> tap: pause · hold ${esc((cfg.holdMs / 1000).toFixed(1))} s: send`
+      ? `<kbd>Space</kbd> tap: pause · double tap: review · hold ${esc((cfg.holdMs / 1000).toFixed(1))} s: send`
+        + (cfg.autoSendMs > 0 ? ` · auto-send after ${esc(Math.round(cfg.autoSendMs / 1000))} s quiet` : '')
       : '<kbd>Space</kbd> interrupt';
     $('debug').hidden = !DEBUG;
     try { await navigator.wakeLock?.request('screen'); } catch { /* fine without */ }
@@ -1073,11 +1109,12 @@ function renderExam() {
   }
 }
 
-// The big one-key button (key mode only): what a tap / hold does right now.
+// The big one-key button (key mode only): what a tap / double tap / hold does right now.
 const TURN_LABELS = {
-  recording: ['टैप: रुकिए · दबाकर रखिए: भेजिए', 'Tap: pause · Hold: send'],
-  paused: ['टैप: आगे बोलिए · दबाकर रखिए: भेजिए', 'Tap: go on · Hold: send'],
+  recording: ['टैप: रुकिए · दो बार: सुनिए · दबाकर रखिए: भेजिए', 'Tap: pause · Double tap: review · Hold: send'],
+  paused: ['टैप: आगे बोलिए · दो बार: सुनिए · दबाकर रखिए: भेजिए', 'Tap: go on · Double tap: review · Hold: send'],
   holding: ['दबाए रखिए… भेज रहा हूँ', 'Keep holding to send…'],
+  confirm: ['दो बार टैप: फिर से सुनिए', 'Double tap: hear it again'],
   speaking: ['टैप: आवाज़ रोकिए', 'Tap: stop the voice'],
   off: ['रुकिए…', 'Wait…'],
 };
@@ -1088,7 +1125,8 @@ function renderTurnButton(ds, hi) {
   $('exam').classList.toggle('one-key', on);
   if (!on) return;
   const open = keyTurnOpen();
-  const mode = press.at != null ? 'holding' : speaking ? 'speaking' : !open ? 'off' : S().turn?.paused ? 'paused' : 'recording';
+  const mode = open && gesture?.pressing ? 'holding' : speaking ? 'speaking'
+    : open ? (S().turn?.paused ? 'paused' : 'recording') : keyConfirmOpen() ? 'confirm' : 'off';
   b.dataset.mode = mode;
   b.disabled = mode === 'off';
   b.style.setProperty('--hold-ms', holdTime() + 'ms');
@@ -1314,41 +1352,81 @@ async function playLine(li) {
 // ---------------------------------------------------------------------------------------------
 // Keys and buttons
 // ---------------------------------------------------------------------------------------------
-// ---- One key (key mode, docs/ONE_KEY_SPEC.md): tap Space = pause / resume thinking, hold = send.
-// The big on-screen button does the same with pointer timing. A press while Kalam is talking only
-// stops the talking. Key repeat is ignored; the hold is sent the moment it reaches the threshold.
+// ---- One key (key mode, docs/ONE_KEY_SPEC.md + docs/ONE_KEY_V2.md). Space and the big on-screen
+// button (pointer down / up) are timed by audio.createKeyGesture:
+//   tap        = pause / resume thinking. It acts 400 ms (DOUBLE_MS) after the release, because a
+//                second press starting inside that window makes it a
+//   double tap = review: what is written for this question, progress, time left (she stays
+//                paused, a tap goes on); while a sentence waits for "sahi hai": its read-back again
+//   hold       = send, the moment the hold time is reached (rising tone while held, "sent" chime).
+// Cut at press: the sentence ends where the FIRST key of the gesture went down (audio.markTurn),
+// so the hold, the tap and its 400 ms window are never part of her answer.
+// A press while Kalam is talking only stops the talking. Key repeat is ignored.
 const keyTurns = () => (S().turnMode || exam?.turnMode) === 'key';
 const holdTime = () => S().holdMs || exam?.holdMs || 1000;
 // An answer turn the key steers: listening for her answer, not already sent.
 const keyTurnOpen = () => stateName() === 'LISTENING' && !!S().turn && !S().turn.sending && !transcribing;
-const press = { at: null, src: null, timer: null, stopTone: null, sent: false };
+// A read-back waits for her "sahi hai" (the mic is open for it): a double tap hears it again.
+const keyConfirmOpen = () => stateName() === 'CONFIRMING' && !!listening && !transcribing && !speaking;
+const press = { src: null, timer: null, stopTone: null, mark: null };   // mark = audio.markTurn() of the gesture
+let gesture = null;       // audio.createKeyGesture(), made for this exam's hold time
+
+function gestureObj() {
+  const make = mods.audio?.createKeyGesture;
+  if (typeof make !== 'function') return null;
+  if (!gesture || gesture.holdMs !== holdTime()) gesture = make({ holdMs: holdTime() });
+  return gesture;
+}
 
 function pressStart(src) {
-  if (press.at != null) return;                      // already down (key and button together)
+  const g = gestureObj();
+  if (!g || g.pressing) return;                      // already down (key and button together)
   if (speaking) { interruptSpeech(); return; }       // stop the voice; that press does nothing else
-  if (!keyTurnOpen()) return;                        // replies auto-end: no key needed
-  press.at = performance.now();
+  if (!keyTurnOpen() && !keyConfirmOpen()) return;   // nothing a key means right now
+  const second = g.waiting;                          // a tap waits: this may make it a double tap
+  const mark = keyTurnOpen() ? audio?.markTurn?.() ?? null : null;
+  const late = g.down(performance.now());            // a tap whose window already passed comes out first
+  runGesture(late);
+  if (!second || late.length) press.mark = mark;     // a new gesture: it ends here; a second press keeps the first mark
   press.src = src;
-  press.sent = false;
-  press.stopTone = QUIET ? null : audio?.holdTone?.(holdTime()) || null;   // rising tone while held
-  press.timer = setTimeout(() => {                   // threshold reached, still held: send now
-    if (press.at == null) return;
-    press.sent = true;
-    stopHoldTone();
-    feed({ type: 'key_hold', now: vnow() });         // the machine plays the "sent" chime
-    renderSoon();
-  }, holdTime());
+  // The rising tone only where a hold sends (an answer turn), never while confirming.
+  if (keyTurnOpen() && !QUIET) press.stopTone = audio?.holdTone?.(holdTime()) || null;
+  scheduleGesture();
   renderSoon();
 }
 
 function pressEnd(src) {
-  if (press.at == null || (src && press.src !== src)) return;
-  const classify = mods.audio?.classifyPress || ((d, u, h) => (u - d >= h ? 'hold' : 'tap'));
-  const kind = press.sent ? null : classify(press.at, performance.now(), holdTime());
-  clearPress();
-  if (kind === 'tap') feed({ type: 'key_tap', now: vnow() });
-  else if (kind === 'hold') feed({ type: 'key_hold', now: vnow() });   // the threshold timer was late
+  const g = gesture;
+  if (!g || !g.pressing || (src && press.src !== src)) return;
+  stopHoldTone();
+  runGesture(g.up(performance.now()));
   renderSoon();
+}
+
+// Carry out finished gestures (each one gets the mark of where it started), then time the next.
+function runGesture(actions) {
+  for (const a of actions) {
+    const cut = press.mark;
+    press.mark = null;
+    stopHoldTone();
+    if (finished || transcribing) continue;          // her sentence is with the ear: a late gesture means nothing
+    const type = a.type === 'hold' ? 'key_hold' : a.type === 'double' ? 'key_double' : 'key_tap';
+    feed({ type, now: vnow() }, cut);                // hold: the machine plays the "sent" chime
+  }
+  scheduleGesture();
+}
+
+// One timer: the hold threshold while the key is down, or the end of the double-tap window.
+function scheduleGesture() {
+  clearTimeout(press.timer);
+  press.timer = null;
+  const due = gesture?.nextDue;
+  if (due == null) return;
+  press.timer = setTimeout(() => {
+    press.timer = null;
+    if (gesture) runGesture(gesture.due(performance.now()));
+    renderSoon();
+  }, Math.max(0, due - performance.now()) + 1);
 }
 
 function stopHoldTone() {
@@ -1359,7 +1437,8 @@ function stopHoldTone() {
 function clearPress() {
   clearTimeout(press.timer);
   stopHoldTone();
-  Object.assign(press, { at: null, src: null, timer: null, sent: false });
+  gesture?.reset();
+  Object.assign(press, { src: null, timer: null, mark: null });
 }
 
 function onKeyDown(e) {
@@ -1406,7 +1485,7 @@ function wireTurnButton() {
 function wireUi() {
   $('setup-form').addEventListener('submit', onStart);
   $('paper').addEventListener('change', () => onPaperChange(true));
-  for (const id of ['student', 'minutes', 'extra', 'lang', 'turn-mode', 'hold']) $(id).addEventListener('change', savePrefs);
+  for (const id of ['student', 'minutes', 'extra', 'lang', 'turn-mode', 'hold', 'auto-send']) $(id).addEventListener('change', savePrefs);
   wireTurnButton();
   $('lang').addEventListener('change', renderPills);   // the voice pill is per language
   $('mic-btn').addEventListener('click', toggleMicTest);
@@ -1454,7 +1533,9 @@ function snapshot() {
     heard: view.heard, saying: view.saying, listening: listening?.mode || null, speaking, transcribing, calibrating, paused: stateName() === 'PAUSED',
     finished, queue: queue.map((f) => f.type), sessionId: exam?.id || null, local: !!exam?.local,
     remainingMs: S().remainingMs ?? null, timerStarted: !!S().timer?.started, log: localLog.map((r) => ({ type: r.type, data: r.data, seq: r.seq })),
-    turnMode: S().turnMode ?? null, turn: S().turn ?? null, audioTurn: audio?.state?.turn ?? null, pressing: press.at != null, checking,
+    turnMode: S().turnMode ?? null, turn: S().turn ?? null, audioTurn: audio?.state?.turn ?? null, checking,
+    // One-key v2: the key is down / a tap waits 400 ms for a possible second press; the guard's setting.
+    pressing: !!gesture?.pressing, keyWaiting: !!gesture?.waiting, autoSendMs: S().autoSendMs ?? null,
   };
 }
 
@@ -1483,8 +1564,17 @@ function exposeDebug() {
       all.set(samples);
       for (let i = 0; i < all.length; i += 3200) { a.feed(all.subarray(i, i + 3200)); await sleep(0); }
     },
-    // One-key turns: 'tap' = pause / resume thinking, 'hold' = send (as if Space was pressed).
-    key: (kind = 'tap') => feed({ type: kind === 'hold' ? 'key_hold' : 'key_tap', now: vnow() }),
+    // One-key turns, straight into the machine (no 400 ms window, no cut): 'tap' = pause / resume
+    // thinking, 'double' = review (or the read-back again while confirming), 'hold' = send.
+    // Real key timing: Space keydown / keyup (Playwright keyboard.down / up) or press() below.
+    key: (kind = 'tap') => feed({ type: kind === 'hold' ? 'key_hold' : kind === 'double' ? 'key_double' : 'key_tap', now: vnow() }),
+    // A timed press through the real gesture path (as the on-screen button): held `ms`, then released.
+    // press(150) = a tap (acts 400 ms later), press(150) twice within 400 ms = a double tap, press(1200) = send.
+    press: async (ms = 150) => {
+      pressStart('debug');
+      await sleep(Math.max(0, Number(ms) || 0));
+      pressEnd('debug');
+    },
     advance: (ms) => { debugOffset += Number(ms) || 0; },   // jump the exam clock forward
     // Say a sentence without a mic: words get p=0.95, or 0.3 at the `unsure` indices.
     utter: (text, { unsure = [], clipId = null } = {}) => {
@@ -1504,6 +1594,7 @@ function exposeDebug() {
       if (opts.lang) $('lang').value = opts.lang;
       if (opts.turnMode) $('turn-mode').value = opts.turnMode === 'auto' ? 'auto' : 'key';   // 'key' (default) | 'auto'
       if (opts.holdMs) $('hold').value = (opts.holdMs / 1000).toFixed(1);
+      if (opts.autoSendMs != null) setAutoSend(opts.autoSendMs);   // 0 = off, 10000 / 15000 / 20000 / 30000
       return onStart();
     },
     idle: async (timeout = 15000) => {              // resolves when nothing is queued or running

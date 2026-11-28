@@ -58,7 +58,7 @@
       </div>
     </div>
 
-    <div class="row two">
+    <div class="row turn">
       <div class="field">
         <label for="turn-mode">Turn ending</label>
         <select id="turn-mode" name="turn-mode" aria-describedby="turn-hint">
@@ -70,8 +70,18 @@
         <label for="hold">Hold time (seconds)</label>
         <input id="hold" name="hold" type="number" min="0.6" max="1.5" step="0.1" value="1.0" inputmode="decimal">
       </div>
+      <div class="field">
+        <label for="auto-send">Auto-send after silence</label>
+        <select id="auto-send" name="auto-send" aria-describedby="turn-hint">
+          <option value="0">Off</option>
+          <option value="10">10 s</option>
+          <option value="15" selected>15 s</option>
+          <option value="20">20 s</option>
+          <option value="30">30 s</option>
+        </select>
+      </div>
     </div>
-    <p id="turn-hint" class="hint">Key: a thinking pause never cuts her off. Tap Space (or the big button) to pause and think, tap again to go on, hold to send. Voice: “Kalam, ruko” pauses, “Kalam, likho” sends. Automatic: 1.5 s of quiet finishes a sentence (for students who cannot press keys).</p>
+    <p id="turn-hint" class="hint">Key: a thinking pause never cuts her off. Tap Space (or the big button) to pause and think, tap again to go on, double tap to hear what is written so far and the time left, hold to send. If she forgets to send: a reminder after 8 s of quiet, then it is sent for her after the auto-send time (never while she is paused). Voice: “Kalam, ruko” pauses, “Kalam, likho” sends. Automatic: 1.5 s of quiet finishes a sentence (for students who cannot press keys).</p>
 
     <section class="mic" aria-labelledby="mic-title">
       <div class="mic-head">
@@ -91,7 +101,7 @@
 
     <button id="start-btn" class="start" type="submit">Start exam</button>
     <p id="start-note" class="note" role="status"></p>
-    <p class="keys">After Start the student does everything by voice and one key. Student (Key mode): tap <kbd>Space</kbd> to pause and think, hold <kbd>Space</kbd> to send; a press while the voice talks stops it. Invigilator: <kbd>Esc</kbd> pause or resume (stops the clock).</p>
+    <p class="keys">After Start the student does everything by voice and one key. Student (Key mode): tap <kbd>Space</kbd> to pause and think, double tap to hear her answer so far, hold <kbd>Space</kbd> to send; a press while the voice talks stops it. Invigilator: <kbd>Esc</kbd> pause or resume (stops the clock).</p>
   </form>
 
   <p id="last-sheet" class="last-sheet" hidden></p>
@@ -120,7 +130,7 @@
   <p id="heard" class="heard" aria-live="off" lang="hi" hidden></p>
 
   <!-- Key mode: the one key as a big button (pointer down / up timing, same as Space). -->
-  <button type="button" id="turn-btn" class="turn-btn" data-mode="off" hidden><span class="txt">Tap: pause · Hold: send</span></button>
+  <button type="button" id="turn-btn" class="turn-btn" data-mode="off" hidden><span class="txt">Tap: pause · Double tap: review · Hold: send</span></button>
 
   <footer class="exam-foot">
     <span><kbd>Esc</kbd> invigilator pause</span>
