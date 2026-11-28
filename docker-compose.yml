@@ -1,0 +1,21 @@
+services:
+  kalam:
+    build: .
+    ports:
+      - "${APP_PORT:-8790}:8790"
+    environment:
+      ASR_MODEL: ${ASR_MODEL:-small}
+      ASR_THREADS: ${ASR_THREADS:-4}
+      DATA_DIR: /data
+    volumes:
+      - kalam-data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8790/api/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+
+volumes:
+  kalam-data:
