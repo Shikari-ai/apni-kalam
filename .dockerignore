@@ -1,5 +1,18 @@
+# Keep the build context small; models/ IS sent (local cache for fast builds).
 .git
+.venv*/
+.env
 **/__pycache__
+**/*.pyc
+.pytest_cache/
 data/
-eval/clips/
+eval/
 deck/
+docs/
+tests/
+# half-finished downloads and hub metadata never enter the image
+models/**/*.part
+models/**/*.tmp
+models/**/.cache
+# regenerated inside the build with container paths
+models/piper/voices.json

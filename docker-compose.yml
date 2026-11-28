@@ -8,7 +8,8 @@ services:
       ASR_THREADS: ${ASR_THREADS:-4}
       DATA_DIR: /data
     volumes:
-      - kalam-data:/data
+      - kalam-data:/data   # sessions, clips, hash-chained logs, TTS cache
+    init: true             # reaps espeak-ng child processes, passes Ctrl+C through
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8790/api/health', timeout=3)"]
       interval: 15s

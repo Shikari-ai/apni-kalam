@@ -1,0 +1,750 @@
+// core.js: the exam as a pure state machine.
+//
+// No DOM, no audio, no fetch, no timers. The app feeds events in with
+// step(event) and carries out the effects that come back, in order. Time only
+// arrives inside events ({type:'tick', now}; any event may also carry `now`).
+//
+// Speaking protocol: whenever the machine wants to talk it emits exactly ONE
+// speech effect ('say' or 'say_text') and enters SPEAKING. The app plays it
+// and sends {type:'tts_done'} once; the machine then emits a listen beep and
+// {type:'listen', mode} for the next state. So the mic is never open while
+// the app speaks.
+//
+// Flow (round2-plan.md section 1): calibrate -> practice (timer stopped) ->
+// questions -> answer -> read back with "shayad" -> sahi hai saves / galat
+// discards -> Kalam commands -> warnings at 15/5/1 min -> finish.
+
+import { t, parseReply, parseCommand, markUnsure, spokenWithMarks, fmtTime } from './lang.js';
+
+export { fmtTime };
+
+export const STATES = Object.freeze({
+  SETUP: 'SETUP',
+  CALIBRATING: 'CALIBRATING',
+  PRACTICE: 'PRACTICE', // listening during the practice round
+  SPEAKING: 'SPEAKING',
+  LISTENING: 'LISTENING', // waiting for an answer sentence (or a command)
+  CONFIRMING: 'CONFIRMING', // a sentence waits for "sahi hai" / "galat"
+  CONFIRM_ACTION: 'CONFIRM_ACTION', // "Hata doon?", "Exam khatam karein?", ...
+  PAUSED: 'PAUSED', // invigilator pause (Esc); extra to the contract list
+  FINISHED: 'FINISHED',
+});
+const { SETUP, CALIBRATING, PRACTICE, SPEAKING, LISTENING, CONFIRMING, CONFIRM_ACTION, PAUSED, FINISHED } = STATES;
+
+export const DEFAULTS = Object.freeze({
+  lang: 'hi',
+  minutes: 60,
+  extra: 0,
+  practice: true, // false skips the practice round
+  unsureThreshold: 0.6, // word probability below this gets "shayad"
+  replySilenceMs: 8000, // CONFIRMING: this much silence counts as an unclear reply
+  actionSilenceMs: 16000, // CONFIRM_ACTION: this much silence = "kuch nahi badla"
+  pauseMs: 1500, // LISTENING: a pause this long can carry a time warning
+  practiceSilenceMs: 10000, // PRACTICE: nudge her after this much silence
+  warnAt: [15, 5, 1], // minutes left that get a spoken warning
+  maxTries: 3, // unclear replies (or galat in a row) before the ladder steps up
+});
+
+// Commands that only tell her something. Allowed while a line or a question
+// is waiting; the waiting question is asked again afterwards.
+const INFO_CMDS = new Set(['help', 'repeat', 'where', 'read', 'time', 'repeat_question', 'slower', 'faster', 'lang']);
+const LISTEN_STATES = new Set([PRACTICE, LISTENING, CONFIRMING, CONFIRM_ACTION]);
+
+const round1 = (x) => Math.round(x * 10) / 10;
+// Strip end punctuation before a line adds its own ("...hain।। Sahi hai?").
+const trimEnd = (s) => String(s ?? '').replace(/[\s.।॥!?,;:]+$/u, '');
+// Make sure a line ends in a stop before another line follows it.
+const withStop = (s) => (/[.?!।:\]]\s*$/u.test(s) ? s : s + '.');
+
+function questionList(qs) {
+  const list = Array.isArray(qs) ? qs : [];
+  const out = list.map((q) => (typeof q === 'string' ? q : String(q?.text ?? q?.q ?? '')));
+  return out.length ? out : [''];
+}
+
+export function createMachine(config = {}) {
+  const cfg = { ...DEFAULTS, ...config };
+  const questions = questionList(config.questions ?? config.paper?.questions);
+  const totalMs = Math.max(0, (Number(cfg.minutes) || 0) + (Number(cfg.extra) || 0)) * 60000;
+  const warnAt = [...cfg.warnAt].sort((a, b) => b - a); // 15, 5, 1
+
+  // Everything the app needs to render lives here. The object is mutated in
+  // place, so `machine.state` always shows the latest values.
+  const S = {
+    name: SETUP,
+    after: null, // state to enter when the current speech ends
+    waitingFor: 'start', // start | tts | calibrate | answer | reply | resume | nothing
+    listenMode: null, // 'answer' | 'reply' while the mic should be open
+    lang: cfg.lang === 'en' ? 'en' : 'hi', // "English mein" / "Hindi mein" change it
+    rate: 1, // speech rate 0.8-1.4 ("dheere bolo" / "tez bolo")
+    student: cfg.student || '',
+    questions,
+    total: questions.length,
+    q: 1, // current question, 1-based (also 1-based in every log)
+    question: questions[0],
+    lines: [], // saved lines, deleted ones removed: {id,q,text,words,unsure,clip_id,reply_clip_id,t,...}
+    pending: null, // sentence waiting for sahi hai: {q,text,words,unsure,clipId,tries,practice,t}
+    action: null, // yes/no question waiting: {kind:'delete'|'finish'|'write_unknown'|'write_unsure', line?, tries}
+    galatStreak: 0, // galat replies in a row (3rd -> offer to write it marked unsure)
+    practice: null, // {step:'name'|'command', tries, nudges, commandDone, done}
+    timer: { totalMs, elapsedMs: 0, started: false, running: false, startedAt: null, lastTick: null, warned: {}, shownSec: null },
+    remainingMs: totalMs,
+    pendingWarning: null, // minutes value waiting for her next pause
+    lastNow: null, // latest ms epoch seen in any event
+    lastSpeech: null, // text of the last thing said ("phir se bolo")
+    pausedFrom: null,
+    silenceActed: false, // one silence reaction per listen
+    nextLineId: 1,
+    noiseFloor: null,
+    finishedReason: null, // 'student' | 'time'
+  };
+
+  let fx = []; // effects collected during one step()
+  const out = (e) => fx.push(e);
+  const log = (event, data) => out({ type: 'log', event, data });
+
+  // ---- small helpers ------------------------------------------------------
+
+  const line = (key, vars) => ({ key, vars, text: t(key, S.lang, vars) });
+  const marker = () => t('shayad', S.lang);
+  const examT = () => (S.timer.startedAt != null && S.lastNow != null ? round1(Math.max(0, S.lastNow - S.timer.startedAt) / 1000) : 0);
+  const linesOf = (q) => S.lines.filter((l) => l.q === q);
+
+  function spokenOf(l) {
+    // A line written "marked unsure" as a whole gets one marker in front.
+    if (l.all_unsure) return `${marker()} ${l.text}`;
+    return spokenWithMarks(l.text, l.words, l.unsure, marker());
+  }
+
+  // Speak one or more lines (merged into one effect), then enter `after`.
+  // Going back to LISTENING is "her next pause", so a waiting time warning
+  // rides along at the end.
+  function speak(lines, after) {
+    lines = lines.filter(Boolean);
+    if (after === LISTENING) {
+      // A time line she asked for already covers a waiting warning.
+      if (lines.some((l) => l.key.startsWith('time_left'))) dropWarning();
+      else lines.push(...takeWarning());
+    }
+    if (!lines.length) return enter(after);
+    S.name = SPEAKING;
+    S.after = after;
+    S.waitingFor = 'tts';
+    S.listenMode = null;
+    if (lines.length === 1) {
+      const [l] = lines;
+      S.lastSpeech = l.text;
+      out({ type: 'say', key: l.key, vars: l.vars, text: l.text, lang: S.lang, rate: S.rate });
+    } else {
+      const text = lines.map((l) => withStop(l.text)).join(' ');
+      S.lastSpeech = text;
+      out({ type: 'say_text', text, keys: lines.map((l) => l.key), lang: S.lang, rate: S.rate });
+    }
+  }
+
+  // Open the mic for a listening state.
+  function enter(name) {
+    S.name = name;
+    S.after = null;
+    S.silenceActed = false;
+    const mode = name === CONFIRMING || name === CONFIRM_ACTION ? 'reply' : 'answer';
+    S.listenMode = mode;
+    S.waitingFor = mode;
+    out({ type: 'beep', kind: 'listen' });
+    out({ type: 'listen', mode });
+  }
+
+  function questionLine() {
+    return line('question', { n: S.q, total: S.total, q: S.questions[S.q - 1] });
+  }
+
+  function countLine(q) {
+    const c = linesOf(q).length;
+    return c === 0 ? line('count_none') : c === 1 ? line('count_one') : line('count_many', { count: c });
+  }
+
+  // "{n} minute bache hain". Asked for: seconds under a minute. A warning
+  // says whole minutes until the last 30 s (the 1-minute warning reaches her
+  // at her next pause, which may be a few seconds after the mark).
+  function timeLine(warning = false) {
+    if (!S.timer.started) return line('time_not_started', { n: Math.round(totalMs / 60000) });
+    const ms = S.remainingMs;
+    if (ms < (warning ? 30000 : 60000)) return line('time_left_sec', { n: Math.max(1, Math.ceil(ms / 1000)) });
+    const n = Math.max(1, Math.round(ms / 60000));
+    const extra = Number(cfg.extra) > 0 ? '_extra' : '';
+    return n === 1 ? line('time_left_one' + extra) : line('time_left' + extra, { n });
+  }
+
+  // The waiting time warning as a line (logged), or nothing.
+  function takeWarning() {
+    if (S.pendingWarning == null || !S.timer.running) return [];
+    dropWarning();
+    return [timeLine(true)];
+  }
+
+  function dropWarning() {
+    if (S.pendingWarning == null) return;
+    log('warning', { minutes: S.pendingWarning, remaining_ms: S.remainingMs, t: examT() });
+    S.pendingWarning = null;
+  }
+
+  function readbackLine() {
+    const p = S.pending;
+    const text = trimEnd(spokenWithMarks(p.text, p.words, p.unsure, marker()));
+    return line(p.practice ? 'practice_readback' : 'readback', { text });
+  }
+
+  function actionLine() {
+    const a = S.action;
+    if (a.kind === 'delete') return line('confirm_delete', { line: trimEnd(spokenOf(a.line)) });
+    if (a.kind === 'finish') return line('confirm_finish');
+    if (a.kind === 'write_unknown') return line('unknown_command', { text: trimEnd(spokenWithMarks(S.pending.text, S.pending.words, S.pending.unsure, marker())) });
+    return line('offer_unsure');
+  }
+
+  function readLine(q) {
+    const ls = linesOf(q);
+    if (!ls.length) return line('read_empty', { n: q });
+    return line('read_answer', { n: q, lines: ls.map((l) => withStop(trimEnd(spokenOf(l)))).join(' ') });
+  }
+
+  function practicePrompt() {
+    return line(S.practice.step === 'name' ? 'practice_say_name' : 'practice_say_command');
+  }
+
+  function logCommand(cmd, u) {
+    log('command', { cmd: cmd.cmd, arg: cmd.arg ?? null, text: u.text, clip_id: u.clipId, state: S.name, q: S.q, t: examT() });
+  }
+
+  function setPending(u, practice = false) {
+    const unsure = u.unsure ?? markUnsure(u.text, u.words, cfg.unsureThreshold).unsureIdx;
+    S.pending = { q: S.q, text: u.text, words: u.words, unsure, clipId: u.clipId, tries: 0, practice, t: examT() };
+  }
+
+  // ---- timer --------------------------------------------------------------
+
+  function startTimer() {
+    const T = S.timer;
+    T.started = true;
+    T.running = true;
+    T.elapsedMs = 0;
+    T.startedAt = S.lastNow; // null until the first tick if no time seen yet
+    T.lastTick = S.lastNow;
+    // A 10-minute paper gets no "15 minutes left" warning.
+    for (const m of warnAt) if (m * 60000 >= T.totalMs) T.warned[m] = true;
+    S.remainingMs = T.totalMs;
+  }
+
+  function onTick(ev) {
+    const now = Number(ev.now);
+    if (!Number.isFinite(now)) return;
+    S.lastNow = now;
+    const T = S.timer;
+    if (!T.running) return;
+    if (T.startedAt == null) T.startedAt = now;
+    if (T.lastTick == null) T.lastTick = now;
+    if (S.name !== PAUSED) T.elapsedMs += Math.max(0, now - T.lastTick);
+    T.lastTick = now;
+    S.remainingMs = Math.max(0, T.totalMs - T.elapsedMs);
+    if (S.remainingMs <= 0) return finishExam('time');
+    // Queue the smallest threshold crossed; it is spoken at her next pause.
+    for (const m of warnAt) {
+      if (!T.warned[m] && S.remainingMs <= m * 60000) {
+        T.warned[m] = true;
+        S.pendingWarning = m;
+      }
+    }
+    const sec = Math.ceil(S.remainingMs / 1000);
+    if (sec !== T.shownSec) {
+      T.shownSec = sec;
+      out({ type: 'render' });
+    }
+  }
+
+  function finishExam(reason, u = null) {
+    S.timer.running = false;
+    const p = S.pending;
+    // Unconfirmed text is audited, never written.
+    log('finished', {
+      reason,
+      t: examT(),
+      lines: S.lines.length,
+      unconfirmed: p ? { q: p.q, text: p.text, clip_id: p.clipId } : null,
+      reply_clip_id: u?.clipId ?? null,
+    });
+    S.pending = null;
+    S.action = null;
+    S.after = null;
+    S.listenMode = null;
+    S.pendingWarning = null;
+    S.name = FINISHED;
+    S.waitingFor = 'nothing';
+    S.finishedReason = reason;
+    const l = line(reason === 'time' ? 'time_up' : 'finished');
+    S.lastSpeech = l.text;
+    out({ type: 'say', key: l.key, text: l.text, lang: S.lang, rate: S.rate });
+    out({ type: 'finish' });
+  }
+
+  // ---- exam start ---------------------------------------------------------
+
+  function onStart() {
+    if (S.name !== SETUP) return;
+    S.name = CALIBRATING;
+    S.waitingFor = 'tts';
+    const l = line('calibrate');
+    S.lastSpeech = l.text;
+    out({ type: 'say', key: l.key, text: l.text, lang: S.lang, rate: S.rate });
+  }
+
+  function onCalibrated(ev) {
+    if (S.name !== CALIBRATING) return;
+    S.noiseFloor = ev.floorDb ?? ev.floor ?? null;
+    if (cfg.practice) {
+      S.practice = { step: 'name', tries: 0, nudges: 0, commandDone: false, done: false };
+      speak([line('practice_intro')], PRACTICE);
+    } else {
+      beginExam([line('exam_start_direct')]);
+    }
+  }
+
+  // The timer starts here: minutes + extra, counted from the end of practice.
+  function beginExam(prefix) {
+    if (S.practice) S.practice.done = true;
+    startTimer();
+    S.q = 1;
+    S.question = S.questions[0];
+    S.galatStreak = 0;
+    log('started', {
+      minutes: Number(cfg.minutes) || 0,
+      extra: Number(cfg.extra) || 0,
+      total_ms: totalMs,
+      lang: S.lang,
+      questions: S.total,
+      practice: !!S.practice,
+      noise_floor: S.noiseFloor,
+    });
+    log('question', { q: 1, text: S.question, t: 0 });
+    speak([...prefix, questionLine()], LISTENING);
+  }
+
+  function onTtsDone() {
+    if (S.name === SPEAKING) return enter(S.after);
+    if (S.name === CALIBRATING && S.waitingFor === 'tts') {
+      S.waitingFor = 'calibrate'; // app: run audio.calibrate(3000), then send {type:'calibrated'}
+      out({ type: 'render' });
+    }
+  }
+
+  // ---- practice round -----------------------------------------------------
+
+  // Move on from the current practice step (done, or skipped after tries).
+  function practiceNext(prefix) {
+    const P = S.practice;
+    P.tries = 0;
+    P.nudges = 0;
+    if (P.step === 'name' && !P.commandDone) {
+      P.step = 'command';
+      return speak([...prefix, line('practice_try_command')], PRACTICE);
+    }
+    return beginExam([...prefix, line('exam_start')]);
+  }
+
+  function onPractice(u) {
+    const P = S.practice;
+    const cmd = parseCommand(u.text);
+    const known = cmd && cmd.cmd !== 'unknown';
+
+    if (P.step === 'name') {
+      if (known) {
+        // She tried a command early: answer it, count it, ask for the name.
+        logCommand(cmd, u);
+        P.commandDone = true;
+        const lines = INFO_CMDS.has(cmd.cmd) ? [...infoLines(cmd), line('practice_say_name')] : [line('practice_only_name')];
+        return speak(lines, PRACTICE);
+      }
+      setPending(u, true);
+      log('heard', { kind: 'practice', text: u.text, unsure: S.pending.unsure, clip_id: u.clipId });
+      return speak([readbackLine()], CONFIRMING);
+    }
+
+    // step 'command': any real Kalam command passes.
+    if (known) {
+      logCommand(cmd, u);
+      P.commandDone = true;
+      const lines = cmd.cmd === 'help' ? [line('help')] : [...(INFO_CMDS.has(cmd.cmd) ? infoLines(cmd) : []), line('practice_cmd_good')];
+      return beginExam([...lines, line('exam_start')]);
+    }
+    log('heard', { kind: 'practice', text: u.text, clip_id: u.clipId });
+    P.tries++;
+    if (P.tries >= 2) return beginExam([line('practice_skip'), line('exam_start')]);
+    return speak([line('practice_command_retry')], PRACTICE);
+  }
+
+  function practiceReply(r) {
+    const P = S.practice;
+    S.pending = null;
+    if (r === 'yes') return practiceNext([line('practice_good')]);
+    P.tries++;
+    if (P.tries >= 2) return practiceNext([line('practice_skip')]);
+    return speak([line('practice_name_retry')], PRACTICE);
+  }
+
+  // ---- answers and replies ------------------------------------------------
+
+  function onAnswer(u) {
+    const cmd = parseCommand(u.text);
+    if (cmd) return onCommand(cmd, u);
+    setPending(u);
+    log('heard', { kind: 'answer', q: S.q, text: u.text, unsure: S.pending.unsure, clip_id: u.clipId, t: examT() });
+    speak([readbackLine()], CONFIRMING);
+  }
+
+  // Write the line (the only place answer text is saved), beep, listen on.
+  function saveLine(p, replyClipId, extra = {}, then = []) {
+    const saved = {
+      id: 'L' + S.nextLineId++,
+      q: p.q,
+      text: p.text,
+      words: p.words,
+      unsure: p.unsure,
+      clip_id: p.clipId ?? null,
+      reply_clip_id: replyClipId ?? null,
+      t: examT(),
+      said_t: p.t,
+      ...extra,
+    };
+    S.lines.push(saved);
+    log('line_saved', { ...saved });
+    S.pending = null;
+    S.galatStreak = 0;
+    out({ type: 'beep', kind: 'saved' });
+    speak(then, LISTENING);
+  }
+
+  function rejectLine(u) {
+    const p = S.pending;
+    S.galatStreak++;
+    if (S.galatStreak >= cfg.maxTries) {
+      // Third galat in a row: maybe it is the mic, offer to keep it marked.
+      S.action = { kind: 'write_unsure', tries: 0 };
+      return speak([line('offer_unsure')], CONFIRM_ACTION);
+    }
+    log('line_rejected', { q: p.q, text: p.text, clip_id: p.clipId, reply_clip_id: u.clipId, reason: 'galat', t: examT() });
+    S.pending = null;
+    speak([line('rejected')], LISTENING);
+  }
+
+  // Unclear reply, 8 s of silence or a long sentence while a line waits.
+  function replyUnclear(key) {
+    const p = S.pending;
+    p.tries++;
+    out({ type: 'beep', kind: 'error' });
+    if (p.tries >= cfg.maxTries) {
+      if (p.practice) {
+        S.pending = null;
+        return practiceNext([line('practice_skip')]);
+      }
+      log('line_rejected', { q: p.q, text: p.text, clip_id: p.clipId, reason: 'unclear', t: examT() });
+      S.pending = null;
+      return speak([line('gave_up')], LISTENING);
+    }
+    speak([line(key)], CONFIRMING);
+  }
+
+  function applyReply(r, u) {
+    const p = S.pending;
+    if (r === 'yes') return p.practice ? practiceReply('yes') : saveLine(p, u.clipId);
+    if (r === 'no') return p.practice ? practiceReply('no') : rejectLine(u);
+    return replyUnclear(r === 'long' ? 'confirm_first' : 'ask_reply');
+  }
+
+  // "Kalam, chhod do" on a waiting line: write a placeholder, keep the clip.
+  function skipPending(u) {
+    const p = S.pending;
+    const text = t('skip_text', S.lang, { time: fmtTime(examT()) });
+    saveLine({ ...p, text, words: [], unsure: [] }, u.clipId, { skipped: true, heard: p.text }, [line('skipped')]);
+  }
+
+  function onReply(u) {
+    const p = S.pending;
+    const cmd = parseCommand(u.text);
+    if (cmd) {
+      // Commands outrank replies; the sentence stays pending.
+      if (cmd.cmd === 'unknown') {
+        const r = parseReply(cmd.arg); // "Kalam, sahi hai" out of habit
+        log('heard', { kind: 'reply', q: p.q, text: u.text, reply: r, clip_id: u.clipId });
+        if (r === 'yes' || r === 'no') return applyReply(r, u);
+        return replyUnclear(r === 'unclear' ? 'ask_reply' : 'confirm_first');
+      }
+      logCommand(cmd, u);
+      if (INFO_CMDS.has(cmd.cmd)) return speak([...infoLines(cmd, true), readbackLine()], CONFIRMING);
+      if (cmd.cmd === 'skip' && !p.practice) return skipPending(u);
+      // Navigation, hatao, khatam: answer the waiting line first.
+      return speak([line('confirm_first')], CONFIRMING);
+    }
+    const r = parseReply(u.text);
+    log('heard', { kind: 'reply', q: p.q, text: u.text, reply: r, clip_id: u.clipId });
+    applyReply(r, u);
+  }
+
+  // ---- yes/no questions (CONFIRM_ACTION) -----------------------------------
+
+  function act(r, u) {
+    const a = S.action;
+    S.action = null;
+    if (a.kind === 'delete') {
+      if (r !== 'yes') return speak([line('nothing_changed')], LISTENING);
+      S.lines = S.lines.filter((l) => l.id !== a.line.id);
+      log('line_deleted', { id: a.line.id, q: a.line.q, text: a.line.text, clip_id: a.line.clip_id, reply_clip_id: u.clipId, t: examT() });
+      return speak([line('deleted')], LISTENING);
+    }
+    if (a.kind === 'finish') {
+      if (r !== 'yes') return speak([line('nothing_changed')], LISTENING);
+      return finishExam('student', u);
+    }
+    const p = S.pending;
+    if (a.kind === 'write_unknown') {
+      if (r === 'yes') return saveLine(p, u.clipId, { via: 'unknown_command' }); // written exactly
+      log('line_rejected', { q: p.q, text: p.text, clip_id: p.clipId, reply_clip_id: u.clipId, reason: 'not_written', t: examT() });
+      S.pending = null;
+      return speak([line('nothing_changed')], LISTENING);
+    }
+    // write_unsure: sahi hai writes it fully underlined, galat discards it.
+    S.galatStreak = 0;
+    if (r === 'yes') return saveLine({ ...p, unsure: p.words.map((_, i) => i) }, u.clipId, { all_unsure: true });
+    log('line_rejected', { q: p.q, text: p.text, clip_id: p.clipId, reply_clip_id: u.clipId, reason: 'galat', t: examT() });
+    S.pending = null;
+    return speak([line('rejected')], LISTENING);
+  }
+
+  // Galat / 16 s of silence / 3 unclear replies: drop the question.
+  function cancelAction(reason) {
+    const a = S.action;
+    S.action = null;
+    if (a.kind === 'write_unsure' || a.kind === 'write_unknown') {
+      const p = S.pending;
+      log('line_rejected', { q: p.q, text: p.text, clip_id: p.clipId, reason: a.kind === 'write_unsure' ? reason : 'not_written', t: examT() });
+      S.pending = null;
+      if (a.kind === 'write_unsure') {
+        S.galatStreak = 0;
+        return speak([line('gave_up')], LISTENING);
+      }
+    }
+    speak([line('nothing_changed')], LISTENING);
+  }
+
+  function actionUnclear(key) {
+    const a = S.action;
+    a.tries++;
+    out({ type: 'beep', kind: 'error' });
+    if (a.tries >= cfg.maxTries) return cancelAction('unclear');
+    speak([line(key)], CONFIRM_ACTION);
+  }
+
+  function onActionReply(u) {
+    const cmd = parseCommand(u.text);
+    if (cmd) {
+      if (cmd.cmd === 'unknown') {
+        const r = parseReply(cmd.arg);
+        log('heard', { kind: 'reply', q: S.q, text: u.text, reply: r, clip_id: u.clipId });
+        if (r === 'yes' || r === 'no') return act(r, u);
+        return actionUnclear(r === 'unclear' ? 'ask_reply' : 'confirm_action_first');
+      }
+      logCommand(cmd, u);
+      if (INFO_CMDS.has(cmd.cmd)) return speak([...infoLines(cmd, true), actionLine()], CONFIRM_ACTION);
+      return speak([line('confirm_action_first')], CONFIRM_ACTION);
+    }
+    const r = parseReply(u.text);
+    log('heard', { kind: 'reply', q: S.q, text: u.text, reply: r, clip_id: u.clipId });
+    if (r === 'yes' || r === 'no') return act(r, u);
+    actionUnclear(r === 'long' ? 'confirm_action_first' : 'ask_reply');
+  }
+
+  // ---- Kalam commands -----------------------------------------------------
+
+  // Lines for the commands that only inform. `reask` = a waiting question
+  // will be asked right after, so "phir se bolo" needs nothing extra.
+  function infoLines(cmd, reask = false) {
+    switch (cmd.cmd) {
+      case 'help':
+        return [line('help')];
+      case 'repeat':
+        if (reask) return [];
+        return [S.lastSpeech ? line('repeat', { text: S.lastSpeech }) : questionLine()];
+      case 'where':
+        return [line('where', { n: S.q, total: S.total }), countLine(S.q)];
+      case 'read':
+        return [readLine(S.q)];
+      case 'time':
+        return [timeLine()];
+      case 'repeat_question':
+        return [questionLine()];
+      case 'slower':
+      case 'faster': {
+        const next = round1(S.rate + (cmd.cmd === 'slower' ? -0.2 : 0.2));
+        if (next < 0.8 - 1e-9 || next > 1.4 + 1e-9) return [line('rate_limit')];
+        S.rate = next;
+        return [line(cmd.cmd)];
+      }
+      case 'lang':
+        S.lang = cmd.arg === 'en' ? 'en' : 'hi';
+        return [line(S.lang === 'en' ? 'lang_en' : 'lang_hi')];
+      default:
+        return [];
+    }
+  }
+
+  function goQuestion(n) {
+    S.q = n;
+    S.question = S.questions[n - 1];
+    S.galatStreak = 0;
+    log('question', { q: n, text: S.question, t: examT() });
+    const lines = [questionLine()];
+    if (linesOf(n).length) lines.push(countLine(n));
+    speak(lines, LISTENING);
+  }
+
+  function onCommand(cmd, u) {
+    if (cmd.cmd === 'unknown') {
+      // "Kalam" heard but no command: maybe it is her answer ("Column ...").
+      setPending(u);
+      S.action = { kind: 'write_unknown', tries: 0 };
+      log('heard', { kind: 'unknown_command', q: S.q, text: u.text, unsure: S.pending.unsure, clip_id: u.clipId, t: examT() });
+      return speak([actionLine()], CONFIRM_ACTION);
+    }
+    logCommand(cmd, u);
+    switch (cmd.cmd) {
+      case 'delete': {
+        const ls = linesOf(S.q);
+        if (!ls.length) return speak([line('no_line_to_delete')], LISTENING);
+        S.action = { kind: 'delete', line: ls[ls.length - 1], tries: 0 };
+        return speak([actionLine()], CONFIRM_ACTION);
+      }
+      case 'finish':
+        S.action = { kind: 'finish', tries: 0 };
+        return speak([actionLine()], CONFIRM_ACTION);
+      case 'next':
+        return S.q >= S.total ? speak([line('last_question')], LISTENING) : goQuestion(S.q + 1);
+      case 'prev':
+        return S.q <= 1 ? speak([line('first_question')], LISTENING) : goQuestion(S.q - 1);
+      case 'goto':
+        if (Number.isInteger(cmd.arg) && cmd.arg >= 1 && cmd.arg <= S.total) return goQuestion(cmd.arg);
+        return speak([line('no_such_question', { n: cmd.arg, total: S.total })], LISTENING);
+      case 'skip':
+        return speak([line('nothing_pending')], LISTENING);
+      default:
+        return speak(infoLines(cmd), LISTENING);
+    }
+  }
+
+  // ---- events -------------------------------------------------------------
+
+  function onUtterance(ev) {
+    const u = {
+      text: String(ev.text ?? '').trim(),
+      words: Array.isArray(ev.words) ? ev.words : [],
+      unsure: Array.isArray(ev.unsure) ? ev.unsure : null,
+      clipId: ev.clipId ?? ev.clip_id ?? null,
+    };
+    if (S.name === FINISHED) {
+      if (u.text) log('heard', { kind: 'late', text: u.text, clip_id: u.clipId });
+      return;
+    }
+    if (!LISTEN_STATES.has(S.name)) return; // speaking, paused, setup: ignore
+    S.silenceActed = false;
+    if (!u.text) return out({ type: 'listen', mode: S.listenMode }); // dropped audio: silent restart
+    if (S.name === PRACTICE) return onPractice(u);
+    if (S.name === LISTENING) return onAnswer(u);
+    if (S.name === CONFIRMING) return onReply(u);
+    return onActionReply(u);
+  }
+
+  // `ms` = how long she has been quiet since this listen began or her last
+  // speech ended. Thinking pauses while answering never prompt her.
+  function onSilence(ev) {
+    const ms = Number(ev.ms) || 0;
+    if (S.silenceActed) return;
+    if (S.name === LISTENING) {
+      if (ms >= cfg.pauseMs && S.pendingWarning != null && S.timer.running) {
+        S.silenceActed = true;
+        speak([], LISTENING); // speaks the waiting warning
+      }
+    } else if (S.name === CONFIRMING) {
+      if (ms >= cfg.replySilenceMs) {
+        S.silenceActed = true;
+        log('heard', { kind: 'reply', q: S.pending.q, text: '', reply: 'silence', clip_id: null });
+        replyUnclear('ask_reply');
+      }
+    } else if (S.name === CONFIRM_ACTION) {
+      if (ms >= cfg.actionSilenceMs) {
+        S.silenceActed = true;
+        cancelAction('silence');
+      }
+    } else if (S.name === PRACTICE) {
+      if (ms >= cfg.practiceSilenceMs) {
+        S.silenceActed = true;
+        S.practice.nudges++;
+        if (S.practice.nudges >= 2) {
+          if (S.practice.step === 'command') return beginExam([line('practice_skip'), line('exam_start')]);
+          return practiceNext([line('practice_skip')]);
+        }
+        speak([practicePrompt()], PRACTICE);
+      }
+    }
+  }
+
+  // Invigilator pause (Esc). reason 'mic' | 'network' picks the matching line.
+  function onPause(ev) {
+    if (!(LISTEN_STATES.has(S.name) || S.name === SPEAKING)) return;
+    S.pausedFrom = S.name === SPEAKING ? S.after : S.name;
+    S.name = PAUSED;
+    S.after = null;
+    S.listenMode = null;
+    S.waitingFor = 'resume';
+    log('paused', { reason: ev.reason || 'invigilator', q: S.q, t: examT() });
+    const key = ev.reason === 'mic' ? 'mic_missing' : ev.reason === 'network' ? 'net_paused' : 'paused';
+    const l = line(key);
+    out({ type: 'say', key, text: l.text, lang: S.lang, rate: S.rate });
+  }
+
+  function onResume() {
+    if (S.name !== PAUSED) return;
+    const to = S.pausedFrom || LISTENING;
+    S.pausedFrom = null;
+    if (S.lastNow != null) S.timer.lastTick = S.lastNow; // the pause is not exam time
+    log('resumed', { q: S.q, t: examT() });
+    const lines = [line('resumed')];
+    if (to === CONFIRMING) lines.push(readbackLine());
+    else if (to === CONFIRM_ACTION) lines.push(actionLine());
+    else if (to === PRACTICE) lines.push(practicePrompt());
+    else lines.push(line('resume_at', { n: S.q }));
+    speak(lines, to);
+  }
+
+  function step(ev) {
+    fx = [];
+    if (!ev || typeof ev.type !== 'string') return fx;
+    if (ev.type !== 'tick' && typeof ev.now === 'number') S.lastNow = ev.now;
+    switch (ev.type) {
+      case 'start': onStart(ev); break;
+      case 'calibrated': onCalibrated(ev); break;
+      case 'tts_done': onTtsDone(ev); break;
+      case 'utterance': onUtterance(ev); break;
+      case 'silence': onSilence(ev); break;
+      case 'tick': onTick(ev); break;
+      case 'pause': onPause(ev); break;
+      case 'resume': onResume(ev); break;
+      default: break;
+    }
+    if (fx.length && !fx.some((e) => e.type === 'render')) fx.push({ type: 'render' });
+    return fx;
+  }
+
+  return {
+    get state() {
+      return S;
+    },
+    step,
+  };
+}

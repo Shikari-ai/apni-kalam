@@ -1,0 +1,591 @@
+// Tests for the pure parts of web/audio.js, web/pcm-worklet.js and web/engines.js.
+// Run: node --test tests/
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  createVad, createAudio, frameDb, percentile, encodeWav, parseWav, beepPlan, beepDuration, levelToUnit,
+  SAMPLE_RATE, FRAME_SAMPLES,
+} from '../web/audio.js';
+import { Resampler } from '../web/pcm-worklet.js';
+import {
+  splitRuns, splitSentences, unsureMask, browserResult, pickVoice, backoffDelay, normalizeResult,
+  wavDuration, statusPills, serverTranscribe, checkHealth, configureEngines, engineInfo, createSTT,
+  createTTS, stopHealthPolling,
+} from '../web/engines.js';
+
+// ---------------------------------------------------------------- signal helpers (16 kHz)
+
+function rng(seed = 1) { // mulberry32: deterministic noise
+  return () => {
+    seed |= 0; seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const N = (ms, sr = SAMPLE_RATE) => Math.round((ms / 1000) * sr);
+function noise(ms, db, seed = 7) {
+  const r = rng(seed);
+  const a = 10 ** (db / 20) * Math.sqrt(3); // uniform noise with this RMS
+  return Float32Array.from({ length: N(ms) }, () => (r() * 2 - 1) * a);
+}
+function tone(ms, db, freq = 300, sr = SAMPLE_RATE) {
+  const a = 10 ** (db / 20) * Math.SQRT2;
+  return Float32Array.from({ length: N(ms, sr) }, (_, i) => a * Math.sin((2 * Math.PI * freq * i) / sr));
+}
+function cat(...parts) {
+  const out = new Float32Array(parts.reduce((n, p) => n + p.length, 0));
+  let off = 0;
+  for (const p of parts) { out.set(p, off); off += p.length; }
+  return out;
+}
+/** Push samples through a VAD in 20 ms frames; returns all events. */
+function run(vad, samples, gated = false) {
+  const events = [];
+  for (let i = 0; i + FRAME_SAMPLES <= samples.length; i += FRAME_SAMPLES) {
+    events.push(...vad.push(samples.subarray(i, i + FRAME_SAMPLES), gated));
+  }
+  return events;
+}
+const ofType = (events, type) => events.filter((e) => e.type === type);
+const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg}: ${a} not within ${tol} of ${b}`);
+const rms = (x) => Math.sqrt(x.reduce((s, v) => s + v * v, 0) / x.length);
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ---------------------------------------------------------------- helpers
+
+test('frameDb measures RMS level in dBFS', () => {
+  near(frameDb(tone(20, -20)), -20, 0.2, 'tone');
+  near(frameDb(noise(20, -50)), -50, 1.5, 'noise');
+  assert.equal(frameDb(new Float32Array(320)), -140);
+  assert.equal(percentile([5, 1, 3, 2, 4], 0), 1);
+  assert.equal(percentile([5, 1, 3, 2, 4], 50), 3);
+  assert.equal(percentile([5, 1, 3, 2, 4], 100), 5);
+  assert.equal(levelToUnit(-100), 0);
+  assert.equal(levelToUnit(0), 1);
+});
+
+test('encodeWav writes a 16 kHz mono PCM16 WAV that parseWav reads back', () => {
+  const x = cat(tone(100, -6), Float32Array.of(1, -1, 2, -2)); // also clips out-of-range values
+  const wav = encodeWav(x, 16000);
+  assert.equal(wav.byteLength, 44 + x.length * 2);
+  const v = new DataView(wav);
+  assert.equal(v.getUint32(24, true), 16000);
+  assert.equal(v.getUint16(22, true), 1);
+  assert.equal(v.getUint16(34, true), 16);
+  const back = parseWav(wav);
+  assert.equal(back.sampleRate, 16000);
+  assert.equal(back.channels.length, 1);
+  assert.equal(back.channels[0].length, x.length);
+  for (let i = 0; i < x.length - 4; i++) near(back.channels[0][i], x[i], 1 / 16000, 'sample ' + i);
+  near(back.channels[0][x.length - 2], 1, 0.001, 'clipped +');
+  near(back.channels[0][x.length - 1], -1, 0.001, 'clipped -');
+  assert.throws(() => parseWav(new ArrayBuffer(8)));
+  near(wavDuration(encodeWav(new Float32Array(16000))), 1, 1e-9, 'wavDuration');
+});
+
+// ---------------------------------------------------------------- resampler (pcm-worklet.js)
+
+test('Resampler 48k -> 16k keeps a 1 kHz tone and its level', () => {
+  const rs = new Resampler(48000, 16000);
+  const x = tone(1000, -10, 1000, 48000);
+  let out = [];
+  for (let i = 0; i < x.length; i += 128) out.push(rs.push(x.subarray(i, i + 128))); // worklet-sized blocks
+  out = cat(...out);
+  near(out.length, 16000, 20, 'length');
+  const mid = out.subarray(2000, 14000);
+  near(20 * Math.log10(rms(mid)), -10, 0.15, 'level');
+  // Same output whether fed in blocks or at once.
+  const whole = new Resampler(48000, 16000).push(x);
+  for (let i = 0; i < Math.min(whole.length, out.length); i += 97) near(out[i], whole[i], 1e-5, 'block ' + i);
+});
+
+test('Resampler 44.1k -> 16k works and removes content above 8 kHz', () => {
+  const ok = new Resampler(44100, 16000).push(tone(1000, -10, 440, 44100));
+  near(ok.length, 16000, 30, 'length');
+  near(20 * Math.log10(rms(ok.subarray(2000, 14000))), -10, 0.2, '440 Hz level');
+  // 12 kHz would alias to 4 kHz without the low-pass filter; it must be gone (> 40 dB down).
+  const alias = new Resampler(48000, 16000).push(tone(1000, -10, 12000, 48000));
+  assert.ok(20 * Math.log10(rms(alias.subarray(2000, 14000))) < -50, 'aliasing suppressed');
+  assert.equal(new Resampler(16000, 16000).push(Float32Array.of(0.5)).length, 1);
+});
+
+// ---------------------------------------------------------------- VAD
+
+test('calibrate measures the noise floor (quietest 10 %)', () => {
+  const vad = createVad();
+  vad.calibrate(1000);
+  const ev = run(vad, noise(1200, -55));
+  const cal = ofType(ev, 'calibrated');
+  assert.equal(cal.length, 1);
+  near(cal[0].floorDb, -55, 2, 'floor');
+  assert.equal(cal[0].noisy, false);
+  near(vad.thresholds().start, cal[0].floorDb + 10, 1e-9, 'start = floor + 10 dB');
+});
+
+test('an utterance: start at floor+10 dB, 300 ms pre-roll, ends after 1500 ms quiet', () => {
+  const vad = createVad();
+  vad.calibrate(500);
+  run(vad, noise(600, -55));
+  vad.arm({ mode: 'answer' });
+  const ev = run(vad, cat(noise(500, -55, 2), tone(1000, -25), noise(2000, -55, 3)));
+  assert.equal(ofType(ev, 'start').length, 1);
+  const ends = ofType(ev, 'end');
+  assert.equal(ends.length, 1);
+  const e = ends[0];
+  assert.equal(e.reason, 'silence');
+  assert.equal(e.mode, 'answer');
+  near(e.prerollMs, 300, 1, 'pre-roll');
+  near(e.speechMs, 1000, 20, 'speech');
+  near(e.ms, 300 + 1000 + 300, 25, 'clip = pre-roll + speech + 300 ms tail');
+  near(e.totalMs, 300 + 1000 + 1500, 25, 'ended after 1500 ms of quiet');
+  // The pre-roll is the quiet just before; the speech follows it.
+  assert.ok(frameDb(e.samples.subarray(0, 320)) < -50, 'pre-roll is quiet');
+  assert.ok(frameDb(e.samples.subarray(N(320), N(340))) > -30, 'speech after pre-roll');
+  assert.equal(vad.armed, false, 'one utterance per listen');
+  // More speech without a new arm() is ignored.
+  assert.equal(ofType(run(vad, cat(tone(600, -25), noise(2000, -55))), 'start').length, 0);
+});
+
+test('thinking pauses shorter than endMs do not split a sentence; endMs is configurable', () => {
+  const vad = createVad();
+  vad.setFloor(-55);
+  vad.arm();
+  const ev = run(vad, cat(tone(500, -25), noise(1000, -55), tone(500, -25), noise(1700, -55)));
+  const ends = ofType(ev, 'end');
+  assert.equal(ends.length, 1);
+  near(ends[0].speechMs, 2000, 25, 'both parts in one utterance');
+
+  vad.arm({ endMs: 800 });
+  const ev2 = run(vad, cat(tone(500, -25), noise(1000, -55)));
+  assert.equal(ofType(ev2, 'end').length, 1);
+  const e2 = ofType(ev2, 'end')[0];
+  near(e2.totalMs - e2.prerollMs, 500 + 800, 25, 'ends after 800 ms');
+});
+
+test('blips shorter than 250 ms are ignored and listening continues', () => {
+  const vad = createVad();
+  vad.setFloor(-55);
+  vad.arm({ mode: 'reply' });
+  const ev = run(vad, cat(tone(120, -20), noise(1700, -55)));
+  assert.equal(ofType(ev, 'blip').length, 1);
+  assert.equal(ofType(ev, 'end').length, 0);
+  assert.equal(vad.armed, true);
+  // A short real reply ("haan", ~300 ms) still counts.
+  const ev2 = run(vad, cat(tone(300, -25), noise(1700, -55)));
+  assert.equal(ofType(ev2, 'end').length, 1);
+  assert.equal(ofType(ev2, 'end')[0].mode, 'reply');
+});
+
+test('an utterance is capped at 30 s', () => {
+  const vad = createVad();
+  vad.setFloor(-55);
+  vad.arm();
+  const ev = run(vad, tone(31000, -25));
+  const ends = ofType(ev, 'end');
+  assert.equal(ends.length, 1);
+  assert.equal(ends[0].reason, 'max');
+  near(ends[0].totalMs, 30000, 20, '30 s');
+});
+
+test('echo gate: gated frames never start speech and clear the pre-roll', () => {
+  const vad = createVad();
+  vad.setFloor(-55);
+  vad.arm();
+  assert.equal(run(vad, tone(2000, -15), true).length, 0, 'our own loud playback is ignored');
+  // 100 ms un-gated quiet, then speech: the pre-roll holds only those 100 ms, not the playback.
+  const ev = run(vad, cat(noise(100, -55), tone(600, -25), noise(1600, -55)));
+  const e = ofType(ev, 'end')[0];
+  assert.ok(e);
+  near(e.prerollMs, 100, 1, 'pre-roll after the gate');
+  // Speech cut by playback is kept (reason gated) if long enough.
+  vad.arm();
+  run(vad, tone(600, -25));
+  const g = run(vad, tone(100, -15), true);
+  assert.equal(ofType(g, 'end')[0].reason, 'gated');
+});
+
+test('silence events every 500 ms while waiting; gated time does not count', () => {
+  const vad = createVad();
+  vad.setFloor(-55);
+  vad.arm({ mode: 'reply' });
+  const ev = ofType(run(vad, noise(2100, -55)), 'silence');
+  assert.deepEqual(ev.map((e) => e.ms), [500, 1000, 1500, 2000]);
+  run(vad, noise(200, -55), true); // playback (a re-ask) restarts the count
+  assert.deepEqual(ofType(run(vad, noise(600, -55)), 'silence').map((e) => e.ms), [500]);
+  vad.disarm();
+  assert.equal(ofType(run(vad, noise(1000, -55)), 'silence').length, 0, 'no silence events when not listening');
+});
+
+test('push-to-talk: startNow/endNow ignore level and survive the gate tail', () => {
+  const vad = createVad();
+  vad.setFloor(-55);
+  const ev = vad.startNow({ mode: 'answer' });
+  assert.equal(ev[0].type, 'start');
+  run(vad, noise(200, -55), true); // gate tail after Space stopped the read-back
+  run(vad, cat(noise(2000, -55), tone(300, -25), noise(2000, -55)));
+  assert.equal(vad.speaking, true, 'silence does not end a push-to-talk turn');
+  const end = vad.endNow();
+  assert.equal(end[0].type, 'end');
+  assert.equal(end[0].reason, 'forced');
+  near(end[0].ms, 4300, 25, 'everything kept');
+});
+
+test('noise floor adapts and flags a noisy room', () => {
+  const vad = createVad();
+  vad.calibrate(500);
+  run(vad, noise(600, -60));
+  near(vad.floorDb, -60, 2, 'quiet room');
+  const ev = run(vad, noise(12000, -30, 9));
+  near(vad.floorDb, -30, 2, 'floor follows the louder room');
+  assert.equal(ofType(ev, 'noisy').length, 1);
+  assert.equal(vad.noisy, true);
+  run(vad, noise(12000, -60, 5));
+  assert.equal(vad.noisy, false);
+});
+
+test('a silent room still needs a real voice level to start (-60 dBFS minimum)', () => {
+  const vad = createVad();
+  vad.setFloor(-90);
+  vad.arm();
+  assert.equal(ofType(run(vad, tone(500, -65)), 'start').length, 0);
+  assert.equal(ofType(run(vad, tone(500, -50)), 'start').length, 1);
+});
+
+// ---------------------------------------------------------------- earcons
+
+test('beep plans match the spec', () => {
+  const listen = beepPlan('listen');
+  assert.equal(listen[0].f0, 600);
+  assert.equal(listen[0].f1, 900);
+  assert.equal(beepPlan('saved')[0].f0, 880);
+  near(beepDuration(beepPlan('saved')), 0.15, 1e-9, 'saved 150 ms');
+  const err = beepPlan('error');
+  assert.equal(err.length, 2);
+  assert.ok(err.every((b) => b.f0 === 220));
+  near(beepDuration(beepPlan('tick')), 0.03, 1e-9, 'tick 30 ms');
+  assert.equal(beepPlan('tick')[0].f0, 1000);
+  assert.ok(beepPlan('tick')[0].gain < listen[0].gain, 'tick is soft');
+  assert.deepEqual(beepPlan('nope'), []);
+});
+
+// ---------------------------------------------------------------- createAudio with a fake AudioContext
+
+class FakeParam {
+  constructor(v) { this.value = v; }
+  setValueAtTime() {}
+  linearRampToValueAtTime() {}
+  exponentialRampToValueAtTime() {}
+}
+class FakeNode { connect() {} disconnect() {} }
+class FakeCtx {
+  constructor() { this.state = 'running'; this.sampleRate = 48000; this.destination = new FakeNode(); this.t0 = performance.now(); this.log = []; }
+  get currentTime() { return (performance.now() - this.t0) / 1000; }
+  createGain() { const n = new FakeNode(); n.gain = new FakeParam(1); return n; }
+  createBuffer(ch, len, sr) {
+    const data = Array.from({ length: ch }, () => new Float32Array(len));
+    return { duration: len / sr, numberOfChannels: ch, length: len, sampleRate: sr, getChannelData: (i) => data[i] };
+  }
+  async decodeAudioData(ab) {
+    const w = parseWav(ab);
+    return this.createBuffer(w.channels.length, w.channels[0].length, w.sampleRate);
+  }
+  createBufferSource() {
+    const n = new FakeNode();
+    n.playbackRate = new FakeParam(1);
+    n.start = () => {
+      this.log.push({ type: 'wav', at: performance.now() });
+      n.t = setTimeout(() => n.onended && n.onended(), n.buffer.duration * 1000);
+    };
+    n.stop = () => { clearTimeout(n.t); setTimeout(() => n.onended && n.onended(), 0); };
+    return n;
+  }
+  createOscillator() {
+    const n = new FakeNode();
+    n.frequency = new FakeParam(440);
+    n.start = () => this.log.push({ type: 'osc', at: performance.now() });
+    n.stop = (t) => {
+      clearTimeout(n.t);
+      const ms = t === undefined ? 0 : Math.max(0, (t - this.currentTime) * 1000);
+      n.t = setTimeout(() => n.onended && n.onended(), ms);
+    };
+    return n;
+  }
+  async resume() { this.state = 'running'; }
+  async close() { this.state = 'closed'; }
+}
+
+function fakeAudio(extra = {}) {
+  const got = { utterances: [], mic: [], levels: 0, errors: [] };
+  const audio = createAudio({
+    createContext: () => new FakeCtx(),
+    onUtterance: (c) => got.utterances.push(c),
+    onLevel: () => { got.levels++; },
+    onError: (e) => got.errors.push(e.code),
+    ...extra,
+  });
+  audio.on('mic', (open, reason) => got.mic.push([open, reason]));
+  audio.vad.setFloor(-55);
+  return { audio, got };
+}
+
+test('createAudio: fed audio becomes a clip with a 16 kHz WAV', async () => {
+  const { audio, got } = fakeAudio();
+  await audio.listen({ mode: 'reply' }); // no real mic in node: the error is reported, the VAD still runs
+  assert.ok(got.errors.includes('mic_unsupported'));
+  audio.feed(cat(noise(400, -55), tone(700, -25), noise(1600, -55)));
+  assert.equal(got.utterances.length, 1);
+  const clip = got.utterances[0];
+  assert.equal(clip.mode, 'reply');
+  assert.equal(clip.sampleRate, 16000);
+  assert.equal(clip.reason, 'silence');
+  near(clip.ms, 1300, 25, 'clip length');
+  const w = parseWav(clip.wav);
+  assert.equal(w.sampleRate, 16000);
+  assert.equal(w.channels[0].length, clip.samples.length);
+  assert.ok(got.levels > 0, 'level meter fed');
+  assert.deepEqual(got.mic, [[true, 'open'], [false, 'utterance']]);
+  audio.close();
+});
+
+test('createAudio: playback gates the mic until 300 ms after its exact end', async () => {
+  const { audio, got } = fakeAudio();
+  await audio.listen();
+  const wav = encodeWav(new Float32Array(N(200)), 16000); // 200 ms
+  const t0 = performance.now();
+  const p = audio.playWav(wav);
+  assert.equal(audio.state.gated, true);
+  audio.feed(cat(tone(600, -20), noise(1600, -55))); // the app's own voice in the mic
+  assert.equal(got.utterances.length, 0, 'nothing heard while playing');
+  assert.equal(await p, 'ended');
+  const took = performance.now() - t0;
+  assert.ok(took >= 190 && took < 450, 'resolved at the end of the WAV (' + took + ' ms)');
+  audio.feed(cat(tone(600, -20), noise(1600, -55))); // inside the 300 ms tail
+  assert.equal(got.utterances.length, 0, 'still gated in the tail');
+  await wait(330);
+  assert.equal(audio.state.gated, false);
+  audio.feed(cat(noise(100, -55), tone(600, -25), noise(1600, -55)));
+  assert.equal(got.utterances.length, 1, 'heard after the tail');
+  assert.ok(got.mic.some(([open, r]) => !open && r === 'gated'), 'mic reported closed while playing');
+  audio.close();
+});
+
+test('createAudio: one playback queue, in order; stopPlayback cuts it', async () => {
+  const { audio } = fakeAudio();
+  const order = [];
+  const a = audio.playWav(encodeWav(new Float32Array(N(150)), 16000)).then((r) => order.push(['wav', r]));
+  const b = audio.beep('listen').then((r) => order.push(['beep', r]));
+  await Promise.all([a, b]);
+  assert.deepEqual(order, [['wav', 'ended'], ['beep', 'ended']]);
+
+  const long = audio.playWav(encodeWav(new Float32Array(N(3000)), 16000));
+  const queued = audio.beep('saved');
+  await wait(50);
+  assert.equal(audio.stopPlayback(), 2);
+  assert.equal(await long, 'stopped');
+  assert.equal(await queued, 'stopped');
+  assert.equal(await audio.playWav(Promise.reject(new Error('fetch failed'))), 'failed');
+  audio.close();
+});
+
+test('createAudio: hold() gates the mic for outside sounds (browser speech)', async () => {
+  const { audio, got } = fakeAudio();
+  await audio.listen();
+  const release = audio.hold();
+  audio.feed(cat(tone(600, -20), noise(1600, -55)));
+  assert.equal(got.utterances.length, 0);
+  release();
+  await wait(330);
+  audio.feed(cat(noise(100, -55), tone(600, -25), noise(1600, -55)));
+  assert.equal(got.utterances.length, 1);
+  audio.close();
+});
+
+// ---------------------------------------------------------------- engines: pure helpers
+
+test('splitRuns sends Devanagari to Hindi and Latin to English', () => {
+  assert.deepEqual(splitRuns('मैंने लिखा: Photosynthesis में पौधे 2 बार। सही है?'), [
+    { lang: 'hi', text: 'मैंने लिखा:' },
+    { lang: 'en', text: 'Photosynthesis' },
+    { lang: 'hi', text: 'में पौधे 2 बार। सही है?' },
+  ]);
+  assert.deepEqual(splitRuns('15 minute left'), [{ lang: 'en', text: '15 minute left' }]);
+  assert.deepEqual(splitRuns('42'), [{ lang: 'hi', text: '42' }]);
+  assert.deepEqual(splitRuns(''), []);
+});
+
+test('splitSentences keeps parts short for browser voices', () => {
+  assert.deepEqual(splitSentences('एक। दो? Three.'), ['एक।', 'दो?', 'Three.']);
+  const long = Array.from({ length: 60 }, (_, i) => 'word' + i).join(' ');
+  const parts = splitSentences(long, 100);
+  assert.ok(parts.length > 1 && parts.every((p) => p.length <= 101));
+  assert.equal(parts.join(' '), long);
+});
+
+test('unsureMask marks only the words an alternative disagrees with', () => {
+  const top = 'paudhe dhoop se khana banate hain'.split(' ');
+  assert.deepEqual(unsureMask(top, [['paudhe', 'dhup', 'se', 'khana', 'banate', 'hain']]), [false, true, false, false, false, false]);
+  // An inserted word in the alternative does not mark the rest.
+  assert.deepEqual(unsureMask(top, [['ye', 'paudhe', 'dhoop', 'se', 'khana', 'banate', 'hain']]), [false, false, false, false, false, false]);
+  assert.deepEqual(unsureMask(['Sahi', 'hai.'], [['sahi', 'hai']]), [false, false], 'case and punctuation ignored');
+});
+
+test('browserResult maps Web Speech confidence to word p', () => {
+  const r = browserResult([
+    { at: 1, alts: [{ t: 'paudhe dhoop se', c: 0.92 }, { t: 'paudhe dhup se', c: 0 }] },
+    { at: 2, alts: [{ t: ' khana banate', c: 0 }] },
+  ], { durationSec: 2, lang: 'hi' });
+  assert.equal(r.text, 'paudhe dhoop se khana banate');
+  assert.deepEqual(r.words.map((w) => w.p), [0.92, 0.5, 0.92, 0.9, 0.9]);
+  assert.equal(r.words[0].start, 0);
+  assert.equal(r.words[4].end, 2);
+  assert.equal(r.dropped, false);
+  const low = browserResult([{ alts: [{ t: 'kuch bhi', c: 0.4 }] }]);
+  assert.ok(low.words.every((w) => w.p < 0.6), 'low confidence marks the whole sentence');
+  const none = browserResult([]);
+  assert.equal(none.text, '');
+  assert.equal(none.dropped, true);
+  assert.equal(none.drop_reason, 'no_speech');
+});
+
+test('pickVoice prefers on-device, then Indian voices', () => {
+  const list = [
+    { name: 'Google US English', lang: 'en-US', localService: false },
+    { name: 'Microsoft David', lang: 'en-US', localService: true },
+    { name: 'Google हिन्दी', lang: 'hi-IN', localService: false },
+    { name: 'Microsoft Heera', lang: 'en-IN', localService: true },
+  ];
+  assert.equal(pickVoice('en', list).name, 'Microsoft Heera');
+  assert.equal(pickVoice('hi', list).name, 'Google हिन्दी');
+  assert.equal(pickVoice('hi', list.slice(0, 2)), null);
+});
+
+test('backoff, normalizeResult and status pills', () => {
+  assert.deepEqual([1, 2, 3, 4, 5].map((a) => backoffDelay(a)), [1000, 2000, 4000, 5000, 5000]);
+  const n = normalizeResult({ text: ' Sahi hai', words: [{ w: 'Sahi', p: 0.9, start: 0, end: 0.4 }] });
+  assert.equal(n.text, ' Sahi hai', 'text never edited');
+  assert.equal(n.dropped, false);
+  assert.equal(n.no_speech_prob, 0);
+  assert.deepEqual(normalizeResult(null).words, []);
+
+  const base = { checked: true, server: true, stt: { kind: 'server', ready: true }, tts: { kind: 'server', engine: 'piper', hindi: 'ready', english: 'fallback' } };
+  assert.deepEqual(statusPills(base, 'hi').map((p) => p.text), ['Offline ear: ready', 'Voice: Hindi ready', 'Internet: not needed']);
+  assert.equal(statusPills(base, 'en')[1].text, 'Voice: English fallback');
+  assert.equal(statusPills({ ...base, stt: { kind: 'server', ready: false } })[0].text, 'Offline ear: loading');
+  const web = { checked: true, server: false, stt: { kind: 'browser', ready: true }, tts: { hindi: 'none', english: 'none' } };
+  assert.deepEqual(statusPills(web).map((p) => p.state), ['wait', 'bad', 'wait']);
+});
+
+// ---------------------------------------------------------------- engines: server calls (fetch mocked)
+
+const realFetch = globalThis.fetch;
+function mockFetch(handler) {
+  const calls = [];
+  globalThis.fetch = async (url, init = {}) => {
+    calls.push({ url: String(url), init });
+    return handler(String(url), init, calls.length);
+  };
+  return calls;
+}
+const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+const HEALTH = {
+  ok: true, version: '0.1.0',
+  asr: { ready: true, model: 'small', loading: false, error: null },
+  tts: { ready: true, engine: 'piper', voices: { hi: 'hi_IN-pratham', en: 'en_US-lessac' } },
+};
+
+test('server STT waits through 503 asr_loading and tells the caller', async () => {
+  const calls = mockFetch((url, init, n) => (n <= 2 ? json(503, { error: 'asr_loading' }) : json(200, {
+    text: 'सही है', words: [{ w: 'सही', p: 0.95, start: 0, end: 0.3 }, { w: 'है', p: 0.9, start: 0.3, end: 0.5 }],
+    lang: 'hi', duration: 0.8, ms: 120, dropped: false, drop_reason: null, no_speech_prob: 0.01, avg_logprob: -0.2,
+  })));
+  const waits = [];
+  const wav = encodeWav(new Float32Array(N(800)));
+  const r = await serverTranscribe(wav, { lang: 'hi', mode: 'reply', prompt: 'प्रकाश संश्लेषण', onWait: (w) => waits.push(w), backoffMs: 1 });
+  assert.equal(r.text, 'सही है');
+  assert.equal(r.words.length, 2);
+  assert.equal(r.engine, 'server');
+  assert.deepEqual(waits.map((w) => [w.reason, w.attempt]), [['asr_loading', 1], ['asr_loading', 2]]);
+  const u = new URL(calls[0].url, 'http://x');
+  assert.equal(u.pathname, '/api/stt');
+  assert.equal(u.searchParams.get('lang'), 'hi');
+  assert.equal(u.searchParams.get('mode'), 'reply');
+  assert.equal(u.searchParams.get('prompt'), 'प्रकाश संश्लेषण');
+  assert.equal(calls[0].init.headers['Content-Type'], 'audio/wav');
+  assert.equal(calls[0].init.body.size, wav.byteLength);
+
+  mockFetch(() => json(503, { error: 'asr_loading' }));
+  await assert.rejects(serverTranscribe(wav, { maxWaitMs: 30, backoffMs: 5 }), (e) => e.code === 'asr_loading');
+
+  mockFetch(() => { throw new TypeError('connection refused'); });
+  await assert.rejects(serverTranscribe(wav, { backoffMs: 1 }), (e) => e.code === 'network');
+
+  mockFetch(() => json(500, { error: 'boom' }));
+  await assert.rejects(serverTranscribe(wav, { backoffMs: 1 }), (e) => e.code === 'http_500');
+  globalThis.fetch = realFetch;
+});
+
+test('engines pick the server when /api/health answers, else the browser (none in node)', async () => {
+  configureEngines({ apiBase: '', pollMs: 10 });
+  mockFetch((url) => (url.endsWith('/api/health') ? new Response('Not found', { status: 404 }) : json(500, {})));
+  await checkHealth({ force: true });
+  assert.equal(engineInfo.server, false);
+  assert.equal(engineInfo.stt.kind, 'none', 'node has no SpeechRecognition');
+  assert.equal(statusPills()[0].text, 'Ear: not available');
+
+  const calls = mockFetch((url) => (url.endsWith('/api/health') ? json(200, HEALTH) : json(200, { text: 'haan', words: [] })));
+  await checkHealth({ force: true });
+  assert.equal(engineInfo.server, true);
+  assert.equal(engineInfo.stt.kind, 'server');
+  assert.equal(engineInfo.tts.hindi, 'ready');
+  assert.deepEqual(statusPills(engineInfo, 'hi').map((p) => p.text), ['Offline ear: ready', 'Voice: Hindi ready', 'Internet: not needed']);
+
+  const stt = createSTT();
+  assert.equal(await stt.ready, 'server');
+  const clip = { wav: encodeWav(new Float32Array(N(500))), ms: 500, startedAt: Date.now() };
+  const r = await stt.transcribe(clip, { lang: 'en', mode: 'command' });
+  assert.equal(r.text, 'haan');
+  const sttCall = calls.find((c) => c.url.includes('/api/stt'));
+  assert.ok(sttCall.url.includes('lang=en') && sttCall.url.includes('mode=command'));
+  globalThis.fetch = realFetch;
+  stopHealthPolling();
+});
+
+test('server TTS plays through the audio queue, caches, and falls back on 503', async () => {
+  let ttsMode = 'ok';
+  const wav = encodeWav(new Float32Array(N(100)));
+  const calls = mockFetch((url, init) => {
+    if (url.endsWith('/api/health')) return json(200, HEALTH);
+    if (url.endsWith('/api/tts')) {
+      return ttsMode === 'ok' ? new Response(wav.slice(0), { status: 200, headers: { 'Content-Type': 'audio/wav' } })
+        : json(503, { error: 'tts_unavailable' });
+    }
+    return json(404, {});
+  });
+  await checkHealth({ force: true });
+  const played = [];
+  const audio = { // the part of createAudio() that createTTS uses
+    enqueue: (fn) => fn({ stopped: false }, { playBuffer: async (ab) => { played.push(ab.byteLength); return 'ended'; } }),
+    stopPlayback: () => 0,
+  };
+  const tts = createTTS().attach(audio);
+  assert.equal(await tts.ready, 'server');
+  assert.equal(await tts.speak('सवाल 1, तीन में से।', { lang: 'auto' }), 'ended');
+  assert.equal(await tts.speak('सवाल 1, तीन में से।', { lang: 'auto' }), 'ended');
+  assert.deepEqual(played, [wav.byteLength, wav.byteLength]);
+  const ttsCalls = calls.filter((c) => c.url.endsWith('/api/tts'));
+  assert.equal(ttsCalls.length, 1, 'second time from the cache');
+  assert.deepEqual(JSON.parse(ttsCalls[0].init.body), { text: 'सवाल 1, तीन में से।', lang: 'auto' });
+
+  ttsMode = 'down';
+  assert.equal(await tts.speak('Sahi hai?'), 'failed', 'no browser voice in node either: text + beeps only');
+  assert.equal(tts.kind, 'none');
+  assert.equal(statusPills(engineInfo, 'hi')[1].text, 'Voice: no Hindi voice');
+  // Health saying TTS is ready again re-enables the server voice.
+  ttsMode = 'ok';
+  await checkHealth({ force: true });
+  assert.equal(tts.kind, 'server');
+  globalThis.fetch = realFetch;
+  stopHealthPolling();
+});

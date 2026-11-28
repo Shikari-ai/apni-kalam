@@ -1,4 +1,140 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Apni Kalam</title></head>
-<body><h1>Apni Kalam</h1><p>Setup screen (scaffold).</p></body></html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Apni Kalam</title>
+<meta name="description" content="Apni Kalam: an offline voice exam scribe that writes the student's exact words.">
+<link rel="preload" href="fonts/NotoSansDevanagari.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+
+<!-- Shown only when engines.js falls back to the browser's online speech services. -->
+<div id="banner" class="banner" hidden>Online demo: audio goes to Google. The offline build (docker compose up) sends nothing anywhere.</div>
+
+<!-- ============ 1. SETUP (the invigilator's only screen with clicks) ============ -->
+<main id="setup" class="screen setup">
+  <header class="brand">
+    <h1>Apni Kalam <span lang="hi" class="brand-hi">अपनी कलम</span></h1>
+    <p class="tagline">Offline voice exam scribe. It writes her exact words. Nothing added, nothing corrected.</p>
+  </header>
+
+  <ul class="pills" aria-label="System status">
+    <li class="pill" id="pill-ear" data-tone="wait"><span class="dot" aria-hidden="true"></span><span class="txt">Offline ear: checking</span></li>
+    <li class="pill" id="pill-voice" data-tone="wait"><span class="dot" aria-hidden="true"></span><span class="txt">Voice: checking</span></li>
+    <li class="pill" id="pill-net" data-tone="wait"><span class="dot" aria-hidden="true"></span><span class="txt">Internet: checking</span></li>
+  </ul>
+  <p id="engine-info" class="engine-info"></p>
+
+  <form id="setup-form" class="card" autocomplete="off" novalidate>
+    <div class="field">
+      <label for="student">Student name</label>
+      <input id="student" name="student" type="text" placeholder="e.g. Priya Sharma" maxlength="80">
+    </div>
+
+    <div class="field">
+      <label for="paper">Question paper</label>
+      <select id="paper" name="paper"><option value="">Loading papers</option></select>
+      <ol id="paper-preview" class="paper-preview" aria-label="Questions in this paper"></ol>
+    </div>
+
+    <div class="row">
+      <div class="field">
+        <label for="minutes">Minutes</label>
+        <input id="minutes" name="minutes" type="number" min="1" max="300" step="1" value="60" inputmode="numeric">
+      </div>
+      <div class="field">
+        <label for="extra">Extra minutes</label>
+        <input id="extra" name="extra" type="number" min="0" max="180" step="1" value="20" inputmode="numeric">
+      </div>
+      <div class="field">
+        <label for="lang">Language</label>
+        <select id="lang" name="lang">
+          <option value="hi">हिन्दी (Hindi, Hinglish)</option>
+          <option value="en">English</option>
+        </select>
+      </div>
+    </div>
+
+    <section class="mic" aria-labelledby="mic-title">
+      <div class="mic-head">
+        <h2 id="mic-title">Mic test</h2>
+        <div class="mic-buttons">
+          <button type="button" id="mic-btn" class="btn">Test mic</button>
+          <button type="button" id="voice-btn" class="btn">Test voice</button>
+        </div>
+      </div>
+      <div class="meter" id="meter" role="meter" aria-label="Microphone level" aria-valuemin="-60" aria-valuemax="0" aria-valuenow="-60">
+        <div class="meter-fill" id="meter-fill"></div>
+        <div class="meter-floor" id="meter-floor" hidden></div>
+      </div>
+      <p id="mic-status" class="mic-status">Click Test mic. The room is measured first, then ask the student to say one sentence.</p>
+      <p id="mic-heard" class="mic-heard" lang="hi" hidden></p>
+    </section>
+
+    <button id="start-btn" class="start" type="submit">Start exam</button>
+    <p id="start-note" class="note" role="status"></p>
+    <p class="keys">After Start the student does everything by voice. Invigilator keys: <kbd>Esc</kbd> pause or resume, <kbd>Space</kbd> interrupt the voice.</p>
+  </form>
+
+  <p id="last-sheet" class="last-sheet" hidden></p>
+</main>
+
+<!-- ============ 2. EXAM (36px yellow on black; transcripts are aria-live off) ============ -->
+<main id="exam" class="screen exam" hidden>
+  <div class="exam-top">
+    <div id="badge" class="badge" data-state="SETUP" aria-live="off">Setup</div>
+    <div class="timer-wrap">
+      <div id="timer" class="timer" aria-live="off">00:00</div>
+      <div id="timer-note" class="timer-note" aria-live="off"></div>
+    </div>
+  </div>
+
+  <div id="noise" class="noise" hidden><span lang="hi">कमरे में शोर है, माइक के पास बोलिए</span> · Noisy room: speak close to the mic</div>
+
+  <section class="question" aria-live="off">
+    <div id="qnum" class="qnum"></div>
+    <p id="qtext" class="qtext" lang="hi"></p>
+  </section>
+
+  <ol id="saved" class="saved" aria-live="off" lang="hi"></ol>
+  <p id="pending" class="pending" aria-live="off" lang="hi" hidden></p>
+  <p id="saying" class="saying" aria-live="off" lang="hi" hidden></p>
+  <p id="heard" class="heard" aria-live="off" lang="hi" hidden></p>
+
+  <footer class="exam-foot">
+    <span><kbd>Esc</kbd> invigilator pause</span>
+    <span><kbd>Space</kbd> interrupt</span>
+    <span id="session-label" class="session-label"></span>
+    <button type="button" id="pause-btn" class="btn small">Pause</button>
+  </footer>
+
+  <div id="paused" class="overlay" hidden>
+    <div class="overlay-box">
+      <p class="overlay-title" lang="hi">रुका है · PAUSED</p>
+      <p id="paused-msg">The timer is stopped and the mic is closed.</p>
+      <div class="overlay-actions">
+        <button type="button" id="resume-btn" class="start">Resume (Esc)</button>
+        <button type="button" id="end-btn" class="btn danger">End exam now</button>
+      </div>
+    </div>
+  </div>
+
+  <pre id="debug" class="debug" hidden></pre>
+</main>
+
+<!-- ============ 3. ANSWER SHEET (what the teacher grades; prints on white) ============ -->
+<main id="sheet" class="screen sheet-screen" hidden>
+  <div class="sheet-tools no-print">
+    <button type="button" id="print-btn" class="start">Print or save as PDF</button>
+    <button type="button" id="new-btn" class="btn">New exam</button>
+    <span id="sheet-msg" class="sheet-msg" role="status"></span>
+  </div>
+  <article id="sheet-body" class="paper"></article>
+</main>
+
+<noscript><p class="noscript">Apni Kalam needs JavaScript.</p></noscript>
+</body>
+</html>

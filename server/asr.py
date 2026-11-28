@@ -1,0 +1,333 @@
+"""Offline speech-to-text with faster-whisper (CPU, int8). No internet, no LLM.
+
+The model loads in a background thread at startup, so /api/health answers at once.
+transcribe() returns the words exactly as Whisper heard them: nothing is corrected,
+reordered or added. A clip is only *dropped* (text "") when it looks like silence
+or a known Whisper hallucination, and the reason is returned so the web can audit it.
+
+Drop filters, in order (drop_reason):
+  too_quiet          loudest 5% of 20 ms frames below STT_MIN_DBFS (default -50 dBFS)
+  no_speech          VAD found no speech, or every segment has
+                     no_speech_prob > 0.6 with avg_logprob < -1.0 (Whisper's own rule)
+  compression_ratio  a segment repeats itself (zlib ratio > 2.4, script-fair, see below)
+  hallucination      the whole text is a known silence phrase ("Thank you.", "धन्यवाद", "ॐ"...)
+                     or a run of one repeated character / word
+  prompt_echo, echo  the text is just the prompt, or the app's own last line, read back
+"""
+from __future__ import annotations
+
+import io
+import logging
+import os
+import re
+import threading
+import time
+import unicodedata
+import wave
+import zlib
+from pathlib import Path
+
+import numpy as np
+
+log = logging.getLogger("kalam.asr")
+
+SAMPLE_RATE = 16000
+MODES = ("answer", "reply", "command")
+LANGS = ("hi", "en")
+BEAM = {"answer": 5, "reply": 1, "command": 1}   # short replies want speed; answers want accuracy
+
+MIN_DBFS = float(os.environ.get("STT_MIN_DBFS", "-50"))
+NO_SPEECH_PROB = 0.6
+LOW_LOGPROB = -1.0
+MAX_COMPRESSION = 2.4
+MAX_PROMPT_CHARS = 400
+
+
+class BadAudio(ValueError):
+    pass
+
+
+# ---- model loading (background) ----------------------------------------------
+
+class _State:
+    model = None
+    name = os.environ.get("ASR_MODEL", "small")
+    source: str | None = None      # resolved path, or the name faster-whisper downloads
+    loading = False
+    error: str | None = None
+
+
+_state = _State()
+_load_lock = threading.Lock()
+_run_lock = threading.Lock()       # one transcription at a time: the CPU is the bottleneck
+
+
+def models_dir() -> Path:
+    return Path(os.environ.get("MODELS_DIR", "/models"))
+
+
+def resolve_model(name: str, root: Path | None = None) -> str:
+    """A path to a local CTranslate2 model if we have one, else the name to download."""
+    root = root or models_dir()
+    for cand in (Path(name), root / name, root / f"faster-whisper-{name}"):
+        if (cand / "model.bin").is_file():
+            return str(cand)
+    return name
+
+
+def load() -> None:
+    """Load the model (blocking). Safe to call more than once."""
+    with _load_lock:
+        if _state.model is not None:
+            return
+        _state.loading, _state.error = True, None
+        try:
+            from faster_whisper import WhisperModel   # slow import, so done here
+
+            _state.name = os.environ.get("ASR_MODEL", "small")
+            _state.source = resolve_model(_state.name)
+            threads = int(os.environ.get("ASR_THREADS", "4") or 0)
+            t0 = time.perf_counter()
+            model = WhisperModel(_state.source, device="cpu", compute_type="int8", cpu_threads=threads)
+            # Warm-up: the first decode is slow, so pay that cost before we say "ready".
+            segs, _ = model.transcribe(np.zeros(SAMPLE_RATE, np.float32), language="en",
+                                       beam_size=1, vad_filter=False, temperature=0.0)
+            list(segs)
+            _state.model = model
+            log.info("ASR ready: %s in %.1fs", _state.source, time.perf_counter() - t0)
+        except Exception as exc:   # report it in /api/health instead of crashing the app
+            _state.error = f"{type(exc).__name__}: {exc}"
+            log.exception("ASR failed to load")
+        finally:
+            _state.loading = False
+
+
+def start_loading() -> None:
+    _state.loading = True     # set before the thread starts so health never says "idle"
+    threading.Thread(target=load, name="asr-load", daemon=True).start()
+
+
+def status() -> dict:
+    return {"ready": _state.model is not None, "model": _state.name,
+            "loading": _state.loading, "error": _state.error}
+
+
+# ---- audio helpers ---------------------------------------------------------
+
+def resample(x: np.ndarray, src: int, dst: int) -> np.ndarray:
+    """Linear-interpolation resample (fine for speech at these rates)."""
+    if src == dst or len(x) == 0:
+        return x
+    n = int(round(len(x) * dst / src))
+    return np.interp(np.linspace(0, len(x) - 1, n), np.arange(len(x)), x).astype(np.float32)
+
+
+def decode_wav(data: bytes) -> np.ndarray:
+    """WAV bytes -> float32 mono at 16 kHz. PCM via the wave module, anything else via PyAV."""
+    try:
+        with wave.open(io.BytesIO(data)) as w:
+            ch, width, rate = w.getnchannels(), w.getsampwidth(), w.getframerate()
+            raw = w.readframes(w.getnframes())
+        if width == 2:
+            x = np.frombuffer(raw, "<i2").astype(np.float32) / 32768.0
+        elif width == 1:
+            x = (np.frombuffer(raw, np.uint8).astype(np.float32) - 128.0) / 128.0
+        elif width == 4:
+            x = np.frombuffer(raw, "<i4").astype(np.float32) / 2147483648.0
+        else:
+            raise BadAudio(f"unsupported sample width {width}")
+        if ch > 1:
+            x = x[: len(x) // ch * ch].reshape(-1, ch).mean(axis=1)
+        return resample(x, rate, SAMPLE_RATE)
+    except (wave.Error, EOFError):
+        pass
+    try:   # e.g. float WAV: let faster-whisper's decoder (PyAV) handle it
+        from faster_whisper.audio import decode_audio
+        return decode_audio(io.BytesIO(data), sampling_rate=SAMPLE_RATE)
+    except Exception as exc:
+        raise BadAudio(f"could not read audio: {exc}") from exc
+
+
+def level_dbfs(x: np.ndarray, frame: int = 320) -> float:
+    """Loudness of the loud part: 95th percentile of 20 ms frame RMS, in dBFS.
+
+    A percentile, not the mean, so a short "haan" inside a mostly silent clip
+    still counts as loud, while a single click does not.
+    """
+    if len(x) == 0:
+        return -120.0
+    n = max(1, len(x) // frame)
+    frames = x[: n * frame].reshape(n, -1) if len(x) >= frame else x.reshape(1, -1)
+    rms = np.sqrt(np.mean(frames.astype(np.float64) ** 2, axis=1))
+    return float(20 * np.log10(np.percentile(rms, 95) + 1e-10))
+
+
+# ---- text checks (pure functions, unit tested) ---------------------------------
+
+def fair_compression_ratio(text: str) -> float:
+    """zlib ratio like Whisper's, but with each Devanagari letter counted as one byte.
+
+    UTF-8 spends 3 bytes per Devanagari letter with a shared lead byte, which makes
+    ordinary Hindi look repetitive (a 230-letter Hindi answer scores about 2.35 on
+    Whisper's measure). Mapping the block to single bytes gives Hindi and English
+    the same scale: normal speech about 1.0-1.4, repetition loops 3 and up.
+    """
+    if not text:
+        return 0.0
+    b = bytes((ord(c) - 0x0900 + 0x80) if 0x0900 <= ord(c) <= 0x097F
+              else (ord(c) if ord(c) < 128 else 0x7F) for c in text)
+    return len(b) / len(zlib.compress(b))
+
+
+def normalize(text: str) -> str:
+    """Lower-case, punctuation and symbols to spaces, spaces collapsed. For matching only."""
+    text = unicodedata.normalize("NFC", text).lower()
+    text = "".join(" " if unicodedata.category(c)[0] in "PSZ" else c for c in text)
+    return " ".join(text.split())
+
+
+# What Whisper says when it hears silence or noise (from YouTube-subtitle training
+# data). Matched against the WHOLE normalized text only, so a real answer that
+# merely contains "thank you" is never dropped.
+_SILENCE_PHRASES = [
+    # English
+    "thank you", "thank you very much", "thank you so much", "thanks", "thank you bye",
+    "thanks for watching", "thank you for watching", "thank you for watching this video",
+    "thank you so much for watching", "thanks for listening", "thank you for listening",
+    "please subscribe", "please like and subscribe", "like and subscribe",
+    "subscribe to my channel", "please subscribe to my channel", "subscribe",
+    "see you next time", "see you in the next video", "see you", "bye", "bye bye", "goodbye",
+    "you", "so", "uh", "um", "hmm", "hm", "mm", "mmm", "mhm", "ah", "oh",
+    "music", "applause", "laughter", "silence", "blank audio", "no speech", "inaudible",
+    # Hindi
+    "धन्यवाद", "बहुत धन्यवाद", "बहुत बहुत धन्यवाद", "आपका धन्यवाद", "आपका बहुत बहुत धन्यवाद",
+    "शुक्रिया", "बहुत शुक्रिया", "बहुत बहुत शुक्रिया", "आपका बहुत शुक्रिया",
+    "देखने के लिए धन्यवाद", "वीडियो देखने के लिए धन्यवाद", "सुनने के लिए धन्यवाद",
+    "सब्सक्राइब करें", "चैनल को सब्सक्राइब करें", "हमारे चैनल को सब्सक्राइब करें",
+    "कृपया सब्सक्राइब करें", "लाइक और सब्सक्राइब करें", "लाइक करें और सब्सक्राइब करें",
+    "ॐ", "हम्म", "हम्", "उम्म", "अं", "संगीत", "उपशीर्षक",
+]
+SILENCE_PHRASES = {normalize(p) for p in _SILENCE_PHRASES}
+# Credits lines Whisper invents: never an exam answer, so a prefix is enough.
+_CREDIT_PREFIXES = ("subtitles by", "subtitled by", "captions by", "transcribed by",
+                    "transcription by", "उपशीर्षक", "सबटाइटल")
+
+
+def is_hallucination(text: str) -> bool:
+    norm = normalize(text)
+    if not norm:
+        return True                           # only punctuation or symbols ("...", "♪")
+    if norm in SILENCE_PHRASES or "amara org" in norm or norm.startswith(_CREDIT_PREFIXES):
+        return True
+    # Digits are left out: "111" or "1000000" can be a real answer.
+    letters = "".join(c for c in norm if not c.isspace() and not c.isdigit())
+    if len(letters) >= 3 and len(set(letters)) == 1:
+        return True                           # "ॐॐॐ", "aaaa"
+    if re.search(r"(.)\1{5,}", letters):
+        return True                           # one letter six or more times in a row
+    tokens = norm.split()
+    if len(tokens) >= 4 and len(set(tokens)) == 1:
+        return True                           # "बहुत बहुत बहुत बहुत"
+    return False
+
+
+def is_echo(text: str, source: str | None) -> bool:
+    """True when the whole transcript (4+ words) is a piece of `source`.
+
+    Used for the prompt and for the app's own last spoken line. Short texts never
+    match, so a real "सही है" after the app asked "... सही है?" is kept.
+    """
+    if not source:
+        return False
+    t = normalize(text)
+    return len(t.split()) >= 4 and t in normalize(source)
+
+
+def judge(segments: list[dict], prompt: str | None = None, echo: str | None = None):
+    """Decide what to keep. Returns (kept_segments, drop_reason or None).
+
+    segments: [{text, no_speech_prob, avg_logprob, ...}] straight from Whisper.
+    Silent segments are removed the way Whisper itself removes them; anything
+    else either keeps every word as heard or drops the whole utterance.
+    """
+    kept = [s for s in segments
+            if not (s["no_speech_prob"] > NO_SPEECH_PROB and s["avg_logprob"] < LOW_LOGPROB)]
+    text = " ".join(s["text"].strip() for s in kept).strip()
+    if not kept or not text:
+        return [], "no_speech"
+    if any(fair_compression_ratio(s["text"].strip()) > MAX_COMPRESSION for s in kept):
+        return [], "compression_ratio"
+    if is_hallucination(text):
+        return [], "hallucination"
+    if is_echo(text, prompt):
+        return [], "prompt_echo"
+    if is_echo(text, echo):
+        return [], "echo"
+    return kept, None
+
+
+# ---- transcription ---------------------------------------------------------
+
+def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
+               prompt: str | None = None, echo: str | None = None) -> dict:
+    """WAV bytes -> the /api/stt response (see docs/CONTRACT.md)."""
+    t0 = time.perf_counter()
+    if lang not in LANGS:
+        raise ValueError(f"lang must be one of {LANGS}")
+    if mode not in MODES:
+        raise ValueError(f"mode must be one of {MODES}")
+    model = _state.model
+    if model is None:
+        raise RuntimeError("asr_loading")
+
+    audio = decode_wav(data)
+    level = level_dbfs(audio)
+    out = {"text": "", "words": [], "lang": lang, "duration": round(len(audio) / SAMPLE_RATE, 2),
+           "ms": 0, "dropped": False, "drop_reason": None, "no_speech_prob": 0.0,
+           "avg_logprob": 0.0, "level_db": round(level, 1), "compression_ratio": 0.0}
+
+    def done(**kw):
+        out.update(kw)
+        out["ms"] = int((time.perf_counter() - t0) * 1000)
+        return out
+
+    if len(audio) < SAMPLE_RATE // 10 or level < MIN_DBFS:
+        return done(dropped=True, drop_reason="too_quiet")
+
+    prompt = (prompt or "").strip()[:MAX_PROMPT_CHARS] or None
+    with _run_lock:
+        segments, _info = model.transcribe(
+            audio,
+            language=lang,                     # forced: never auto-detect mid-exam
+            task="transcribe",
+            beam_size=BEAM[mode],
+            best_of=1,
+            temperature=0.0,                   # deterministic; a loop is dropped, not resampled
+            vad_filter=True,
+            word_timestamps=True,
+            condition_on_previous_text=False,
+            initial_prompt=prompt,
+            no_speech_threshold=None,          # we apply Whisper's silence rule ourselves (judge)
+        )
+        segs = [{
+            "text": s.text, "no_speech_prob": float(s.no_speech_prob),
+            "avg_logprob": float(s.avg_logprob), "n_tokens": len(s.tokens),
+            "words": [{"w": w.word.strip(), "p": round(float(w.probability), 3),
+                       "start": round(float(w.start), 2), "end": round(float(w.end), 2)}
+                      for w in (s.words or []) if w.word.strip()],
+        } for s in segments]
+
+    nsp = max((s["no_speech_prob"] for s in segs), default=0.0)
+    kept, reason = judge(segs, prompt=prompt, echo=echo)
+    scored = kept or segs
+    n_tok = sum(max(1, s["n_tokens"]) for s in scored)
+    avg_lp = sum(s["avg_logprob"] * max(1, s["n_tokens"]) for s in scored) / n_tok if scored else 0.0
+    cr = max((fair_compression_ratio(s["text"].strip()) for s in scored), default=0.0)
+    stats = {"no_speech_prob": round(nsp, 3), "avg_logprob": round(avg_lp, 3),
+             "compression_ratio": round(cr, 2)}
+    if reason:
+        heard = " ".join(s["text"].strip() for s in segs).strip()
+        log.info("STT dropped (%s): %r", reason, heard)
+        return done(dropped=True, drop_reason=reason, **stats)
+    return done(text=" ".join(s["text"].strip() for s in kept).strip(),
+                words=[w for s in kept for w in s["words"]], **stats)
