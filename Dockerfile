@@ -16,6 +16,13 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install -r requirements.txt
 
+# Optional NVIDIA GPU support (docker-compose.gpu.yml sets GPU=1). The CUDA 12 runtime
+# libraries CTranslate2 needs come as pip wheels, so the default CPU image stays lean.
+# The server always tries the GPU first and falls back to the CPU (server/asr.py).
+ARG GPU=0
+RUN if [ "$GPU" = "1" ]; then pip install "nvidia-cublas-cu12==12.*" "nvidia-cudnn-cu12==9.*"; fi
+ENV LD_LIBRARY_PATH=/usr/local/lib/python3.12/site-packages/nvidia/cublas/lib:/usr/local/lib/python3.12/site-packages/nvidia/cudnn/lib
+
 # Models: ./models (gitignored local cache) is copied first, then fetch_models.py
 # verifies every file by SHA-256 and downloads only what is missing or wrong.
 # It never fails the build; the app reports anything missing at /api/health.

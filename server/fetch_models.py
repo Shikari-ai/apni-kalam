@@ -41,6 +41,20 @@ WHISPER_FILES = {  # file: (size in bytes, sha256)
     "vocabulary.txt": (459861, "34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913"),
 }
 
+# ---- Speech-to-text for ANSWERS: Whisper large-v3-turbo, int8 CTranslate2 (MIT) ----
+# About 3x fewer wrong words than small on our test clips (eval/model_compare.md), so her
+# answers use it; replies and commands stay on small (fast). Skipped with ANSWER_MODEL=none.
+TURBO_DIR = MODELS / "faster-whisper-turbo-int8"
+TURBO_REV = "846f74797293e5f605d509a6ab5395a1f2f2874e"
+TURBO_URL = "https://huggingface.co/Zoont/faster-whisper-large-v3-turbo-int8-ct2/resolve/{rev}/{file}"
+TURBO_FILES = {
+    "config.json": (2487, "27ec8ecb8ba05f3ac81522a7a035bd5ab19a5b567640bf68ccec90ded4fc1726"),
+    "model.bin": (814054531, "7482f978f9493b93b3d0bf68a148a1a62ca02547e8ee981358ff8ef2de8a9418"),
+    "preprocessor_config.json": (340, "7ccc62c6f2765af1f3b46c00c9b5894426835a05021c8b9c01eecb6dfb542711"),
+    "tokenizer.json": (2710337, "297b13372ac43916285644fb9687add3cc62ee2a1adb60da3dc25cc94c1871fd"),
+    "vocabulary.json": (1119981, "697ee5a65726e46b4d294d1a243d98e1878f5d81caba17891b1c5ebab7a912a9"),
+}
+
 # ---- Text-to-speech: rhasspy/piper-voices, pinned commit (2026-11-28) -----
 PIPER_DIR = MODELS / "piper"
 PIPER_REV = "613b6e5ad36ddca4e70e171957291483dc244d9f"
@@ -177,6 +191,28 @@ def ensure_whisper(allow_download=True):
     return True
 
 
+def ensure_turbo(allow_download=True):
+    """The answer model. Optional: without it answers use small (the app still works)."""
+    if os.environ.get("ANSWER_MODEL", "").strip().lower() == "none":
+        log("ASR (answers): skipped (ANSWER_MODEL=none)")
+        return True
+    missing = [f for f, (size, sha) in TURBO_FILES.items() if not file_ok(TURBO_DIR / f, size, sha)]
+    if not missing:
+        log(f"ASR (answers): {TURBO_DIR} ok (verified)")
+        return True
+    if not allow_download:
+        return False
+    for f in missing:
+        size, sha = TURBO_FILES[f]
+        download(TURBO_URL.format(rev=TURBO_REV, file=f), TURBO_DIR / f, size, sha)
+    missing = [f for f, (size, sha) in TURBO_FILES.items() if not file_ok(TURBO_DIR / f, size, sha)]
+    if missing:
+        log(f"ASR (answers): missing {', '.join(missing)}; answers will use Whisper small")
+        return False
+    log("ASR (answers): ok (downloaded, verified)")
+    return True
+
+
 # ------------------------------------------------------------------ piper --
 def ensure_voice(name, allow_download=True):
     """Make sure one Piper voice is present and verified. Returns its voices.json entry or None."""
@@ -245,7 +281,7 @@ def main():
     verify_only = "--verify" in sys.argv[1:]
     log(f"models dir {MODELS}" + (" (verify only)" if verify_only else ""))
     results = {}
-    for label, step in (("asr", ensure_whisper), ("tts", ensure_piper)):
+    for label, step in (("asr", ensure_whisper), ("asr_answers", ensure_turbo), ("tts", ensure_piper)):
         try:
             results[label] = step(allow_download=not verify_only)
         except Exception as e:  # never let one step stop the other, or the build

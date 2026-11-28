@@ -17,3 +17,4 @@ models/**/.cache
 # regenerated inside the build with container paths
 models/piper/voices.json
 .claude
+models/faster-whisper-small-hindi-*

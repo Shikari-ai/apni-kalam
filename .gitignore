@@ -9,3 +9,4 @@ eval/clips/
 deck/*.pdf
 .claude/
 eval/e2e/
+tests/e2e/real/

@@ -1,0 +1,19 @@
+# Optional: run on an NVIDIA GPU (much faster speech recognition).
+#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up --build
+# Needs an NVIDIA driver and Docker with GPU support (Docker Desktop + WSL 2 on Windows,
+# or the NVIDIA Container Toolkit on Linux). Plain `docker compose up` stays CPU-only and
+# works on any machine; the app also falls back to the CPU by itself if the GPU fails.
+services:
+  kalam:
+    build:
+      args:
+        GPU: "1"
+    environment:
+      ASR_DEVICE: auto
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]

@@ -68,9 +68,13 @@ class BadAudio(ValueError):
 # ---- model loading (background) ----------------------------------------------
 
 class _State:
-    model = None
+    model = None                   # the fast ear: replies, commands, the command double-check
     name = os.environ.get("ASR_MODEL", "small")
     source: str | None = None      # resolved path, or the name faster-whisper downloads
+    answer_model = None            # the accurate ear for her answers (falls back to `model`)
+    answer_name: str | None = None
+    answer_error: str | None = None
+    device = "cpu"                 # where the models actually run: "cuda" or "cpu"
     loading = False
     error: str | None = None
 
@@ -93,31 +97,81 @@ def resolve_model(name: str, root: Path | None = None) -> str:
     return name
 
 
+def default_threads() -> int:
+    """CPU threads: ASR_THREADS if set, else most of the machine (Whisper's encoder scales well)."""
+    v = os.environ.get("ASR_THREADS", "").strip()
+    if v.isdigit() and int(v) > 0:
+        return int(v)
+    return max(2, min(12, (os.cpu_count() or 4) - 2))
+
+
+def cuda_available() -> bool:
+    try:
+        import ctranslate2
+        return ctranslate2.get_cuda_device_count() > 0
+    except Exception:
+        return False
+
+
+def open_model(source: str):
+    """GPU first, CPU fallback. ASR_DEVICE = auto (default) | cuda | cpu.
+
+    On a machine without an NVIDIA GPU (or without the CUDA libraries) this quietly uses
+    the CPU, so `docker compose up` works everywhere; docker-compose.gpu.yml adds the GPU.
+    """
+    from faster_whisper import WhisperModel   # slow import, so done here
+    want = os.environ.get("ASR_DEVICE", "auto").strip().lower()
+    if want in ("auto", "cuda", "gpu") and cuda_available():
+        try:
+            m = WhisperModel(source, device="cuda", compute_type="int8_float16")
+            warm(m)                              # a broken CUDA setup fails here, not mid-exam
+            return m, "cuda"
+        except Exception as exc:
+            log.warning("GPU load failed for %s (%s); using the CPU", source, exc)
+    m = WhisperModel(source, device="cpu", compute_type="int8", cpu_threads=default_threads())
+    warm(m)
+    return m, "cpu"
+
+
+def warm(model) -> None:
+    """The first decode is slow; pay it before saying "ready"."""
+    segs, _ = model.transcribe(np.zeros(SAMPLE_RATE, np.float32), language="en",
+                               beam_size=1, vad_filter=False, temperature=0.0)
+    list(segs)
+
+
 def load() -> None:
-    """Load the model (blocking). Safe to call more than once."""
+    """Load the fast model, then the answer model (blocking). Safe to call more than once."""
     with _load_lock:
         if _state.model is not None:
             return
         _state.loading, _state.error = True, None
         try:
-            from faster_whisper import WhisperModel   # slow import, so done here
-
             _state.name = os.environ.get("ASR_MODEL", "small")
             _state.source = resolve_model(_state.name)
-            threads = int(os.environ.get("ASR_THREADS", "4") or 0)
             t0 = time.perf_counter()
-            model = WhisperModel(_state.source, device="cpu", compute_type="int8", cpu_threads=threads)
-            # Warm-up: the first decode is slow, so pay that cost before we say "ready".
-            segs, _ = model.transcribe(np.zeros(SAMPLE_RATE, np.float32), language="en",
-                                       beam_size=1, vad_filter=False, temperature=0.0)
-            list(segs)
-            _state.model = model
-            log.info("ASR ready: %s in %.1fs", _state.source, time.perf_counter() - t0)
+            _state.model, _state.device = open_model(_state.source)
+            log.info("ASR ready: %s on %s in %.1fs", _state.source, _state.device, time.perf_counter() - t0)
         except Exception as exc:   # report it in /api/health instead of crashing the app
             _state.error = f"{type(exc).__name__}: {exc}"
             log.exception("ASR failed to load")
-        finally:
             _state.loading = False
+            return
+        # The app is usable now (answers use the fast model until the accurate one is in).
+        _state.loading = False
+        name = os.environ.get("ASR_ANSWER_MODEL", "turbo-int8").strip()
+        if name and name.lower() not in ("none", "same", _state.name.lower()):
+            try:
+                source = resolve_model(name)
+                if not Path(source).is_dir():
+                    raise FileNotFoundError(f"answer model {name!r} not found in {models_dir()}")
+                t1 = time.perf_counter()
+                _state.answer_model, dev = open_model(source)
+                _state.answer_name = name
+                log.info("Answer ASR ready: %s on %s in %.1fs", source, dev, time.perf_counter() - t1)
+            except Exception as exc:
+                _state.answer_error = f"{type(exc).__name__}: {exc}"
+                log.warning("Answer model not loaded (%s); answers use %s", exc, _state.name)
 
 
 def start_loading() -> None:
@@ -127,7 +181,9 @@ def start_loading() -> None:
 
 def status() -> dict:
     return {"ready": _state.model is not None, "model": _state.name,
-            "loading": _state.loading, "error": _state.error}
+            "loading": _state.loading, "error": _state.error, "device": _state.device,
+            "answer_model": _state.answer_name if _state.answer_model is not None else _state.name,
+            "answer_error": _state.answer_error}
 
 
 # ---- audio helpers ---------------------------------------------------------
@@ -321,8 +377,8 @@ def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
     # vocabulary prompt is ours, so it must not count as "she only repeated the prompt".
     vocab = VOCAB_PROMPT.get(mode, {}).get(lang) if prompt is None else None
 
-    def run(initial_prompt, beam):
-        segments, _info = model.transcribe(
+    def run(initial_prompt, beam, m=None):
+        segments, _info = (m or model).transcribe(
             audio,
             language=lang,                     # forced: never auto-detect mid-exam
             task="transcribe",
@@ -344,8 +400,11 @@ def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
         } for s in segments]
 
     alt_text = None
+    # Her answers go to the accurate model when it is loaded; replies and commands stay on
+    # the fast one (same accuracy there, a few seconds quicker).
+    main_model = (_state.answer_model or model) if mode == "answer" else model
     with _run_lock:
-        segs = run(prompt or vocab, BEAM[mode])
+        segs = run(prompt or vocab, BEAM[mode], main_model)
         # A short answer may really be a command ("Kalam, agla sawaal"). Listen to it a
         # second time with the command vocabulary; the client uses alt_text ONLY to spot
         # commands. Her answer words always come from the first pass, untouched.
