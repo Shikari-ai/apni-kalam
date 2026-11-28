@@ -8,3 +8,4 @@ data/
 eval/clips/
 deck/*.pdf
 .claude/
+eval/e2e/

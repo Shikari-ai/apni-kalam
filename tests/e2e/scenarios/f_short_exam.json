@@ -1,0 +1,15 @@
+{
+  "id": "f_short_exam",
+  "title": "Short exam (2 min, no extra): the 1-minute warning at a pause, then time up finishes on its own",
+  "setup": {"student": "Sana", "paper": "science-hi", "minutes": 2, "extra": 0, "lang": "hi"},
+  "voice": "hi",
+  "room": {"noise": null, "echo_db": -10, "echo_delay_ms": 50},
+  "steps": [
+    {"do": "practice", "name": "सना", "command": "कलम, कितना टाइम बचा", "command_alts": ["कलम, मदद"], "expect_cmd": "time"},
+    {"do": "answer", "text": "प्रकाश संश्लेषण में पौधे सूरज की रोशनी से अपना खाना बनाते हैं"},
+    {"do": "wait_warning", "timeout_s": 150},
+    {"do": "command", "text": "कलम, कितना टाइम बचा", "alts": ["कलम, टाइम कितना बचा"], "expect": "time", "optional": true},
+    {"do": "wait_finish", "timeout_s": 150}
+  ],
+  "expect": {"lines_per_q": {"1": 1}, "finished_reason": "time", "warnings": [1]}
+}

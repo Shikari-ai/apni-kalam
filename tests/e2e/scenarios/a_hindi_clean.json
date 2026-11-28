@@ -1,0 +1,17 @@
+{
+  "id": "a_hindi_clean",
+  "title": "Hindi paper, quiet room: practice, then 3 answers, every read-back 'sahi hai'",
+  "setup": {"student": "Priya Sharma", "paper": "science-hi", "minutes": 30, "extra": 10, "lang": "hi"},
+  "voice": "hi",
+  "room": {"noise": null, "echo_db": -10, "echo_delay_ms": 50},
+  "steps": [
+    {"do": "practice", "name": "मेरा नाम प्रिया शर्मा है", "command": "कलम, मदद", "command_alts": ["कलम, मदद करो"], "expect_cmd": "help"},
+    {"do": "answer", "text": "प्रकाश संश्लेषण में पौधे सूरज की रोशनी से अपना खाना बनाते हैं"},
+    {"do": "command", "text": "कलम, अगला सवाल", "alts": ["कलम, नेक्स्ट सवाल", "कलम, सवाल दो"], "expect": "next"},
+    {"do": "answer", "text": "मानव हृदय में चार कक्ष होते हैं"},
+    {"do": "command", "text": "कलम, अगला सवाल", "alts": ["कलम, नेक्स्ट सवाल", "कलम, सवाल तीन"], "expect": "next"},
+    {"do": "answer", "text": "वाष्पीकरण से पानी भाप बनकर ऊपर जाता है और बादल बनते हैं"},
+    {"do": "finish", "text": "कलम, एग्ज़ाम ख़त्म", "alts": ["कलम, एग्ज़ाम ख़त्म करो", "कलम, परीक्षा समाप्त"], "expect": "finish", "confirm": "yes"}
+  ],
+  "expect": {"lines_per_q": {"1": 1, "2": 1, "3": 1}, "finished_reason": "student"}
+}

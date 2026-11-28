@@ -1,0 +1,16 @@
+{
+  "id": "b_hinglish_galat",
+  "title": "Hinglish paper: a 'galat' on purpose, then the corrected sentence re-said and saved",
+  "setup": {"student": "Ritu", "paper": "mixed-hinglish", "minutes": 30, "extra": 0, "lang": "hi"},
+  "voice": "hi",
+  "room": {"noise": null, "echo_db": -10, "echo_delay_ms": 50},
+  "steps": [
+    {"do": "practice", "name": "रितु वर्मा", "command": "कलम, कितना टाइम बचा", "command_alts": ["कलम, मदद"], "expect_cmd": "time"},
+    {"do": "answer", "text": "फोटोसिंथेसिस के लिए पौधों को सिर्फ पानी चाहिए", "reply": "no", "note": "she changes her mind: galat"},
+    {"do": "answer", "text": "फोटोसिंथेसिस के लिए पौधों को सनलाइट, पानी और कार्बन डाइऑक्साइड चाहिए"},
+    {"do": "command", "text": "कलम, अगला सवाल", "alts": ["कलम, नेक्स्ट सवाल", "कलम, सवाल दो"], "expect": "next"},
+    {"do": "answer", "text": "न्यूटन का थर्ड लॉ कहता है कि हर एक्शन का बराबर और उल्टा रिएक्शन होता है"},
+    {"do": "finish", "text": "कलम, एग्ज़ाम ख़त्म", "alts": ["कलम, एग्ज़ाम ख़त्म करो", "कलम, परीक्षा समाप्त"], "expect": "finish", "confirm": "yes"}
+  ],
+  "expect": {"lines_per_q": {"1": 1, "2": 1}, "finished_reason": "student", "rejected_min": 1}
+}

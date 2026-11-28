@@ -1,0 +1,1203 @@
+{
+ "run": "dev",
+ "run_dir": "eval/e2e/dev",
+ "env": {
+  "run": "dev"
+ },
+ "summary": {
+  "scenarios": 3,
+  "passed": 1,
+  "voice_scenarios": 2,
+  "finished_unaided": 1
+ },
+ "results": [
+  {
+   "id": "a_hindi_clean",
+   "title": "Hindi paper, quiet room: practice, then 3 answers, every read-back 'sahi hai'",
+   "logic_only": false,
+   "seed": 1326,
+   "started": "2026-11-28 17:18:22",
+   "error": "Deadline: scenario steps exceeded 290 s",
+   "finished_unaided": false,
+   "health": {
+    "ok": true,
+    "asr": {
+     "ready": true,
+     "model": "small",
+     "loading": false,
+     "error": null
+    },
+    "tts": {
+     "ready": true,
+     "engine": "piper",
+     "loading": false,
+     "voices": {
+      "hi": "hi_IN-pratham-medium",
+      "en": "en_US-hfc_male-medium"
+     }
+    },
+    "version": "0.1.0"
+   },
+   "pills": [
+    "Offline ear: ready",
+    "Voice: Hindi ready",
+    "Internet: not needed"
+   ],
+   "sheet": {
+    "visible": true,
+    "dom": {
+     "blocks": [
+      {
+       "title": "Q1.प्रकाश संश्लेषण क्या है? एक या दो वाक्यों में बताइए।",
+       "lines": [
+        {
+         "text": "प्रकाश संच्लेश़ में पूदे सूरच की रोशनी से अपना खाना बनाते हैं.",
+         "ts": "[00:36]",
+         "unsure_u": 0,
+         "margin": "",
+         "clip": "0005-answer",
+         "reply": "0006-reply"
+        },
+        {
+         "text": "मानव रिदै में चार कक्ष होती हैं",
+         "ts": "[02:25]",
+         "unsure_u": 0,
+         "margin": "",
+         "clip": "0019-answer",
+         "reply": "0020-reply"
+        }
+       ]
+      },
+      {
+       "title": "Q2.मानव हृदय में कितने कक्ष होते हैं? उनके नाम बताइए।",
+       "lines": [
+        {
+         "text": "वाश्पि करन्द से पानी बाप बनकर उपर जाता है, और बादल बनते है.",
+         "ts": "[03:30]",
+         "unsure_u": 1,
+         "margin": "?",
+         "clip": "0026-answer",
+         "reply": "0027-reply"
+        }
+       ]
+      },
+      {
+       "title": "Q3.जल चक्र में वाष्पीकरण का क्या महत्व है?",
+       "lines": []
+      }
+     ],
+     "hash": [
+      "3c02251580b276a3afe181691b3c1cc9598c0ab2e830cbb2632bf9ed155f2ded"
+     ],
+     "integrity": "\n    3 lines written, 1 with unsure words. 31 recordings stored.Log fingerprint (SHA-256 of the last log entry; each entry includes the hash of the one before, so it covers the whole exam):\n      3c02251580b276a3afe181691b3c1cc9598c0ab2e830cbb2632bf9ed155f2dedHash chain re-checked by the server: OK.Every recording matches its stored SHA-256.",
+     "audit_rows": 42,
+     "msg": ""
+    },
+    "server_head_hash": "3c02251580b276a3afe181691b3c1cc9598c0ab2e830cbb2632bf9ed155f2ded",
+    "chain_ok": true,
+    "clips_ok": true,
+    "server_lines": [
+     {
+      "q": 1,
+      "text": "प्रकाश संच्लेश़ में पूदे सूरच की रोशनी से अपना खाना बनाते हैं.",
+      "unsure": [],
+      "all_unsure": null,
+      "clip_id": "0005-answer",
+      "reply_clip_id": "0006-reply",
+      "t": 36.1,
+      "via": null,
+      "id": "L1"
+     },
+     {
+      "q": 1,
+      "text": "मानव रिदै में चार कक्ष होती हैं",
+      "unsure": [],
+      "all_unsure": null,
+      "clip_id": "0019-answer",
+      "reply_clip_id": "0020-reply",
+      "t": 144.6,
+      "via": null,
+      "id": "L2"
+     },
+     {
+      "q": 2,
+      "text": "वाश्पि करन्द से पानी बाप बनकर उपर जाता है, और बादल बनते है.",
+      "unsure": [
+       1
+      ],
+      "all_unsure": null,
+      "clip_id": "0026-answer",
+      "reply_clip_id": "0027-reply",
+      "t": 209.8,
+      "via": null,
+      "id": "L3"
+     }
+    ],
+    "lines_per_q": {
+     "1": 2,
+     "2": 1,
+     "3": 0
+    },
+    "lines_per_q_ok": false,
+    "unsure_lines": 1,
+    "underline_ok": true,
+    "underline_mismatch": [],
+    "text_matches_server": true,
+    "hash_on_sheet": "3c02251580b276a3afe181691b3c1cc9598c0ab2e830cbb2632bf9ed155f2ded",
+    "hash_ok": true,
+    "click": {
+     "line": 0,
+     "events": [
+      [
+       "media_play",
+       "0005-answer"
+      ],
+      [
+       "media_playing",
+       "0005-answer"
+      ],
+      [
+       "media_ended",
+       "0005-answer"
+      ],
+      [
+       "media_play",
+       "0006-reply"
+      ],
+      [
+       "media_playing",
+       "0006-reply"
+      ],
+      [
+       "media_ended",
+       "0006-reply"
+      ]
+     ],
+     "played_sentence": true,
+     "played_reply": true,
+     "errors": []
+    },
+    "click_ok": true
+   },
+   "session_id": "20261128-114825-dc664a",
+   "finished_reason": "invigilator",
+   "warnings": [],
+   "deleted": 0,
+   "rejected": [
+    {
+     "text": "कलम अगलां सबाल",
+     "reason": "not_written"
+    },
+    {
+     "text": "कोलम लेक्स्ट्सबाल",
+     "reason": "not_written"
+    },
+    {
+     "text": "कलम सवाल्दो",
+     "reason": "not_written"
+    },
+    {
+     "text": "कलम अगलां सबाल",
+     "reason": "not_written"
+    },
+    {
+     "text": "कलम एक्जाम खट्म।",
+     "reason": "not_written"
+    }
+   ],
+   "steps": [
+    {
+     "do": "practice",
+     "ok": true,
+     "name_heard": "मेरा नाम प्या शर्मा है.",
+     "command_recognized": null,
+     "skipped": true,
+     "command_ok": false,
+     "command_tries": 2,
+     "secs": 64.3,
+     "optional": false
+    },
+    {
+     "do": "answer",
+     "text": "प्रकाश संश्लेषण में पौधे सूरज की रोशनी से अपना खाना बनाते हैं",
+     "ok": true,
+     "attempts": 1,
+     "galat": 0,
+     "forced": null,
+     "heard": [
+      "प्रकाश संच्लेश़ में पूदे सूरच की रोशनी से अपना खाना बनाते हैं."
+     ],
+     "secs": 23.0,
+     "optional": false
+    },
+    {
+     "do": "command",
+     "text": "कलम, अगला सवाल",
+     "expect": "next",
+     "ok": false,
+     "tries": 3,
+     "issued": false,
+     "heard": [
+      "कलम अगलां सबाल",
+      "कोलम लेक्स्ट्सबाल",
+      "कलम सवाल्दो"
+     ],
+     "parsed": [
+      "unknown",
+      "unknown",
+      "unknown"
+     ],
+     "q_before": 1,
+     "q_after": 1,
+     "secs": 91.8,
+     "optional": false
+    },
+    {
+     "do": "answer",
+     "text": "मानव हृदय में चार कक्ष होते हैं",
+     "ok": true,
+     "attempts": 1,
+     "galat": 0,
+     "forced": null,
+     "heard": [
+      "मानव रिदै में चार कक्ष होती हैं"
+     ],
+     "secs": 16.8,
+     "optional": false
+    },
+    {
+     "do": "command",
+     "text": "कलम, अगला सवाल",
+     "expect": "next",
+     "ok": true,
+     "tries": 2,
+     "issued": true,
+     "heard": [
+      "कलम अगलां सबाल",
+      "कोलम नेक्स्ट सबाल"
+     ],
+     "parsed": [
+      "unknown",
+      "next"
+     ],
+     "q_before": 1,
+     "q_after": 2,
+     "app_said": [
+      "सवाल 2, 3 में से: मानव हृदय में कितने कक्ष होते हैं? उनके नाम बताइए।"
+     ],
+     "secs": 43.1,
+     "optional": false
+    },
+    {
+     "do": "answer",
+     "text": "वाष्पीकरण से पानी भाप बनकर ऊपर जाता है और बादल बनते हैं",
+     "ok": true,
+     "attempts": 1,
+     "galat": 0,
+     "forced": null,
+     "heard": [
+      "वाश्पि करन्द से पानी बाप बनकर उपर जाता है, और बादल बनते है."
+     ],
+     "secs": 22.1,
+     "optional": false
+    }
+   ],
+   "retries": 19,
+   "notes": [
+    "Deadline: scenario steps exceeded 290 s"
+   ],
+   "interventions": [
+    "Deadline: scenario steps exceeded 290 s"
+   ],
+   "metrics": {
+    "phantom_utterances": [
+     {
+      "text": "गरत है",
+      "dropped": false,
+      "reason": null,
+      "clip_ms": 1220,
+      "peak_db": -13.8
+     }
+    ],
+    "dropped_student_utterances": [],
+    "vad_misses": [],
+    "app_speech": {
+     "count": 30,
+     "seconds": 94.3
+    },
+    "echo_hits": [
+     {
+      "heard": "गरत है",
+      "prompt_similarity": 0.62,
+      "student_said": null,
+      "saved": false
+     }
+    ],
+    "server_echo_drops": 0,
+    "wer_saved": {
+     "wer_strict": 0.323,
+     "wer_folded": 0.129,
+     "cer_folded": 0.065,
+     "n": 3
+    },
+    "wer_raw_answers": {
+     "wer_strict": 0.323,
+     "wer_folded": 0.129,
+     "cer_folded": 0.065,
+     "n": 3
+    },
+    "saved_lines": [
+     {
+      "said": "प्रकाश संश्लेषण में पौधे सूरज की रोशनी से अपना खाना बनाते हैं",
+      "saved": "प्रकाश संच्लेश़ में पूदे सूरच की रोशनी से अपना खाना बनाते हैं.",
+      "wer_folded": 0.083,
+      "unsure": [],
+      "all_unsure": null
+     },
+     {
+      "said": "मानव हृदय में चार कक्ष होते हैं",
+      "saved": "मानव रिदै में चार कक्ष होती हैं",
+      "wer_folded": 0.0,
+      "unsure": [],
+      "all_unsure": null
+     },
+     {
+      "said": "वाष्पीकरण से पानी भाप बनकर ऊपर जाता है और बादल बनते हैं",
+      "saved": "वाश्पि करन्द से पानी बाप बनकर उपर जाता है, और बादल बनते है.",
+      "wer_folded": 0.25,
+      "unsure": [
+       1
+      ],
+      "all_unsure": null
+     }
+    ],
+    "replies": {
+     "said": 18,
+     "heard_as_said": 4
+    },
+    "commands_heard": [
+     {
+      "said": "कलम, मदद",
+      "heard": "प्रालामु मुम्मदध",
+      "dropped": false
+     },
+     {
+      "said": "कलम, मदद करो",
+      "heard": "खलम बदद करो",
+      "dropped": false
+     },
+     {
+      "said": "कलम, अगला सवाल",
+      "heard": "कलम अगलां सबाल",
+      "dropped": false
+     },
+     {
+      "said": "कलम, नेक्स्ट सवाल",
+      "heard": "कोलम लेक्स्ट्सबाल",
+      "dropped": false
+     },
+     {
+      "said": "कलम, सवाल दो",
+      "heard": "कलम सवाल्दो",
+      "dropped": false
+     },
+     {
+      "said": "कलम, अगला सवाल",
+      "heard": "कलम अगलां सबाल",
+      "dropped": false
+     },
+     {
+      "said": "कलम, नेक्स्ट सवाल",
+      "heard": "कोलम नेक्स्ट सबाल",
+      "dropped": false
+     },
+     {
+      "said": "कलम, एग्ज़ाम ख़त्म",
+      "heard": "कलम एक्जाम खट्म।",
+      "dropped": false
+     }
+    ],
+    "turn_latency_ms": {
+     "median": 3019,
+     "max": 3372,
+     "n": 4,
+     "endpoint_median": 1277,
+     "server_stt_median": 1583
+    },
+    "reply_latency_ms": {
+     "median": 2365,
+     "n": 18
+    },
+    "prompts": {
+     "ask_reply": 10,
+     "confirm_first": 0,
+     "gave_up": 0,
+     "offer_unsure": 0,
+     "unknown_command": 5
+    },
+    "beeps": {
+     "listen": 31,
+     "saved": 3,
+     "error": 15,
+     "tick": 64
+    },
+    "http_errors": [],
+    "stt_non200": []
+   },
+   "secs": 301.9,
+   "console_errors": [],
+   "console_warnings": [],
+   "page_errors": [],
+   "passed": false,
+   "fail_reasons": [
+    "Deadline: scenario steps exceeded 290 s",
+    "not finished unaided",
+    "lines per question {'1': 2, '2': 1, '3': 0} != expected {'1': 1, '2': 1, '3': 1}",
+    "finished by invigilator, expected student",
+    "step command next कलम, अगला सवाल failed",
+    "1 echo hit(s): the app heard its own voice"
+   ]
+  },
+  {
+   "id": "c_english_commands",
+   "title": "English paper with Hinglish commands: padh ke sunao, last line hatao + confirm, agla sawaal, kitna time bacha",
+   "logic_only": false,
+   "seed": 1885,
+   "started": "2026-11-28 17:24:21",
+   "error": null,
+   "finished_unaided": true,
+   "health": {
+    "ok": true,
+    "asr": {
+     "ready": true,
+     "model": "small",
+     "loading": false,
+     "error": null
+    },
+    "tts": {
+     "ready": true,
+     "engine": "piper",
+     "loading": false,
+     "voices": {
+      "hi": "hi_IN-pratham-medium",
+      "en": "en_US-hfc_male-medium"
+     }
+    },
+    "version": "0.1.0"
+   },
+   "pills": [
+    "Offline ear: ready",
+    "Voice: English ready",
+    "Internet: not needed"
+   ],
+   "sheet": {
+    "visible": true,
+    "dom": {
+     "blocks": [
+      {
+       "title": "Q1.What is photosynthesis? Answer in one or two sentences.",
+       "lines": [
+        {
+         "text": "Photosynthesis is the process by which green plants make food from sunlight, water and carbon dioxide.",
+         "ts": "[00:50]",
+         "unsure_u": 0,
+         "margin": "",
+         "clip": "0004-answer",
+         "reply": "0005-reply"
+        }
+       ]
+      },
+      {
+       "title": "Q2.Name the three states of matter and give one example of each.",
+       "lines": [
+        {
+         "text": "The three states of matter are solid, liquid and gas, for example ice, water and steam.",
+         "ts": "[02:47]",
+         "unsure_u": 0,
+         "margin": "",
+         "clip": "0017-answer",
+         "reply": "0018-reply"
+        }
+       ]
+      },
+      {
+       "title": "Q3.Why do we see lightning before we hear thunder?",
+       "lines": []
+      }
+     ],
+     "hash": [
+      "39cfe8d40560b69e9ef345d1156b0e4ec5e7f807c4387fafe55caa81e3d3fad8"
+     ],
+     "integrity": "\n    2 lines written, 0 with unsure words. 25 recordings stored.Log fingerprint (SHA-256 of the last log entry; each entry includes the hash of the one before, so it covers the whole exam):\n      39cfe8d40560b69e9ef345d1156b0e4ec5e7f807c4387fafe55caa81e3d3fad8Hash chain re-checked by the server: OK.Every recording matches its stored SHA-256.",
+     "audit_rows": 40,
+     "msg": ""
+    },
+    "server_head_hash": "39cfe8d40560b69e9ef345d1156b0e4ec5e7f807c4387fafe55caa81e3d3fad8",
+    "chain_ok": true,
+    "clips_ok": true,
+    "server_lines": [
+     {
+      "q": 1,
+      "text": "Photosynthesis is the process by which green plants make food from sunlight, water and carbon dioxide.",
+      "unsure": [],
+      "all_unsure": null,
+      "clip_id": "0004-answer",
+      "reply_clip_id": "0005-reply",
+      "t": 50.4,
+      "via": null,
+      "id": "L1"
+     },
+     {
+      "q": 2,
+      "text": "The three states of matter are solid, liquid and gas, for example ice, water and steam.",
+      "unsure": [],
+      "all_unsure": null,
+      "clip_id": "0017-answer",
+      "reply_clip_id": "0018-reply",
+      "t": 167,
+      "via": null,
+      "id": "L3"
+     }
+    ],
+    "lines_per_q": {
+     "1": 1,
+     "2": 1,
+     "3": 0
+    },
+    "lines_per_q_ok": true,
+    "unsure_lines": 0,
+    "underline_ok": true,
+    "underline_mismatch": [],
+    "text_matches_server": true,
+    "hash_on_sheet": "39cfe8d40560b69e9ef345d1156b0e4ec5e7f807c4387fafe55caa81e3d3fad8",
+    "hash_ok": true,
+    "click": {
+     "line": 0,
+     "events": [
+      [
+       "media_play",
+       "0004-answer"
+      ],
+      [
+       "media_playing",
+       "0004-answer"
+      ],
+      [
+       "media_ended",
+       "0004-answer"
+      ],
+      [
+       "media_play",
+       "0005-reply"
+      ],
+      [
+       "media_playing",
+       "0005-reply"
+      ],
+      [
+       "media_ended",
+       "0005-reply"
+      ]
+     ],
+     "played_sentence": true,
+     "played_reply": true,
+     "errors": []
+    },
+    "click_ok": true
+   },
+   "session_id": "20261128-115423-1e8a8c",
+   "finished_reason": "student",
+   "warnings": [],
+   "deleted": 1,
+   "rejected": [
+    {
+     "text": "Kanan Padke Sunao.",
+     "reason": "galat"
+    },
+    {
+     "text": "Callum, paired keys on L",
+     "reason": "not_written"
+    },
+    {
+     "text": "Kellem, read answer.",
+     "reason": "galat"
+    },
+    {
+     "text": "How much time is left for the pen?",
+     "reason": "galat"
+    },
+    {
+     "text": "Kellem, get the timebaka.",
+     "reason": "galat"
+    }
+   ],
+   "steps": [
+    {
+     "do": "practice",
+     "ok": true,
+     "name_heard": "My name is Acharro.",
+     "command_recognized": "help",
+     "skipped": false,
+     "command_ok": true,
+     "command_tries": 1,
+     "secs": 62.7,
+     "optional": false
+    },
+    {
+     "do": "answer",
+     "text": "Photosynthesis is the process by which green plants make food from sunlight, water and carbon dioxide.",
+     "ok": true,
+     "attempts": 1,
+     "galat": 0,
+     "forced": null,
+     "heard": [
+      "Photosynthesis is the process by which green plants make food from sunlight, water and carbon dioxide."
+     ],
+     "secs": 24.1,
+     "optional": false
+    },
+    {
+     "do": "answer",
+     "text": "Plants give out oxygen during photosynthesis.",
+     "ok": true,
+     "attempts": 1,
+     "galat": 0,
+     "forced": null,
+     "heard": [
+      "Plants give out oxygen during photosynthesis."
+     ],
+     "secs": 18.4,
+     "optional": false
+    },
+    {
+     "do": "command",
+     "text": "कलम, पढ़ के सुनाओ",
+     "expect": "read",
+     "ok": false,
+     "tries": 3,
+     "issued": false,
+     "heard": [
+      "Kanan Padke Sunao.",
+      "Callum, paired keys on L",
+      "Kellem, read answer."
+     ],
+     "parsed": [
+      null,
+      "unknown",
+      null
+     ],
+     "secs": 48.3,
+     "optional": false
+    },
+    {
+     "do": "command",
+     "text": "कलम, लास्ट लाइन हटाओ",
+     "expect": "delete",
+     "ok": true,
+     "tries": 1,
+     "issued": true,
+     "heard": [
+      "Column last line Hatao."
+     ],
+     "parsed": [
+      "delete"
+     ],
+     "confirmed": true,
+     "deleted": [
+      "Plants give out oxygen during photosynthesis."
+     ],
+     "app_said": [
+      "Last line: Plants give out oxygen during photosynthesis. Shall I remove it?",
+      "Removed. Go on."
+     ],
+     "secs": 17.4,
+     "optional": false
+    },
+    {
+     "do": "command",
+     "text": "कलम, अगला सवाल",
+     "expect": "next",
+     "ok": true,
+     "tries": 1,
+     "issued": true,
+     "heard": [
+      "Column next question."
+     ],
+     "parsed": [
+      "next"
+     ],
+     "q_before": 1,
+     "q_after": 2,
+     "app_said": [
+      "Question 2 of 3: Name the three states of matter and give one example of each."
+     ],
+     "secs": 10.6,
+     "optional": false
+    },
+    {
+     "do": "answer",
+     "text": "The three states of matter are solid, liquid and gas, for example ice, water and steam.",
+     "ok": true,
+     "attempts": 1,
+     "galat": 0,
+     "forced": null,
+     "heard": [
+      "The three states of matter are solid, liquid and gas, for example ice, water and steam."
+     ],
+     "secs": 21.9,
+     "optional": false
+    },
+    {
+     "do": "command",
+     "text": "कलम, कितना टाइम बचा",
+     "expect": "time",
+     "ok": true,
+     "tries": 3,
+     "issued": true,
+     "heard": [
+      "How much time is left for the pen?",
+      "Kellem, get the timebaka.",
+      "Callum, how much time left?"
+     ],
+     "parsed": [
+      null,
+      null,
+      "time"
+     ],
+     "app_said": [
+      "42 minutes left, including extra time."
+     ],
+     "time_said": true,
+     "secs": 45.1,
+     "optional": false
+    },
+    {
+     "do": "finish",
+     "text": "Kalam, finish exam",
+     "expect": "finish",
+     "ok": true,
+     "tries": 1,
+     "issued": true,
+     "heard": [
+      "Callum, finish exam."
+     ],
+     "parsed": [
+      "finish"
+     ],
+     "confirmed": true,
+     "app_said": [
+      "Finish the exam?",
+      "Exam finished. Your answers are saved."
+     ],
+     "secs": 14.0,
+     "optional": false
+    }
+   ],
+   "retries": 9,
+   "notes": [],
+   "interventions": [],
+   "metrics": {
+    "phantom_utterances": [],
+    "dropped_student_utterances": [],
+    "vad_misses": [],
+    "app_speech": {
+     "count": 24,
+     "seconds": 101.8
+    },
+    "echo_hits": [],
+    "server_echo_drops": 0,
+    "wer_saved": {
+     "wer_strict": 0.0,
+     "wer_folded": 0.0,
+     "cer_folded": 0.0,
+     "n": 2
+    },
+    "wer_raw_answers": {
+     "wer_strict": 0.0,
+     "wer_folded": 0.0,
+     "cer_folded": 0.0,
+     "n": 3
+    },
+    "saved_lines": [
+     {
+      "said": "Photosynthesis is the process by which green plants make food from sunlight, water and carbon dioxide.",
+      "saved": "Photosynthesis is the process by which green plants make food from sunlight, water and carbon dioxide.",
+      "wer_folded": 0.0,
+      "unsure": [],
+      "all_unsure": null
+     },
+     {
+      "said": "The three states of matter are solid, liquid and gas, for example ice, water and steam.",
+      "saved": "The three states of matter are solid, liquid and gas, for example ice, water and steam.",
+      "wer_folded": 0.0,
+      "unsure": [],
+      "all_unsure": null
+     }
+    ],
+    "replies": {
+     "said": 11,
+     "heard_as_said": 11
+    },
+    "commands_heard": [
+     {
+      "said": "Kalam, help",
+      "heard": "Callum, help.",
+      "dropped": false
+     },
+     {
+      "said": "कलम, पढ़ के सुनाओ",
+      "heard": "Kanan Padke Sunao.",
+      "dropped": false
+     },
+     {
+      "said": "Kalam, padh ke sunao",
+      "heard": "Callum, paired keys on L",
+      "dropped": false
+     },
+     {
+      "said": "Kalam, read answer",
+      "heard": "Kellem, read answer.",
+      "dropped": false
+     },
+     {
+      "said": "कलम, लास्ट लाइन हटाओ",
+      "heard": "Column last line Hatao.",
+      "dropped": false
+     },
+     {
+      "said": "कलम, अगला सवाल",
+      "heard": "Column next question.",
+      "dropped": false
+     },
+     {
+      "said": "कलम, कितना टाइम बचा",
+      "heard": "How much time is left for the pen?",
+      "dropped": false
+     },
+     {
+      "said": "Kalam, kitna time bacha",
+      "heard": "Kellem, get the timebaka.",
+      "dropped": false
+     },
+     {
+      "said": "Kalam, how much time left",
+      "heard": "Callum, how much time left?",
+      "dropped": false
+     },
+     {
+      "said": "Kalam, finish exam",
+      "heard": "Callum, finish exam.",
+      "dropped": false
+     }
+    ],
+    "turn_latency_ms": {
+     "median": 2681,
+     "max": 2856,
+     "n": 4,
+     "endpoint_median": 1209,
+     "server_stt_median": 1252
+    },
+    "reply_latency_ms": {
+     "median": 2347,
+     "n": 11
+    },
+    "prompts": {
+     "ask_reply": 0,
+     "confirm_first": 0,
+     "gave_up": 0,
+     "offer_unsure": 0,
+     "unknown_command": 1
+    },
+    "beeps": {
+     "listen": 25,
+     "saved": 3,
+     "error": 0,
+     "tick": 50
+    },
+    "http_errors": [],
+    "stt_non200": []
+   },
+   "secs": 274.4,
+   "console_errors": [],
+   "console_warnings": [],
+   "page_errors": [],
+   "passed": false,
+   "fail_reasons": [
+    "step command read कलम, पढ़ के सुनाओ failed"
+   ]
+  },
+  {
+   "id": "z_logic_only",
+   "title": "LOGIC-ONLY (no audio, not a voice test): drives core.js with kalamDebug.utter text events to check the flow and the sheet without the ear",
+   "logic_only": true,
+   "seed": 1288,
+   "started": "2026-11-28 17:29:17",
+   "error": null,
+   "finished_unaided": true,
+   "health": {
+    "ok": true,
+    "asr": {
+     "ready": true,
+     "model": "small",
+     "loading": false,
+     "error": null
+    },
+    "tts": {
+     "ready": true,
+     "engine": "piper",
+     "loading": false,
+     "voices": {
+      "hi": "hi_IN-pratham-medium",
+      "en": "en_US-hfc_male-medium"
+     }
+    },
+    "version": "0.1.0"
+   },
+   "pills": [
+    "Offline ear: ready",
+    "Voice: Hindi ready",
+    "Internet: not needed"
+   ],
+   "logic": {
+    "steps": [
+     {
+      "say": "प्रिया",
+      "expect_state": "PRACTICE",
+      "ok": true,
+      "state": "PRACTICE"
+     },
+     {
+      "say": "सही है",
+      "expect_state": "CONFIRMING",
+      "ok": true,
+      "state": "CONFIRMING"
+     },
+     {
+      "say": "कलम मदद",
+      "expect_state": "PRACTICE",
+      "ok": true,
+      "state": "PRACTICE"
+     },
+     {
+      "say": "प्रकाश संश्लेषण में पौधे खाना बनाते हैं",
+      "expect_state": "LISTENING",
+      "ok": true,
+      "state": "LISTENING"
+     },
+     {
+      "say": "सही है",
+      "expect_state": "CONFIRMING",
+      "ok": true,
+      "state": "CONFIRMING"
+     },
+     {
+      "say": "यह दूसरी लाइन है",
+      "expect_state": "LISTENING",
+      "ok": true,
+      "state": "LISTENING"
+     },
+     {
+      "say": "गलत",
+      "expect_state": "CONFIRMING",
+      "ok": true,
+      "state": "CONFIRMING"
+     },
+     {
+      "say": "कलम पढ़ के सुनाओ",
+      "expect_state": "LISTENING",
+      "ok": true,
+      "state": "LISTENING"
+     },
+     {
+      "say": "कलम अगला सवाल",
+      "expect_state": "LISTENING",
+      "ok": true,
+      "state": "LISTENING"
+     },
+     {
+      "say": "चार कक्ष होते हैं",
+      "expect_state": "LISTENING",
+      "ok": true,
+      "state": "LISTENING"
+     },
+     {
+      "say": "हाँ",
+      "expect_state": "CONFIRMING",
+      "ok": true,
+      "state": "CONFIRMING"
+     },
+     {
+      "say": "कलम लास्ट लाइन हटाओ",
+      "expect_state": "LISTENING",
+      "ok": true,
+      "state": "LISTENING"
+     },
+     {
+      "say": "हाँ",
+      "expect_state": "CONFIRM_ACTION",
+      "ok": true,
+      "state": "CONFIRM_ACTION"
+     },
+     {
+      "say": "हृदय में चार कक्ष होते हैं",
+      "expect_state": "LISTENING",
+      "ok": true,
+      "state": "LISTENING"
+     },
+     {
+      "say": "ठीक है",
+      "expect_state": "CONFIRMING",
+      "ok": true,
+      "state": "CONFIRMING"
+     },
+     {
+      "say": "कलम आज बारिश हुई",
+      "expect_state": "LISTENING",
+      "ok": true,
+      "state": "LISTENING"
+     },
+     {
+      "say": "नहीं",
+      "expect_state": "CONFIRM_ACTION",
+      "ok": true,
+      "state": "CONFIRM_ACTION"
+     },
+     {
+      "say": "कलम कितना टाइम बचा",
+      "expect_state": "LISTENING",
+      "ok": true,
+      "state": "LISTENING"
+     },
+     {
+      "say": "कलम एग्ज़ाम ख़त्म",
+      "expect_state": "LISTENING",
+      "ok": true,
+      "state": "LISTENING"
+     },
+     {
+      "say": "हाँ",
+      "expect_state": "CONFIRM_ACTION",
+      "ok": true,
+      "state": "CONFIRM_ACTION"
+     }
+    ],
+    "notes": [
+     "LOGIC-ONLY: uses kalamDebug.utter (a debug hook), not a voice test"
+    ]
+   },
+   "sheet": {
+    "visible": true,
+    "dom": {
+     "blocks": [
+      {
+       "title": "Q1.प्रकाश संश्लेषण क्या है? एक या दो वाक्यों में बताइए।",
+       "lines": [
+        {
+         "text": "प्रकाश संश्लेषण में पौधे खाना बनाते हैं",
+         "ts": "[00:00]",
+         "unsure_u": 1,
+         "margin": "?",
+         "clip": "",
+         "reply": ""
+        }
+       ]
+      },
+      {
+       "title": "Q2.मानव हृदय में कितने कक्ष होते हैं? उनके नाम बताइए।",
+       "lines": [
+        {
+         "text": "हृदय में चार कक्ष होते हैं",
+         "ts": "[00:02]",
+         "unsure_u": 0,
+         "margin": "",
+         "clip": "",
+         "reply": ""
+        }
+       ]
+      },
+      {
+       "title": "Q3.जल चक्र में वाष्पीकरण का क्या महत्व है?",
+       "lines": []
+      }
+     ],
+     "hash": [
+      "5574baf17274f679200802a1904b68a14c59213155e8952c6c5ccfdafad4c334"
+     ],
+     "integrity": "\n    2 lines written, 1 with unsure words. 0 recordings stored.Log fingerprint (SHA-256 of the last log entry; each entry includes the hash of the one before, so it covers the whole exam):\n      5574baf17274f679200802a1904b68a14c59213155e8952c6c5ccfdafad4c334Hash chain re-checked by the server: OK.Every recording matches its stored SHA-256.",
+     "audit_rows": 13,
+     "msg": ""
+    },
+    "server_head_hash": "5574baf17274f679200802a1904b68a14c59213155e8952c6c5ccfdafad4c334",
+    "chain_ok": true,
+    "clips_ok": true,
+    "server_lines": [
+     {
+      "q": 1,
+      "text": "प्रकाश संश्लेषण में पौधे खाना बनाते हैं",
+      "unsure": [
+       2
+      ],
+      "all_unsure": null,
+      "clip_id": null,
+      "reply_clip_id": null,
+      "t": 0.3,
+      "via": null,
+      "id": "L1"
+     },
+     {
+      "q": 2,
+      "text": "हृदय में चार कक्ष होते हैं",
+      "unsure": [],
+      "all_unsure": null,
+      "clip_id": null,
+      "reply_clip_id": null,
+      "t": 1.9,
+      "via": null,
+      "id": "L3"
+     }
+    ],
+    "lines_per_q": {
+     "1": 1,
+     "2": 1,
+     "3": 0
+    },
+    "lines_per_q_ok": true,
+    "unsure_lines": 1,
+    "underline_ok": true,
+    "underline_mismatch": [],
+    "text_matches_server": true,
+    "hash_on_sheet": "5574baf17274f679200802a1904b68a14c59213155e8952c6c5ccfdafad4c334",
+    "hash_ok": true,
+    "click": null,
+    "click_ok": null
+   },
+   "session_id": "20261128-115920-daad8f",
+   "finished_reason": "student",
+   "warnings": [],
+   "deleted": 1,
+   "rejected": [
+    {
+     "text": "यह दूसरी लाइन है",
+     "reason": "galat"
+    },
+    {
+     "text": "कलम आज बारिश हुई",
+     "reason": "not_written"
+    }
+   ],
+   "steps": [],
+   "retries": 0,
+   "notes": [],
+   "interventions": [],
+   "no_feedback_utts": [],
+   "metrics": {},
+   "secs": 6.8,
+   "console_errors": [],
+   "console_warnings": [],
+   "page_errors": [],
+   "passed": true,
+   "fail_reasons": []
+  }
+ ],
+ "bench": null
+}

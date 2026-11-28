@@ -1,0 +1,15 @@
+{
+  "id": "g_unknown_and_finish",
+  "title": "Unknown Kalam command (once 'no, do not write', once 'yes, write it'), then 'Kalam, exam khatam' + confirm",
+  "setup": {"student": "Neha", "paper": "science-hi", "minutes": 30, "extra": 0, "lang": "hi"},
+  "voice": "hi",
+  "room": {"noise": null, "echo_db": -10, "echo_delay_ms": 50},
+  "steps": [
+    {"do": "practice", "name": "नेहा", "command": "कलम, कितना टाइम बचा", "command_alts": ["कलम, मदद"], "expect_cmd": "time"},
+    {"do": "answer", "text": "प्रकाश संश्लेषण में पौधे सूरज की रोशनी से अपना खाना बनाते हैं"},
+    {"do": "command", "text": "कलम, आज मौसम अच्छा है", "expect": "unknown", "confirm": "no"},
+    {"do": "command", "text": "कलम, सूरज एक तारा है", "expect": "unknown", "confirm": "yes"},
+    {"do": "finish", "text": "कलम, एग्ज़ाम ख़त्म", "alts": ["कलम, एग्ज़ाम ख़त्म करो", "कलम, परीक्षा समाप्त"], "expect": "finish", "confirm": "yes"}
+  ],
+  "expect": {"lines_per_q": {"1": 2}, "finished_reason": "student", "unknown_written": 1, "unknown_not_written": 1}
+}

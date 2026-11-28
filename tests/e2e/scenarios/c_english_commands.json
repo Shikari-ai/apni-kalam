@@ -1,0 +1,20 @@
+{
+  "id": "c_english_commands",
+  "title": "English paper with Hinglish commands: padh ke sunao, last line hatao + confirm, agla sawaal, kitna time bacha",
+  "setup": {"student": "Asha", "paper": "english", "minutes": 30, "extra": 15, "lang": "en"},
+  "voice": "en",
+  "room": {"noise": null, "echo_db": -10, "echo_delay_ms": 50},
+  "notes": "Answers and yes/no use the English student voice; the Hinglish commands are said by the Hindi student voice (an Indian accent saying Hindi words), with English-voice alternatives.",
+  "steps": [
+    {"do": "practice", "name": "My name is Asha Rao", "command": "Kalam, help", "command_alts": ["Kalam, madad"], "expect_cmd": "help"},
+    {"do": "answer", "text": "Photosynthesis is the process by which green plants make food from sunlight, water and carbon dioxide."},
+    {"do": "answer", "text": "Plants give out oxygen during photosynthesis."},
+    {"do": "command", "text": "कलम, पढ़ के सुनाओ", "voice": "hi", "alts": [{"text": "Kalam, padh ke sunao", "voice": "en"}, {"text": "Kalam, read answer", "voice": "en"}], "expect": "read"},
+    {"do": "command", "text": "कलम, लास्ट लाइन हटाओ", "voice": "hi", "alts": [{"text": "Kalam, last line hatao", "voice": "en"}, {"text": "Kalam, delete last line", "voice": "en"}], "expect": "delete", "confirm": "yes"},
+    {"do": "command", "text": "कलम, अगला सवाल", "voice": "hi", "alts": [{"text": "Kalam, next question", "voice": "en"}, {"text": "कलम, नेक्स्ट क्वेश्चन", "voice": "hi"}], "expect": "next"},
+    {"do": "answer", "text": "The three states of matter are solid, liquid and gas, for example ice, water and steam."},
+    {"do": "command", "text": "कलम, कितना टाइम बचा", "voice": "hi", "alts": [{"text": "Kalam, kitna time bacha", "voice": "en"}, {"text": "Kalam, how much time left", "voice": "en"}], "expect": "time"},
+    {"do": "finish", "text": "Kalam, finish exam", "alts": [{"text": "Kalam, exam khatam", "voice": "en"}, {"text": "कलम, एग्ज़ाम ख़त्म", "voice": "hi"}], "expect": "finish", "confirm": "yes"}
+  ],
+  "expect": {"lines_per_q": {"1": 1, "2": 1}, "finished_reason": "student", "deleted": 1}
+}

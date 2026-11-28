@@ -1,0 +1,31 @@
+{
+  "id": "z_logic_only",
+  "logic_only": true,
+  "title": "LOGIC-ONLY (no audio, not a voice test): drives core.js with kalamDebug.utter text events to check the flow and the sheet without the ear",
+  "setup": {"student": "Logic Test", "paper": "science-hi", "minutes": 30, "extra": 0, "lang": "hi"},
+  "voice": "hi",
+  "url_params": "debug=1&quiet=1",
+  "script": [
+    {"expect_state": "PRACTICE", "say": "प्रिया"},
+    {"expect_state": "CONFIRMING", "say": "सही है"},
+    {"expect_state": "PRACTICE", "say": "कलम मदद"},
+    {"expect_state": "LISTENING", "say": "प्रकाश संश्लेषण में पौधे खाना बनाते हैं", "unsure": [2]},
+    {"expect_state": "CONFIRMING", "say": "सही है"},
+    {"expect_state": "LISTENING", "say": "यह दूसरी लाइन है"},
+    {"expect_state": "CONFIRMING", "say": "गलत"},
+    {"expect_state": "LISTENING", "say": "कलम पढ़ के सुनाओ"},
+    {"expect_state": "LISTENING", "say": "कलम अगला सवाल"},
+    {"expect_state": "LISTENING", "say": "चार कक्ष होते हैं"},
+    {"expect_state": "CONFIRMING", "say": "हाँ"},
+    {"expect_state": "LISTENING", "say": "कलम लास्ट लाइन हटाओ"},
+    {"expect_state": "CONFIRM_ACTION", "say": "हाँ"},
+    {"expect_state": "LISTENING", "say": "हृदय में चार कक्ष होते हैं"},
+    {"expect_state": "CONFIRMING", "say": "ठीक है"},
+    {"expect_state": "LISTENING", "say": "कलम आज बारिश हुई"},
+    {"expect_state": "CONFIRM_ACTION", "say": "नहीं"},
+    {"expect_state": "LISTENING", "say": "कलम कितना टाइम बचा"},
+    {"expect_state": "LISTENING", "say": "कलम एग्ज़ाम ख़त्म"},
+    {"expect_state": "CONFIRM_ACTION", "say": "हाँ"}
+  ],
+  "expect": {"lines_per_q": {"1": 1, "2": 1}, "finished_reason": "student", "unsure_lines": 1, "deleted": 1, "rejected_min": 1}
+}
