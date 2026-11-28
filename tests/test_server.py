@@ -440,3 +440,28 @@ def test_stt_smoke(client, loaded_model, tmp_path):
     assert "sunlight" in body["text"].lower() or "food" in body["text"].lower(), body
     assert body["words"] and all(0 <= w["p"] <= 1 and w["end"] >= w["start"] for w in body["words"])
     assert " ".join(w["w"] for w in body["words"]) == body["text"]
+
+
+# Regression (live e2e, 2026-11-28): the Hindi specialist invents All India Radio lines in silence.
+def test_strip_bulletin_cuts_only_the_invented_tail():
+    from server.asr import strip_bulletin
+
+    def seg(t):
+        return {"text": t, "words": [{"w": w, "p": 0.9, "start": 0, "end": 0} for w in t.split()]}
+
+    kept, cut = strip_bulletin([seg("मानव हृदय में चार कक्ष होते हैं प्रादेशिक समाचारों के इस बुलेटिन में आपका फिर से स्वागत है")])
+    assert kept[0]["text"] == "मानव हृदय में चार कक्ष होते हैं"
+    assert cut and cut[0].startswith("प्रादेशिक")
+    kept, cut = strip_bulletin([seg("समाचार पत्र में खबरें छपती हैं")])   # a real answer about news
+    assert kept[0]["text"] == "समाचार पत्र में खबरें छपती हैं" and cut == []
+
+
+def test_trim_silence_cuts_edges_only():
+    import numpy as np
+    from server.asr import trim_silence
+    sr = 16000
+    tone = 0.2 * np.sin(2 * np.pi * 220 * np.arange(sr) / sr).astype(np.float32)
+    x = np.concatenate([np.zeros(sr * 2, np.float32), tone, np.zeros(sr // 2, np.float32), tone, np.zeros(sr * 3, np.float32)])
+    y = trim_silence(x)
+    assert len(y) < len(x) - 3 * sr          # most of the 5 s of edge silence is gone
+    assert len(y) >= 2.5 * sr                # both tones and the gap between them are kept

@@ -55,6 +55,22 @@ TURBO_FILES = {
     "vocabulary.json": (1119981, "697ee5a65726e46b4d294d1a243d98e1878f5d81caba17891b1c5ebab7a912a9"),
 }
 
+# ---- Hindi specialist for Hindi/Hinglish ANSWERS: vasista22 Whisper large-v2 (Apache-2.0) ----
+# Fine-tuned on ~2,400 h of Hindi (GramVaani, ULCA, Shrutilipi, FLEURS train+dev). Hindi exam
+# clips: 3.8% word errors vs turbo 9.8%; English answers: unusable (writes Devanagari), so the
+# server uses it only for Hindi papers, and only on a GPU. Fetched only for the GPU build
+# (GPU=1) unless HINDI_MODEL=1. The conversion ships no tokenizer.json: the server copies
+# Whisper small's (same 51865-token multilingual vocabulary) at start-up.
+HINDI_DIR = MODELS / "faster-whisper-hindi-large-v2-vasista22"
+HINDI_REV = "8f0745b0777b1d78ddc8028068cc0061145b4827"
+HINDI_URL = "https://huggingface.co/digikar/vasista22-whisper-hindi-large-v2-ct2-int8/resolve/{rev}/{file}"
+HINDI_FILES = {
+    "config.json": (11291, "cdf10b12e605059bb2e2f70f1ada20bc033c8e13a1984fc9994e17f14ff1e6a3"),
+    "model.bin": (1558764292, "9e5bde48dca2749b907cebe7b278281e42d5b94bc9b896680cf846c527a68b2d"),
+    "preprocessor_config.json": (184990, "9b5cd03a36fbb8a627c64d98a5b5b126ead95a77720723944487311f0110b666"),
+    "vocabulary.json": (1068103, "3f5e68832e43da76309a6999c4335648cd67bb8781b158867f422a674b7cbd78"),
+}
+
 # ---- Text-to-speech: rhasspy/piper-voices, pinned commit (2026-11-28) -----
 PIPER_DIR = MODELS / "piper"
 PIPER_REV = "613b6e5ad36ddca4e70e171957291483dc244d9f"
@@ -213,6 +229,29 @@ def ensure_turbo(allow_download=True):
     return True
 
 
+def ensure_hindi(allow_download=True):
+    """The Hindi specialist. Only for the GPU build (it is too slow on a CPU to be used there)."""
+    wanted = os.environ.get("GPU", "0") == "1" or os.environ.get("HINDI_MODEL", "") == "1"
+    missing = [f for f, (size, sha) in HINDI_FILES.items() if not file_ok(HINDI_DIR / f, size, sha)]
+    if not missing:
+        log(f"ASR (Hindi): {HINDI_DIR} ok (verified)")
+        return True
+    if not wanted:
+        log("ASR (Hindi): not needed for the CPU build (Hindi answers use turbo)")
+        return True
+    if not allow_download:
+        return False
+    for f in missing:
+        size, sha = HINDI_FILES[f]
+        download(HINDI_URL.format(rev=HINDI_REV, file=f), HINDI_DIR / f, size, sha)
+    missing = [f for f, (size, sha) in HINDI_FILES.items() if not file_ok(HINDI_DIR / f, size, sha)]
+    if missing:
+        log(f"ASR (Hindi): missing {', '.join(missing)}; Hindi answers will use turbo")
+        return False
+    log("ASR (Hindi): ok (downloaded, verified)")
+    return True
+
+
 # ------------------------------------------------------------------ piper --
 def ensure_voice(name, allow_download=True):
     """Make sure one Piper voice is present and verified. Returns its voices.json entry or None."""
@@ -281,7 +320,8 @@ def main():
     verify_only = "--verify" in sys.argv[1:]
     log(f"models dir {MODELS}" + (" (verify only)" if verify_only else ""))
     results = {}
-    for label, step in (("asr", ensure_whisper), ("asr_answers", ensure_turbo), ("tts", ensure_piper)):
+    for label, step in (("asr", ensure_whisper), ("asr_answers", ensure_turbo), ("asr_hindi", ensure_hindi),
+                        ("tts", ensure_piper)):
         try:
             results[label] = step(allow_download=not verify_only)
         except Exception as e:  # never let one step stop the other, or the build

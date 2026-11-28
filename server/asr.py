@@ -19,6 +19,7 @@ from __future__ import annotations
 import io
 import logging
 import os
+import shutil
 import re
 import threading
 import time
@@ -75,6 +76,9 @@ class _State:
     answer_name: str | None = None
     answer_error: str | None = None
     answer_device = "cpu"
+    hindi_model = None             # Hindi specialist for Hindi/Hinglish answers (GPU only by default)
+    hindi_name: str | None = None
+    hindi_error: str | None = None
     device = "cpu"                 # where the models actually run: "cuda" or "cpu"
     loading = False
     error: str | None = None
@@ -173,6 +177,43 @@ def load() -> None:
             except Exception as exc:
                 _state.answer_error = f"{type(exc).__name__}: {exc}"
                 log.warning("Answer model not loaded (%s); answers use %s", exc, _state.name)
+        load_hindi()
+
+
+def load_hindi() -> None:
+    """The Hindi specialist (vasista22 Whisper large-v2, fine-tuned on ~2,400 h of Hindi).
+
+    On our Hindi exam clips it made 3.8% word errors against turbo's 9.8%, but it writes
+    English in Devanagari and drops English words, so it is used ONLY for Hindi papers.
+    It is a large model: loaded on a GPU only (unless ASR_HINDI_ON_CPU=1); on a CPU-only
+    machine Hindi answers use the answer model (turbo) instead.
+    """
+    name = os.environ.get("ASR_HINDI_MODEL", "hindi-large-v2-vasista22").strip()
+    if not name or name.lower() == "none":
+        return
+    on_cpu_ok = os.environ.get("ASR_HINDI_ON_CPU", "").strip() == "1"
+    if not (cuda_available() and os.environ.get("ASR_DEVICE", "auto").lower() in ("auto", "cuda", "gpu")) and not on_cpu_ok:
+        _state.hindi_error = "skipped: no GPU (Hindi answers use the answer model)"
+        log.info("Hindi model %s skipped: no GPU", name)
+        return
+    try:
+        source = resolve_model(name)
+        src = Path(source)
+        if not src.is_dir():
+            raise FileNotFoundError(f"Hindi model {name!r} not found in {models_dir()}")
+        # The published conversion has no tokenizer.json; Whisper large-v2 uses the same
+        # multilingual tokenizer (51865 tokens) as Whisper small, so reuse that one.
+        if not (src / "tokenizer.json").is_file():
+            small_tok = Path(resolve_model(_state.name)) / "tokenizer.json"
+            if small_tok.is_file():
+                shutil.copyfile(small_tok, src / "tokenizer.json")
+        t0 = time.perf_counter()
+        _state.hindi_model, dev = open_model(source)
+        _state.hindi_name = name
+        log.info("Hindi ASR ready: %s on %s in %.1fs", source, dev, time.perf_counter() - t0)
+    except Exception as exc:
+        _state.hindi_error = f"{type(exc).__name__}: {exc}"
+        log.warning("Hindi model not loaded (%s); Hindi answers use the answer model", exc)
 
 
 def start_loading() -> None:
@@ -184,7 +225,9 @@ def status() -> dict:
     return {"ready": _state.model is not None, "model": _state.name,
             "loading": _state.loading, "error": _state.error, "device": _state.device, "answer_device": _state.answer_device,
             "answer_model": _state.answer_name if _state.answer_model is not None else _state.name,
-            "answer_error": _state.answer_error}
+            "answer_error": _state.answer_error,
+            "hindi_model": _state.hindi_name if _state.hindi_model is not None else None,
+            "hindi_error": _state.hindi_error}
 
 
 # ---- audio helpers ---------------------------------------------------------
@@ -235,6 +278,66 @@ def level_dbfs(x: np.ndarray, frame: int = 320) -> float:
     frames = x[: n * frame].reshape(n, -1) if len(x) >= frame else x.reshape(1, -1)
     rms = np.sqrt(np.mean(frames.astype(np.float64) ** 2, axis=1))
     return float(20 * np.log10(np.percentile(rms, 95) + 1e-10))
+
+
+def trim_silence(x: np.ndarray, frame: int = 320, pad_start: float = 0.45, pad_end: float = 0.4) -> np.ndarray:
+    """Cut the quiet lead-in and tail of a clip (20 ms frames, relative to its own noise floor).
+
+    An answer clip ends with the time she takes to hold Space; that empty tail is where
+    fine-tuned Whisper models invent text. Only the edges are cut, never the middle.
+    """
+    n = len(x) // frame
+    if n < 10:
+        return x
+    rms = np.sqrt(np.mean(x[: n * frame].astype(np.float64).reshape(n, frame) ** 2, axis=1))
+    db = 20 * np.log10(rms + 1e-10)
+    floor = float(np.percentile(db, 10))
+    thr = max(floor + 8.0, -55.0)
+    loud = np.flatnonzero(db > thr)
+    if len(loud) == 0:
+        return x
+    a = max(0, int(loud[0] * frame - pad_start * SAMPLE_RATE))
+    b = min(len(x), int((loud[-1] + 1) * frame + pad_end * SAMPLE_RATE))
+    return x[a:b]
+
+
+# Phrases the Hindi specialist (trained partly on All India Radio news, Shrutilipi) invents
+# in silence: "प्रादेशिक समाचारों के इस बुलेटिन में आपका फिर से स्वागत है", "इसी के साथ ये
+# समाचार बुलेटिन समाप्त हुआ, नमस्कार". A segment is dropped only when it carries these
+# newsreader marks; a real answer about news would lack "बुलेटिन"/"आकाशवाणी" phrasing.
+_BULLETIN = re.compile(
+    r"(?:(?:प्रादेशिक|मुख्य|ताज़ा|ताजा)\s+)?समाचारों?\s+(?:के\s+इस|का\s+यह|बुलेटिन|समाप्त|विस्तार)"
+    r"|(?:इसी\s+के\s+साथ\s+)?(?:ये|यह)\s+समाचार\s+(?:बुलेटिन\s+)?समाप्त"
+    r"|बुलेटिन|आकाशवाणी|आपका\s+फिर\s+से\s+स्वागत")
+
+
+def strip_bulletin(segs: list[dict]) -> tuple[list[dict], list[str]]:
+    """Remove newsreader hallucinations. From the first word of such a phrase to the end of
+    its segment is invented (it fills the silence after she stops), so that part is cut;
+    a segment that is only newsreader text is dropped. Returns (segments, removed texts)."""
+    kept, removed = [], []
+    for s in segs:
+        words = s.get("words") or []
+        joined = " ".join(w["w"] for w in words)
+        m = _BULLETIN.search(joined) if words else _BULLETIN.search(s["text"])
+        if not m:
+            kept.append(s)
+            continue
+        if not words:                      # no word timings: drop the whole segment
+            removed.append(s["text"].strip())
+            continue
+        # word index containing the match start (character offsets of the joined words)
+        pos, cut = 0, len(words)
+        for i, w in enumerate(words):
+            if pos + len(w["w"]) > m.start():
+                cut = i
+                break
+            pos += len(w["w"]) + 1
+        removed.append(" ".join(w["w"] for w in words[cut:]))
+        if cut > 0:
+            head = words[:cut]
+            kept.append({**s, "words": head, "text": " ".join(w["w"] for w in head)})
+    return kept, removed
 
 
 # ---- text checks (pure functions, unit tested) ---------------------------------
@@ -378,9 +481,17 @@ def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
     # vocabulary prompt is ours, so it must not count as "she only repeated the prompt".
     vocab = VOCAB_PROMPT.get(mode, {}).get(lang) if prompt is None else None
 
+    # Cut the quiet lead-in/tail first: empty audio is where Whisper invents words.
+    speech = trim_silence(audio)
+
     def run(initial_prompt, beam, m=None):
+        extra = {}
+        if (m or model) is _state.hindi_model:
+            # skip long silent stretches when the decoder starts inventing (needs word timestamps)
+            extra["hallucination_silence_threshold"] = 1.0
         segments, _info = (m or model).transcribe(
-            audio,
+            speech,
+            **extra,
             language=lang,                     # forced: never auto-detect mid-exam
             task="transcribe",
             beam_size=beam,
@@ -407,10 +518,18 @@ def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
     big = _state.answer_model
     on_gpu = big is not None and _state.answer_device == "cuda"
     main_model = big if (big is not None and (on_gpu or mode == "answer")) else model
+    # Hindi/Hinglish answers: the Hindi specialist when it is loaded (English papers never).
+    if mode == "answer" and lang == "hi" and _state.hindi_model is not None:
+        main_model = _state.hindi_model
     # the command double-check is a short command-vocabulary pass: the quickest model does it
     model = big if on_gpu else model
     with _run_lock:
         segs = run(prompt or vocab, BEAM[mode], main_model)
+        if main_model is _state.hindi_model and main_model is not None:
+            segs, cut = strip_bulletin(segs)
+            if cut:
+                out["hallucination_removed"] = cut
+                log.info("STT removed newsreader hallucination: %r", cut)
         # A short answer may really be a command ("Kalam, agla sawaal"). Listen to it a
         # second time with the command vocabulary; the client uses alt_text ONLY to spot
         # commands. Her answer words always come from the first pass, untouched.

@@ -32,7 +32,7 @@ COPY models/ /models/
 COPY server/fetch_models.py server/fetch_models.py
 ARG HI_VOICE=
 ARG EN_VOICE=
-RUN python server/fetch_models.py
+RUN GPU=$GPU python server/fetch_models.py
 
 # From here on nothing may reach the internet: the exam runs fully offline.
 ENV HF_HUB_OFFLINE=1

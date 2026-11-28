@@ -6,6 +6,7 @@ services:
     environment:
       ASR_MODEL: ${ASR_MODEL:-small}                # fast ear: replies and Kalam commands
       ASR_ANSWER_MODEL: ${ASR_ANSWER_MODEL:-turbo-int8}  # accurate ear for answers ("none" = use small)
+      ASR_HINDI_MODEL: ${ASR_HINDI_MODEL:-hindi-large-v2-vasista22}  # Hindi specialist (GPU only)
       ASR_DEVICE: ${ASR_DEVICE:-auto}               # auto = GPU if usable, else CPU
       ASR_THREADS: ${ASR_THREADS:-8}
       DATA_DIR: /data

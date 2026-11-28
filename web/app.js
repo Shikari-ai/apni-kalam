@@ -109,6 +109,28 @@ function roughlyKalam(text) {
   return s.length >= 2 && s[0] === 'K' && L.editDistance(s, 'KLM') <= 2;
 }
 
+const ORDINARY_FIRST = new Set(['the', 'a', 'an', 'this', 'that', 'these', 'those', 'it', 'its', 'is', 'my', 'our',
+  'your', 'his', 'her', 'their', 'in', 'on', 'at', 'of', 'to', 'and', 'so', 'i', 'we', 'he', 'she', 'they', 'there',
+  'what', 'when', 'where', 'why', 'how', 'yes', 'no', 'यह', 'ये', 'वह', 'वो', 'मेरा', 'मेरी', 'मेरे', 'मैं', 'हम',
+  'इस', 'उस', 'और', 'तो', 'क्या', 'जब', 'अगर', 'पानी', 'पौधे']);
+
+// Second safety rule: the first listen garbled only the wake word ("Tell them, next question")
+// but the rest already says the SAME command the command-vocabulary listen heard. Short
+// phrases only (a real answer is longer and carries no command words after its first word).
+function sameCommandAfterWake(text, altCmd) {
+  const L = mods.lang;
+  if (!text || !altCmd || !L?.tokens || !L?.parseCommand) return false;
+  const words = L.tokens(text);
+  if (words.length < 2 || words.length > 5) return false;
+  // an ordinary sentence start is never a garbled "Kalam" ("The next question is hard")
+  if (ORDINARY_FIRST.has(words[0])) return false;
+  for (const skip of [1, 2]) {   // the wake word may come out as one or two words
+    const c = L.parseCommand('kalam ' + words.slice(skip).join(' '));
+    if (c && c.cmd !== 'unknown' && c.cmd === altCmd.cmd) return true;
+  }
+  return false;
+}
+
 // The ear. input = the clip from audio.js (or a WAV); mode = answer | reply | command.
 async function transcribe(input, mode, lang, onWait, prompt = '') {
   lang = lang || exam?.lang || 'hi';
@@ -738,10 +760,12 @@ async function processWav(wav, mode, clip = null) {
   // The first listen missed a command ("कोलम लेक्स्ट सबाल") but the command-vocabulary
   // listen heard a real one: it was a command, so use that text. If it is not a known
   // command, her words stay exactly as first heard.
-  if ((!cmd || cmd.cmd === 'unknown') && res.alt && !res.dropped && roughlyKalam(text)) {
+  if ((!cmd || cmd.cmd === 'unknown') && res.alt && !res.dropped) {
     let altCmd = null;
     try { altCmd = mods.lang?.parseCommand ? mods.lang.parseCommand(res.alt) : null; } catch { altCmd = null; }
-    if (altCmd && altCmd.cmd !== 'unknown') { cmd = altCmd; text = res.alt; }
+    if (altCmd && altCmd.cmd !== 'unknown' && (roughlyKalam(text) || sameCommandAfterWake(text, altCmd))) {
+      cmd = altCmd; text = res.alt;
+    }
   }
   const kind = practice ? 'practice' : cmd ? 'command' : mode;
   const clipId = wav ? await uploadClip(wav, kind) : null;
