@@ -16,3 +16,4 @@ models/**/*.tmp
 models/**/.cache
 # regenerated inside the build with container paths
 models/piper/voices.json
+.claude
