@@ -85,6 +85,11 @@ export const LINES = Object.freeze({
     mic_missing: 'माइक नहीं मिल रहा, इनविजिलेटर को बुलाइए।', // "Mic nahi mil raha, invigilator ko bulaiye"
     noisy_room: 'कमरे में शोर है, माइक के पास बोलिए।', // "Kamre mein shor hai, mic ke paas boliye"
 
+    // One-key turns (docs/ONE_KEY_SPEC.md): tap Space = think-pause / resume, hold = send
+    think_paused: 'रुक गया। सोचिए।', // "Ruk gaya. Sochiye."
+    think_resumed: 'सुन रहा हूँ।', // "Sun raha hoon."
+    send_reminder: 'भेजना हो तो स्पेस दबाकर रखिए।', // "Bhejna ho to Space dabaa kar rakhiye."
+
     shayad: 'शायद', // spoken before a word the recogniser was unsure of
   }),
 
@@ -155,6 +160,10 @@ export const LINES = Object.freeze({
     net_paused: 'The connection stopped. Your answers are safe.',
     mic_missing: 'The mic is not working. Please call the invigilator.',
     noisy_room: 'The room is noisy. Please speak close to the mic.',
+
+    think_paused: 'Paused. Take your time.',
+    think_resumed: 'Listening.',
+    send_reminder: 'Hold Space to send.',
 
     shayad: 'maybe',
   }),
@@ -392,10 +401,45 @@ function joinSplitWords(words) {
   return out;
 }
 
+// One-key turn commands (docs/ONE_KEY_SPEC.md): "Kalam, ruko" = pause to think,
+// "Kalam, likho" = send the sentence, "Kalam, suno" = listen again after a pause.
+// Strict on purpose: every word after Kalam must be the turn word or a small
+// filler, so "Kalam, likho mat" (do not write) is never "send".
+const TURN_WORDS = {
+  think_pause: ['ruko', 'rukho', 'ruk', 'rukiye', 'rukie', 'रुको', 'रूको', 'रुक', 'रुकिए', 'रुकिये',
+    'wait', 'pause', 'वेट', 'पॉज़', 'पॉज'],
+  send: ['likho', 'likh', 'likhdo', 'likhiye', 'likhie', 'लिखो', 'लिख', 'लिखदो', 'लिखिए', 'लिखिये',
+    'bhejo', 'bhej', 'bhejdo', 'भेजो', 'भेज', 'भेजदो', 'send', 'सेंड', 'write'],
+  think_resume: ['suno', 'chalo', 'shuru', 'resume', 'continue', 'सुनो', 'चलो', 'शुरू', 'रिज़्यूम', 'रिज्यूम'],
+};
+const TURN_OF = new Map();
+for (const [cmd, list] of Object.entries(TURN_WORDS)) for (const w of list) TURN_OF.set(normalize(w), cmd);
+const TURN_FILLER = setOf([
+  'do', 'दो', 'jao', 'जाओ', 'ab', 'अब', 'please', 'plz', 'ji', 'जी', 'na', 'ना', 'zara', 'jara', 'ज़रा', 'जरा',
+  'thoda', 'थोड़ा', 'ek', 'एक', 'minute', 'मिनट', 'second', 'सेकंड', 'now', 'karo', 'करो', 'kar', 'कर',
+  'dijiye', 'दीजिए', 'दीजिये', 'lo', 'लो', 'it', 'hai', 'है', 'to', 'तो', 'yeh', 'ye', 'यह', 'ये',
+]);
+/** The turn commands parseCommand() can return (they only steer a key-mode answer turn). */
+export const TURN_COMMANDS = Object.freeze(Object.keys(TURN_WORDS));
+
+function turnCommandOf(rest) {
+  if (!rest.length || rest.length > 4) return null;
+  let found = null;
+  for (const w of rest) {
+    const k = TURN_OF.get(w);
+    if (k) {
+      if (found && found !== k) return null; // "ruko likho": not one clear command
+      found = k;
+    } else if (!TURN_FILLER.has(w)) return null;
+  }
+  return found;
+}
+
 // -> null (not a command: it is answer text)
 //  | {cmd, arg} with cmd one of: help, repeat, where, read, delete (arg 'last'),
 //    next, prev, goto (arg n), repeat_question, time, finish, skip, slower,
-//    faster, lang (arg 'hi'|'en'), unknown (arg = the words after the wake word)
+//    faster, lang (arg 'hi'|'en'), unknown (arg = the words after the wake word),
+//    think_pause / send / think_resume (one-key turn commands; arg = the words after the wake word)
 export function parseCommand(text) {
   let words = tokens(text);
   if (words.length > 1 && LEAD_FILLERS.has(words[0]) && isWakeWord(words[1])) words = words.slice(1);
@@ -403,6 +447,8 @@ export function parseCommand(text) {
 
   const rest = joinSplitWords(words.slice(1));
   const arg = rest.join(' ');
+  const turn = turnCommandOf(rest);
+  if (turn) return { cmd: turn, arg };
   if (rest.length > MAX_COMMAND_WORDS) return { cmd: 'unknown', arg };
 
   const ideas = rest.map(conceptsOf);

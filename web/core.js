@@ -13,8 +13,22 @@
 // Flow (round2-plan.md section 1): calibrate -> practice (timer stopped) ->
 // questions -> answer -> read back with "shayad" -> sahi hai saves / galat
 // discards -> Kalam commands -> warnings at 15/5/1 min -> finish.
+//
+// Turn ending (docs/ONE_KEY_SPEC.md), config turnMode:
+//  'key' (default): an answer turn (LISTENING) never ends on silence. The app
+//    records one sentence until she sends it. {type:'key_tap'} pauses to think
+//    (the partial is kept) or resumes (new speech is appended to the same
+//    sentence); {type:'key_hold'} sends it. Voice: "Kalam, ruko" pauses,
+//    "Kalam, likho" sends, "Kalam, suno" resumes (heard as {type:'segment'}).
+//    The answer listen effect is {type:'listen', mode:'answer', end:'key',
+//    keep, paused}: keep = continue the same sentence buffer. Capture effects
+//    {type:'capture', op:'pause'|'send'|'drop', seg?} steer the recording.
+//    One reminder after 15 s of quiet ("Hold Space to send"), never auto-send.
+//    The think-pause does not stop the exam clock.
+//  'auto': the old behaviour, 1.5 s of quiet ends a sentence.
+// Replies (CONFIRMING, CONFIRM_ACTION) and the practice round auto-end in both modes.
 
-import { t, parseReply, parseCommand, markUnsure, spokenWithMarks, fmtTime } from './lang.js';
+import { t, parseReply, parseCommand, markUnsure, spokenWithMarks, fmtTime, TURN_COMMANDS } from './lang.js';
 
 export { fmtTime };
 
@@ -43,12 +57,24 @@ export const DEFAULTS = Object.freeze({
   practiceSilenceMs: 10000, // PRACTICE: nudge her after this much silence
   warnAt: [15, 5, 1], // minutes left that get a spoken warning
   maxTries: 3, // unclear replies (or galat in a row) before the ladder steps up
+  turnMode: 'key', // 'key': tap = pause/resume, hold = send | 'auto': 1.5 s quiet ends a sentence
+  holdMs: 1000, // key mode: a press at least this long is "send" (the app times the key; 600-1500)
+  remindMs: 15000, // key mode: this much quiet after she spoke (not paused) -> one "Hold Space to send"
 });
 
 // Commands that only tell her something. Allowed while a line or a question
 // is waiting; the waiting question is asked again afterwards.
 const INFO_CMDS = new Set(['help', 'repeat', 'where', 'read', 'time', 'repeat_question', 'slower', 'faster', 'lang']);
 const LISTEN_STATES = new Set([PRACTICE, LISTENING, CONFIRMING, CONFIRM_ACTION]);
+// "Kalam, ruko / likho / suno" steer a key-mode answer turn and nothing else.
+const TURN_CMDS = new Set(TURN_COMMANDS);
+
+// Anywhere outside a key-mode answer turn a turn command is what it was before
+// these commands existed: words after "Kalam" (so "Kalam, likho" while a line
+// waits is still a "yes", and auto mode behaves exactly as it always did).
+function plainCommand(cmd) {
+  return cmd && TURN_CMDS.has(cmd.cmd) ? { cmd: 'unknown', arg: cmd.arg } : cmd;
+}
 
 const round1 = (x) => Math.round(x * 10) / 10;
 // Strip end punctuation before a line adds its own ("...hain।। Sahi hai?").
@@ -97,7 +123,13 @@ export function createMachine(config = {}) {
     nextLineId: 1,
     noiseFloor: null,
     finishedReason: null, // 'student' | 'time'
+    turnMode: cfg.turnMode === 'auto' ? 'auto' : 'key',
+    holdMs: Math.min(1500, Math.max(600, Number(cfg.holdMs) || DEFAULTS.holdMs)),
+    // Key mode, while an answer turn is open (LISTENING and the speech in
+    // between): {paused, sending, reminded, pauses, via, held}. null otherwise.
+    turn: null,
   };
+  const keyMode = () => S.turnMode === 'key';
 
   let fx = []; // effects collected during one step()
   const out = (e) => fx.push(e);
@@ -150,8 +182,118 @@ export function createMachine(config = {}) {
     const mode = name === CONFIRMING || name === CONFIRM_ACTION ? 'reply' : 'answer';
     S.listenMode = mode;
     S.waitingFor = mode;
+    if (name === LISTENING && keyMode()) {
+      // One answer turn spans every listen until she sends: keep = append to
+      // the sentence recorded so far (after a think-pause, a reminder, a time
+      // warning or an invigilator pause). Paused: no beep, nothing recorded.
+      const keep = !!S.turn;
+      if (!S.turn) S.turn = { paused: false, sending: false, reminded: false, pauses: 0, via: null, held: null };
+      const T = S.turn;
+      T.sending = false;
+      if (!T.paused) out({ type: 'beep', kind: 'listen' });
+      out({ type: 'listen', mode, end: 'key', keep, paused: T.paused });
+      return;
+    }
     out({ type: 'beep', kind: 'listen' });
     out({ type: 'listen', mode });
+  }
+
+  // ---- one-key turns (key mode) ---------------------------------------------
+
+  // A key-mode answer turn she can still pause or send.
+  const turnOpen = () => keyMode() && S.name === LISTENING && !!S.turn && !S.turn.sending;
+
+  // Tap / "Kalam, ruko": stop recording now (the partial is kept), say so softly.
+  // A waiting time warning rides along: this is her pause. The clock keeps running.
+  function pauseThink(via) {
+    const T = S.turn;
+    T.paused = true;
+    T.pauses++;
+    out({ type: 'capture', op: 'pause' });
+    log('think_paused', { via, q: S.q, t: examT() });
+    speak([line('think_paused')], LISTENING);
+  }
+
+  // Tap again / "Kalam, suno": "Sun raha hoon", beep, record on into the same sentence.
+  function resumeThink(via) {
+    S.turn.paused = false;
+    log('think_resumed', { via, q: S.q, t: examT() });
+    speak([line('think_resumed')], LISTENING);
+  }
+
+  // Hold / "Kalam, likho": the "sent" chime, then the app closes the ONE combined
+  // recording and transcribes it; its {type:'utterance'} goes on as today.
+  function sendTurn(via) {
+    const T = S.turn;
+    T.sending = true;
+    T.paused = false;
+    T.via = via;
+    S.waitingFor = 'transcript';
+    log('turn_sent', { via, pauses: T.pauses, q: S.q, t: examT() });
+    out({ type: 'beep', kind: 'sent' });
+    out({ type: 'capture', op: 'send' });
+  }
+
+  function turnCommand(cmd, via) {
+    if (cmd.cmd === 'send') return sendTurn(via);
+    if (cmd.cmd === 'think_pause') return pauseThink(via); // already paused: says it again
+    if (S.turn.paused) return resumeThink(via);
+    return speak([line('think_resumed')], LISTENING); // "Kalam, suno" while recording: "I am listening"
+  }
+
+  function onKeyTap() {
+    if (!turnOpen()) return; // replies auto-end; keys only steer answers
+    return S.turn.paused ? resumeThink('key') : pauseThink('key');
+  }
+
+  function onKeyHold() {
+    if (!turnOpen()) return;
+    sendTurn('key');
+  }
+
+  // A short stretch of speech inside the turn, transcribed early only to spot
+  // "Kalam, ruko / likho / suno". Anything else is her answer: it stays in the
+  // sentence and nothing happens. A command's audio is dropped from the
+  // sentence (commands are never written).
+  function onSegment(ev) {
+    if (!turnOpen()) return;
+    const text = String(ev.text ?? '').trim();
+    const cmd = parseCommand(text);
+    if (!cmd || !TURN_CMDS.has(cmd.cmd)) return;
+    logCommand(cmd, { text, clipId: ev.clipId ?? ev.clip_id ?? null });
+    out({ type: 'capture', op: 'drop', seg: ev.seg ?? null });
+    turnCommand(cmd, 'voice');
+  }
+
+  // The 5-minute recording cap was reached: remind her to send (never auto-send).
+  function onTurnFull() {
+    if (!turnOpen() || S.turn.paused) return;
+    S.turn.reminded = true;
+    log('turn_reminder', { reason: 'full', q: S.q, t: examT() });
+    speak([line('send_reminder')], LISTENING);
+  }
+
+  // An utterance while a key-mode answer turn is open: normally the transcript
+  // of the sentence she sent (or debug / test text).
+  function onKeyAnswer(u) {
+    const T = S.turn;
+    const cmd = parseCommand(u.text);
+    const turnCmd = cmd && TURN_CMDS.has(cmd.cmd);
+    if (turnCmd && T && !T.sending) { // a voice command on its own
+      logCommand(cmd, u);
+      return turnCommand(cmd, 'voice');
+    }
+    const meta = T ? { via: T.via, pauses: T.pauses } : null;
+    S.turn = null; // the sentence is complete: the next answer listen starts a fresh one
+    if (turnCmd) return emptySend(); // she sent only "Kalam, likho"
+    onAnswer(u, [], meta);
+  }
+
+  // She sent, but nothing was heard: two low buzzes, then a fresh sentence.
+  function emptySend() {
+    S.turn = null;
+    out({ type: 'beep', kind: 'error' });
+    enter(LISTENING);
   }
 
   function questionLine() {
@@ -277,6 +419,7 @@ export function createMachine(config = {}) {
     S.after = null;
     S.listenMode = null;
     S.pendingWarning = null;
+    S.turn = null;
     S.name = FINISHED;
     S.waitingFor = 'nothing';
     S.finishedReason = reason;
@@ -323,6 +466,8 @@ export function createMachine(config = {}) {
       questions: S.total,
       practice: !!S.practice,
       noise_floor: S.noiseFloor,
+      turn_mode: S.turnMode,
+      hold_ms: S.holdMs,
     });
     log('question', { q: 1, text: S.question, t: 0 });
     speak([...prefix, questionLine()], LISTENING);
@@ -352,7 +497,7 @@ export function createMachine(config = {}) {
 
   function onPractice(u) {
     const P = S.practice;
-    const cmd = parseCommand(u.text);
+    const cmd = plainCommand(parseCommand(u.text));
     const known = cmd && cmd.cmd !== 'unknown';
 
     if (P.step === 'name') {
@@ -392,12 +537,13 @@ export function createMachine(config = {}) {
 
   // ---- answers and replies ------------------------------------------------
 
-  function onAnswer(u) {
-    const cmd = parseCommand(u.text);
+  // `prefix`: lines said before the read-back; `meta`: how a key-mode turn ended ({via, pauses}).
+  function onAnswer(u, prefix = [], meta = null) {
+    const cmd = plainCommand(parseCommand(u.text));
     if (cmd) return onCommand(cmd, u);
     setPending(u);
-    log('heard', { kind: 'answer', q: S.q, text: u.text, unsure: S.pending.unsure, clip_id: u.clipId, t: examT() });
-    speak([readbackLine()], CONFIRMING);
+    log('heard', { kind: 'answer', q: S.q, text: u.text, unsure: S.pending.unsure, clip_id: u.clipId, t: examT(), ...(meta ? { turn: meta } : {}) });
+    speak([...prefix, readbackLine()], CONFIRMING);
   }
 
   // Write the line (the only place answer text is saved), beep, listen on.
@@ -468,7 +614,7 @@ export function createMachine(config = {}) {
 
   function onReply(u) {
     const p = S.pending;
-    const cmd = parseCommand(u.text);
+    const cmd = plainCommand(parseCommand(u.text));
     if (cmd) {
       // Commands outrank replies; the sentence stays pending.
       if (cmd.cmd === 'unknown') {
@@ -543,7 +689,7 @@ export function createMachine(config = {}) {
   }
 
   function onActionReply(u) {
-    const cmd = parseCommand(u.text);
+    const cmd = plainCommand(parseCommand(u.text));
     if (cmd) {
       if (cmd.cmd === 'unknown') {
         const r = parseReply(cmd.arg);
@@ -651,8 +797,21 @@ export function createMachine(config = {}) {
       if (u.text) log('heard', { kind: 'late', text: u.text, clip_id: u.clipId });
       return;
     }
+    // Key mode: the sentence she sent came back from the ear while the
+    // invigilator paused. Keep it; it is read back on resume.
+    if (S.name === PAUSED && S.pausedFrom === LISTENING && S.turn?.sending) {
+      S.turn.held = u;
+      return;
+    }
     if (!LISTEN_STATES.has(S.name)) return; // speaking, paused, setup: ignore
     S.silenceActed = false;
+    if (S.name === LISTENING && keyMode() && S.turn) {
+      if (!u.text) {
+        if (S.turn.sending) return emptySend(); // she sent, the ear heard nothing
+        return out({ type: 'listen', mode: 'answer', end: 'key', keep: true, paused: S.turn.paused });
+      }
+      return onKeyAnswer(u);
+    }
     if (!u.text) return out({ type: 'listen', mode: S.listenMode }); // dropped audio: silent restart
     if (S.name === PRACTICE) return onPractice(u);
     if (S.name === LISTENING) return onAnswer(u);
@@ -662,9 +821,29 @@ export function createMachine(config = {}) {
 
   // `ms` = how long she has been quiet since this listen began or her last
   // speech ended. Thinking pauses while answering never prompt her.
+  // Key mode: `heard` = the current sentence already holds some speech.
   function onSilence(ev) {
     const ms = Number(ev.ms) || 0;
     if (S.silenceActed) return;
+    if (S.name === LISTENING && keyMode() && S.turn) {
+      const T = S.turn;
+      if (T.sending) return;
+      // A waiting time warning is exam information, not a prompt: it may come
+      // while she thinks (she is paused, nothing is cut off) or at a pause.
+      if (ms >= cfg.pauseMs && S.pendingWarning != null && S.timer.running) {
+        S.silenceActed = true;
+        return speak([], LISTENING);
+      }
+      // The safety net: she spoke, then waits (perhaps for the app). Ask once
+      // per turn. Never while paused, never an auto-send.
+      if (!T.paused && !T.reminded && ev.heard === true && ms >= cfg.remindMs) {
+        S.silenceActed = true;
+        T.reminded = true;
+        log('turn_reminder', { reason: 'silence', ms, q: S.q, t: examT() });
+        speak([line('send_reminder')], LISTENING);
+      }
+      return;
+    }
     if (S.name === LISTENING) {
       if (ms >= cfg.pauseMs && S.pendingWarning != null && S.timer.running) {
         S.silenceActed = true;
@@ -714,6 +893,22 @@ export function createMachine(config = {}) {
     S.pausedFrom = null;
     if (S.lastNow != null) S.timer.lastTick = S.lastNow; // the pause is not exam time
     log('resumed', { q: S.q, t: examT() });
+    if (to === LISTENING && S.turn) {
+      const held = S.turn.held;
+      if (held) {
+        // Her sent sentence arrived during the pause: "Phir se sun raha hoon. Maine likha: ..."
+        S.name = LISTENING;
+        const meta = { via: S.turn.via, pauses: S.turn.pauses };
+        S.turn = null;
+        if (!held.text) return emptySend();
+        const cmd = plainCommand(parseCommand(held.text));
+        if (cmd) return onCommand(cmd, held);
+        return onAnswer(held, [line('resumed')], meta);
+      }
+      // "Phir se sun raha hoon": she records again, into the same sentence.
+      S.turn.paused = false;
+      S.turn.sending = false;
+    }
     const lines = [line('resumed')];
     if (to === CONFIRMING) lines.push(readbackLine());
     else if (to === CONFIRM_ACTION) lines.push(actionLine());
@@ -735,6 +930,10 @@ export function createMachine(config = {}) {
       case 'tick': onTick(ev); break;
       case 'pause': onPause(ev); break;
       case 'resume': onResume(ev); break;
+      case 'key_tap': onKeyTap(ev); break;
+      case 'key_hold': onKeyHold(ev); break;
+      case 'segment': onSegment(ev); break;
+      case 'turn_full': onTurnFull(ev); break;
       default: break;
     }
     if (fx.length && !fx.some((e) => e.type === 'render')) fx.push({ type: 'render' });

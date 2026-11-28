@@ -481,7 +481,9 @@ async function speakBrowser(text, lang, rate, item) {
  * 3 times. Errors thrown carry .code: asr_loading | network | timeout | aborted | http_<status>.
  */
 export async function serverTranscribe(wav, o = {}) {
-  const { lang = 'hi', mode = 'answer', prompt = '', onWait, signal, maxWaitMs = 180000, timeoutMs = 90000, backoffMs = 1000 } = o;
+  const { lang = 'hi', mode = 'answer', prompt = '', onWait, signal, maxWaitMs = 180000, backoffMs = 1000 } = o;
+  // A key-mode sentence can be minutes long (think-pauses, several parts): allow 3 s per second of audio.
+  const timeoutMs = o.timeoutMs ?? Math.max(90000, wavDuration(wav) * 3000);
   const qs = new URLSearchParams({ lang, mode });
   if (prompt) qs.set('prompt', prompt);
   const url = api('/api/stt') + '?' + qs.toString();
@@ -639,7 +641,9 @@ function createRecognizer(onError) {
  *   stt.attach(audio)             needed for the browser engine (follows the mic); harmless otherwise
  *   stt.setLang('hi' | 'en')
  *   stt.transcribe(clipOrWav, {lang, mode, prompt, onWait, signal}) -> Promise<result>
- *       clipOrWav: the clip from audio's onUtterance, or a WAV ArrayBuffer / Blob.
+ *       clipOrWav: the clip from audio's onUtterance, or a WAV ArrayBuffer / Blob. A key-mode
+ *       sentence (reason 'send') is one combined WAV; the browser ear takes every final result
+ *       since clip.startedAt (the start of the turn), so all its parts come back as one text.
  *       result = /api/stt shape {text, words:[{w,p,start,end}], lang, duration, ms, dropped,
  *                drop_reason, no_speech_prob, avg_logprob} + engine.
  *   stt.cancel()                  abort a request in flight
@@ -681,8 +685,10 @@ export function createSTT(prefer = 'auto') {
         if (listenOpts && listenOpts.lang) stt.setLang(listenOpts.lang); // audio.listen({mode, lang})
         if (!recognizer) return;
         if (open) recognizer.open();
-        // Utterance over: stop politely so the last words become final. Playback / mute: abort.
-        else recognizer.close(reason === 'utterance');
+        // Utterance over, a key-mode think-pause, or the hold tone of a key-mode press: stop
+        // politely so her last words become final (they stay in the list for the combined
+        // send). Speech playback / mute: abort.
+        else recognizer.close(reason === 'utterance' || reason === 'paused' || (reason === 'gated' && listenOpts && listenOpts.end === 'key'));
       });
       return stt;
     },
