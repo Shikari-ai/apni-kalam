@@ -31,7 +31,7 @@ DATA = ROOT / "tests" / "e2e" / "real" / "fleurs_hi" / "data" / "hi_in"
 
 def rows(n: int):
     tsv = DATA / "test.tsv"
-    wavs = {p.name: p for p in DATA.rglob("*.wav")}
+    wavs = {p.name: p for p in DATA.parent.parent.rglob("*.wav")}   # the tar unpacks to fleurs_hi/test/
     out = []
     with open(tsv, encoding="utf-8") as f:
         for r in csv.reader(f, delimiter="\t", quoting=csv.QUOTE_NONE):
@@ -43,11 +43,9 @@ def rows(n: int):
 
 
 def load(p: Path) -> np.ndarray:
-    with wave.open(str(p)) as w:
-        a = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768.0
-        if w.getframerate() != 16000:
-            raise SystemExit(f"{p} is {w.getframerate()} Hz, expected 16 kHz")
-    return a
+    """FLEURS WAVs are 32-bit float; faster-whisper's decoder reads any format at 16 kHz mono."""
+    from faster_whisper import decode_audio
+    return decode_audio(str(p), sampling_rate=16000)
 
 
 def main():
