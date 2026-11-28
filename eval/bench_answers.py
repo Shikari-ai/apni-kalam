@@ -58,6 +58,7 @@ def main():
     ap.add_argument("--threads", nargs="+", type=int, default=[4])
     ap.add_argument("--beams", nargs="+", type=int, default=[5])
     ap.add_argument("--hint", nargs="+", default=["none"], choices=["none", "question"])
+    ap.add_argument("--device", default="cpu", choices=["cpu", "cuda"])
     a = ap.parse_args()
     manifest = json.loads((CLIPS / "manifest.json").read_text(encoding="utf-8"))
     qmap = question_of_answers()
@@ -70,7 +71,8 @@ def main():
     print(f"{len(clips)} clips, {sum(1 for c in clips if c[2])} with a linked question", flush=True)
     rows = []
     for th in a.threads:
-        model = WhisperModel(str(ROOT / "models" / a.model), device="cpu", compute_type="int8", cpu_threads=th)
+        model = (WhisperModel(str(ROOT / "models" / a.model), device="cuda", compute_type="int8_float16") if a.device == "cuda"
+                 else WhisperModel(str(ROOT / "models" / a.model), device="cpu", compute_type="int8", cpu_threads=th))
         model.transcribe(clips[0][1], language="hi", beam_size=1)  # warm-up
         for beam, hint in itertools.product(a.beams, a.hint):
             counts, secs = [], []

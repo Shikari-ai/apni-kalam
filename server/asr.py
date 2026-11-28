@@ -74,6 +74,7 @@ class _State:
     answer_model = None            # the accurate ear for her answers (falls back to `model`)
     answer_name: str | None = None
     answer_error: str | None = None
+    answer_device = "cpu"
     device = "cpu"                 # where the models actually run: "cuda" or "cpu"
     loading = False
     error: str | None = None
@@ -167,7 +168,7 @@ def load() -> None:
                     raise FileNotFoundError(f"answer model {name!r} not found in {models_dir()}")
                 t1 = time.perf_counter()
                 _state.answer_model, dev = open_model(source)
-                _state.answer_name = name
+                _state.answer_name, _state.answer_device = name, dev
                 log.info("Answer ASR ready: %s on %s in %.1fs", source, dev, time.perf_counter() - t1)
             except Exception as exc:
                 _state.answer_error = f"{type(exc).__name__}: {exc}"
@@ -181,7 +182,7 @@ def start_loading() -> None:
 
 def status() -> dict:
     return {"ready": _state.model is not None, "model": _state.name,
-            "loading": _state.loading, "error": _state.error, "device": _state.device,
+            "loading": _state.loading, "error": _state.error, "device": _state.device, "answer_device": _state.answer_device,
             "answer_model": _state.answer_name if _state.answer_model is not None else _state.name,
             "answer_error": _state.answer_error}
 
@@ -400,16 +401,21 @@ def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
         } for s in segments]
 
     alt_text = None
-    # Her answers go to the accurate model when it is loaded; replies and commands stay on
-    # the fast one (same accuracy there, a few seconds quicker).
-    main_model = (_state.answer_model or model) if mode == "answer" else model
+    # Her answers go to the accurate model when it is loaded. On a GPU that model is also the
+    # fastest (fewer decoder layers), so it does everything there; on the CPU replies and
+    # commands stay on the small model, which is a few seconds quicker.
+    big = _state.answer_model
+    on_gpu = big is not None and _state.answer_device == "cuda"
+    main_model = big if (big is not None and (on_gpu or mode == "answer")) else model
+    # the command double-check is a short command-vocabulary pass: the quickest model does it
+    model = big if on_gpu else model
     with _run_lock:
         segs = run(prompt or vocab, BEAM[mode], main_model)
         # A short answer may really be a command ("Kalam, agla sawaal"). Listen to it a
         # second time with the command vocabulary; the client uses alt_text ONLY to spot
         # commands. Her answer words always come from the first pass, untouched.
         if mode == "answer" and out["duration"] <= ALT_MAX_SECONDS:
-            alt = run(VOCAB_PROMPT["command"].get(lang), 1)
+            alt = run(VOCAB_PROMPT["command"].get(lang), 1, model)
             alt_text = " ".join(s["text"].strip() for s in alt).strip() or None
 
     nsp = max((s["no_speech_prob"] for s in segs), default=0.0)

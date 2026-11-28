@@ -88,6 +88,16 @@ function normalizeStt(r) {
 // The app's last spoken line, so the ear can drop it if the mic caught our own voice.
 let lastSpoken = '';
 
+// The current question's text, given to the ear as a hint while she answers it, so subject
+// words ("प्रकाश संश्लेषण", "chlorophyll") are spelled right. It only steers how sounds are
+// heard; her words are never added to or changed (measured: eval/bench_answers.py).
+function questionHint() {
+  const q = S()?.q;
+  const item = exam?.paper?.questions?.[(q || 1) - 1];
+  const text = typeof item === 'string' ? item : (item?.text || '');
+  return String(text).slice(0, 300);
+}
+
 // Safety guard for the command-vocabulary listen: only a transcript whose FIRST word is
 // already roughly "Kalam" (K-sound first, at most two sound classes off K-L-M, e.g.
 // "Kanan", "कोलम") may be read as a command. A real answer ("चार कक्ष") never becomes one.
@@ -100,12 +110,13 @@ function roughlyKalam(text) {
 }
 
 // The ear. input = the clip from audio.js (or a WAV); mode = answer | reply | command.
-async function transcribe(input, mode, lang, onWait) {
+async function transcribe(input, mode, lang, onWait, prompt = '') {
   lang = lang || exam?.lang || 'hi';
-  if (stt) return normalizeStt(await stt.transcribe(input, { lang, mode, onWait, echo: lastSpoken }));
+  if (stt) return normalizeStt(await stt.transcribe(input, { lang, mode, onWait, echo: lastSpoken, prompt }));
   const wav = input?.wav || input;
   const q = new URLSearchParams({ lang, mode });
   if (lastSpoken) q.set('echo', lastSpoken.slice(0, 300));
+  if (prompt) q.set('prompt', prompt);
   const until = Date.now() + STT_WAIT_MS;
   for (;;) {
     const r = await fetch('/api/stt?' + q, { method: 'POST', headers: { 'Content-Type': 'audio/wav' }, body: wav });
@@ -713,7 +724,8 @@ async function processWav(wav, mode, clip = null) {
   if (!QUIET) audio?.startTicking?.(WORK_TICK_MS);   // soft tick while the ear works
   let res;
   try {
-    res = wav ? await transcribe(clip?.wav ? clip : wav, mode, lang, () => { view.heard = '(the offline ear is still loading)'; renderSoon(); })
+    res = wav ? await transcribe(clip?.wav ? clip : wav, mode, lang, () => { view.heard = '(the offline ear is still loading)'; renderSoon(); },
+      mode === 'answer' && !practice ? questionHint() : '')
       : normalizeStt({ dropped: true, drop_reason: 'no_audio' });
   } catch (e) {
     console.error('[kalam] transcription failed', e);
