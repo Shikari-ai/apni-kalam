@@ -67,6 +67,12 @@ function notify() {
   for (const fn of listeners) {
     try { fn(engineInfo); } catch (e) { console.error('engine listener failed', e); }
   }
+  // web/online-note.js shows which ear is really on (fast = Google, private = this laptop)
+  try {
+    if (typeof CustomEvent === 'function' && globalThis.dispatchEvent) {
+      globalThis.dispatchEvent(new CustomEvent('kalam-ear', { detail: { kind: engineInfo.stt.kind, device: engineInfo.stt.device || null, server: engineInfo.server } }));
+    }
+  } catch { /* no window (tests) */ }
 }
 
 /**
@@ -179,7 +185,7 @@ function applyNoServer(err) {
   if (SR) {
     Object.assign(engineInfo.stt, { kind: 'browser', ready: true, loading: false, model: 'Web Speech API', error: null });
     engineInfo.online = true;
-    engineInfo.banner = 'Web preview: speech by Chrome’s built-in recognition (Google, free, no account)';
+    engineInfo.banner = 'Web preview, fast mode: your voice goes over the internet to Google for recognition (Chrome’s built-in speech, free, no account). Private mode keeps it on this laptop';
     checkPrivatePossible();
   } else {
     Object.assign(engineInfo.stt, {

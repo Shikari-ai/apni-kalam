@@ -12,8 +12,23 @@ async function serverHere() {
   } catch { return false; } finally { clearTimeout(timer); }
 }
 
+// Private mode (web/engines.js: banner button, or ?ear=device) keeps speech on this laptop; the
+// default fast mode sends her voice over the internet to Google. The note says which one is on.
+function privateOn() {
+  try {
+    const q = new URLSearchParams(location.search).get('ear');
+    if (q === 'device') return true;
+    if (q === 'chrome') return false;
+    return !!globalThis.navigator?.gpu && localStorage.getItem('kalam.private_ear') === '1';
+  } catch { return false; }
+}
+
+let ear = null;   // what web/engines.js reports: {kind: 'browser' | 'device', device: 'loading' | 'ready' | ...}
 function relabel() {
-  const note = globalThis.navigator?.gpu ? 'Web preview: speech on this laptop (WebGPU).' : 'Online demo: speech by Chrome, needs internet.';
+  const on = ear ? ear.kind === 'device' : privateOn();
+  const note = on ? 'Web preview, private mode: speech stays on this laptop.'
+    : ear?.device === 'loading' ? 'Web preview: private mode is loading. Until then speech goes over the internet to Google.'
+      : 'Web preview, fast mode: speech goes over the internet to Google.';
   for (const el of document.querySelectorAll('.appbar-end')) {
     el.innerHTML = `<span class="ico i-info" aria-hidden="true"></span>${note} <a href="${REPO}" target="_blank" rel="noopener">Offline app</a>`;
     el.title = 'This preview runs in the browser. The real Apni Kalam runs fully offline on a school laptop: docker compose up.';
@@ -23,4 +38,10 @@ function relabel() {
   document.documentElement.dataset.onlineDemo = '1';
 }
 
-serverHere().then((up) => { if (!up) relabel(); });
+let noServer = false;
+addEventListener('kalam-ear', (e) => {
+  if (e.detail?.server) return;
+  ear = e.detail || null;
+  if (noServer) relabel();
+});
+serverHere().then((up) => { if (!up) { noServer = true; relabel(); } });
