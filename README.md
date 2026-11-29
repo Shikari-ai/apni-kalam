@@ -54,7 +54,10 @@ transformers.js): about 566 MB downloads once, Chrome's recognizer is switched o
 leaves the laptop. It is accurate (12 of 12 maths lines right on clips recorded in a real exam) but
 slow on laptop chips: about 30 s a sentence on an Intel Iris Xe. That gap, 30 s in a browser
 against 0.7-1 s for the same model on a local server, is why the product runs its models on a
-local server. (The page asks for the fastest GPU, but on a dual-GPU Windows laptop Windows decides:
+local server. Private mode times itself on your laptop while it warms up and shows the measured seconds per
+sentence in the banner, with a one-click way back to fast mode when your GPU is slow. (The page asks
+for the fastest GPU, but Chrome on Windows ignores that request today (crbug.com/369219127), so on a
+dual-GPU Windows laptop Windows decides:
 to give Chrome the NVIDIA card, set Chrome to *High performance* in Settings → System → Display →
 Graphics, then restart Chrome.) The real product below runs fully offline with our own speech models.
 (Maintainers: redeploy the preview with

@@ -235,8 +235,15 @@ async function startDeviceEar() {
     } else if (i.state === 'ready') {
       Object.assign(engineInfo.stt, { kind: 'device', ready: true, loading: false, model: DEVICE_MODEL_LABEL, error: null, device: 'ready' });
       engineInfo.online = false;
-      // the GPU the browser actually gave us (Windows may give Chrome the integrated one)
-      engineInfo.banner = bannerDevice + (i.gpu ? `. GPU in use: ${i.gpu}` : '');
+      // Measured on this laptop (web/device-ear.js), with the GPU the browser actually gave us
+      // (on Windows, Windows picks it: Chrome ignores the "fastest GPU" request there).
+      const s = Math.max(1, Math.round((i.sentenceMs || 0) / 1000));
+      const gpu = i.gpu ? `, GPU: ${i.gpu}` : '';
+      engineInfo.stt.slow = !!i.sentenceMs && i.sentenceMs > 8000;
+      engineInfo.banner = !i.sentenceMs ? bannerDevice + (i.gpu ? `. GPU in use: ${i.gpu}` : '')
+        : engineInfo.stt.slow
+          ? `Private mode is on: nothing is sent anywhere. But this laptop's GPU is slow for it: about ${s} s a sentence (measured just now${gpu}). For a quick try, use fast mode`
+          : `Private mode: speech runs in this browser on your laptop (Whisper large-v3-turbo, WebGPU), about ${s} s a sentence here${gpu}. Nothing is sent anywhere`;
     } else if (i.state === 'failed') {
       Object.assign(engineInfo.stt, { device: 'failed' });
       engineInfo.banner = SRbanner;

@@ -9,6 +9,7 @@ const TF_URL = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.5.1';
 export const DEVICE_MODELS = {
   turbo: { id: 'onnx-community/whisper-large-v3-turbo', label: 'Whisper large-v3-turbo',
     dtype: [{ encoder_model: 'q4f16', decoder_model_merged: 'q4f16' }, { encoder_model: 'q4', decoder_model_merged: 'q4' }] },
+  // (a 16-bit turbo encoder, 1.5 GB, crashed the tab while downloading: not offered)
   small: { id: 'onnx-community/whisper-small', label: 'Whisper small',
     dtype: [{ encoder_model: 'fp16', decoder_model_merged: 'q4' }, { encoder_model: 'fp32', decoder_model_merged: 'q4' }] },
   base: { id: 'onnx-community/whisper-base', label: 'Whisper base',
@@ -80,8 +81,12 @@ export function loadDeviceEar() {
       }
     };
     pipe = await tf.pipeline('automatic-speech-recognition', m.id, { device: 'webgpu', dtype, progress_callback });
-    // one tiny warm-up so the first real sentence is not slow (shader compilation)
+    // One warm-up (compiles the GPU shaders) that also measures this laptop: Whisper always reads a
+    // 30 s window, so a short clip costs about what a sentence costs. The banner shows it, so a slow
+    // laptop says so at once instead of leaving someone waiting.
+    const w0 = performance.now();
     try { await pipe(new Float32Array(16000), { language: 'hindi', task: 'transcribe' }); } catch { /* fine */ }
+    set({ sentenceMs: Math.round(performance.now() - w0) });
     set({ state: 'ready', progress: 1 });
     return pipe;
   })().catch((e) => {
@@ -115,5 +120,7 @@ export async function deviceTranscribe(wav, { lang = 'hi' } = {}) {
   const samples = wav instanceof Float32Array ? wav : wavToFloat32(wav);
   const t0 = performance.now();
   const out = await p(samples, { language: lang === 'en' ? 'english' : 'hindi', task: 'transcribe', chunk_length_s: 30, stride_length_s: 5 });
-  return { text: String(out?.text || '').trim(), ms: Math.round(performance.now() - t0) };
+  const ms = Math.round(performance.now() - t0);
+  set({ sentenceMs: ms });   // the banner keeps showing the real speed on this laptop
+  return { text: String(out?.text || '').trim(), ms };
 }
