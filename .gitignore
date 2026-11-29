@@ -11,3 +11,7 @@ deck/*.pdf
 eval/e2e/
 tests/e2e/real/
 eval/digit_lab/clips/
+
+# Cloudflare deploy tool (wrangler) local files
+.wrangler/
+node_modules/

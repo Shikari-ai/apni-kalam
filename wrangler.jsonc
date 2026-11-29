@@ -1,0 +1,8 @@
+// The online demo on Cloudflare: only web/ is served (no speech server), so the app runs as a
+// browser preview and says so. Redeploy after changing web/:  npx wrangler deploy
+// The real product runs offline with `docker compose up` (README.md, MANUAL.md).
+{
+  "name": "apni-kalam",
+  "compatibility_date": "2026-11-27",
+  "assets": { "directory": "web" }
+}
