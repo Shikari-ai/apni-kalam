@@ -14,7 +14,8 @@ const WORK_TICK_MS = 900;         // soft tick while the ear is transcribing
 const STT_WAIT_MS = 180000;       // keep retrying while the model is still loading (503)
 // One-key turns (docs/ONE_KEY_SPEC.md)
 const KEY_REPLY_END_MS = 1000;    // key mode: "sahi hai" / "galat" ends after ~1 s of quiet
-const CMD_SEGMENT_MS = 2500;      // key mode: speech up to this long is checked for "Kalam, ruko / likho"
+const REPLY_MAX_MS = 8000;        // a yes/no reply never runs 8 s: a longer one is the room, not her
+const CMD_SEGMENT_MS = 3000;      // key mode: speech up to this long is checked for a spoken command
 const MIN_SEND_MS = 300;          // key mode: a sent sentence shorter than this holds nothing to write
 // One-key v2 (docs/ONE_KEY_V2.md)
 const SPEECH_TAIL_MS = 500;       // auto-send: the sentence ends this long after her last speech
@@ -85,6 +86,12 @@ function normalizeStt(r) {
     // Second listen with the command vocabulary (short answers only): used to spot
     // "Kalam, ..." commands, never written into her answer.
     alt: typeof r.alt_text === 'string' ? r.alt_text : '',
+    // mode=digits: the exam-code digit the server picked (0-9, "undo"), or null: not clear
+    digit: Number.isInteger(r.digit) || r.digit === 'undo' ? r.digit : null,
+    digitP: typeof r.digit_p === 'number' ? r.digit_p : null,
+    code: typeof r.code === 'string' ? r.code : null,       // whole-code mode: the best code on this laptop
+    codeP: typeof r.code_p === 'number' ? r.code_p : null,
+    texts: Array.isArray(r.texts) ? r.texts : [],              // whole-code mode: one transcript per language
   };
 }
 
@@ -101,38 +108,7 @@ function questionHint() {
   return String(text).slice(0, 300);
 }
 
-// Safety guard for the command-vocabulary listen: only a transcript whose FIRST word is
-// already roughly "Kalam" (K-sound first, at most two sound classes off K-L-M, e.g.
-// "Kanan", "कोलम") may be read as a command. A real answer ("चार कक्ष") never becomes one.
-function roughlyKalam(text) {
-  const L = mods.lang;
-  if (!text || !L?.tokens || !L?.soundSkeleton || !L?.editDistance) return false;
-  const first = L.tokens(text)[0] || '';
-  const s = L.soundSkeleton(first);
-  return s.length >= 2 && s[0] === 'K' && L.editDistance(s, 'KLM') <= 2;
-}
-
-const ORDINARY_FIRST = new Set(['the', 'a', 'an', 'this', 'that', 'these', 'those', 'it', 'its', 'is', 'my', 'our',
-  'your', 'his', 'her', 'their', 'in', 'on', 'at', 'of', 'to', 'and', 'so', 'i', 'we', 'he', 'she', 'they', 'there',
-  'what', 'when', 'where', 'why', 'how', 'yes', 'no', 'यह', 'ये', 'वह', 'वो', 'मेरा', 'मेरी', 'मेरे', 'मैं', 'हम',
-  'इस', 'उस', 'और', 'तो', 'क्या', 'जब', 'अगर', 'पानी', 'पौधे']);
-
-// Second safety rule: the first listen garbled only the wake word ("Tell them, next question")
-// but the rest already says the SAME command the command-vocabulary listen heard. Short
-// phrases only (a real answer is longer and carries no command words after its first word).
-function sameCommandAfterWake(text, altCmd) {
-  const L = mods.lang;
-  if (!text || !altCmd || !L?.tokens || !L?.parseCommand) return false;
-  const words = L.tokens(text);
-  if (words.length < 2 || words.length > 5) return false;
-  // an ordinary sentence start is never a garbled "Kalam" ("The next question is hard")
-  if (ORDINARY_FIRST.has(words[0])) return false;
-  for (const skip of [1, 2]) {   // the wake word may come out as one or two words
-    const c = L.parseCommand('kalam ' + words.slice(skip).join(' '));
-    if (c && c.cmd !== 'unknown' && c.cmd === altCmd.cmd) return true;
-  }
-  return false;
-}
+// The command double-check (which damaged wake words still count) is lang.js commandFromAlt.
 
 // The ear. input = the clip from audio.js (or a WAV); mode = answer | reply | command.
 async function transcribe(input, mode, lang, onWait, prompt = '') {
@@ -248,8 +224,14 @@ function audioObj() {
     onSilence: (ms, info) => onSilence(ms, info),
     onNoisy: (noisy) => { lvl.noisy = !!noisy; meterSoon(); },
     onError: (err) => onAudioError(err),
+    volume: VOLUMES[volIdx],          // the level chosen with the up / down arrows on this laptop
   });
   audio.on?.('mic', (open) => { micOpen = !!open; renderSoon(); });
+  audio.on?.('device', (d) => {   // the chosen mic / speaker was missing: the default is used
+    if (!d?.fallback) return;
+    const what = d.kind === 'input' ? 'The chosen microphone is not connected: Kalam uses the system default.' : 'The chosen speaker is not available: Kalam’s voice plays on the system default.';
+    if (exam) { flashFoot(what); logEvent('device_fallback', { kind: d.kind }); } else renderDevices(what, 'warn');
+  });
   audio.on?.('segment', (clip) => onSegmentClip(clip));   // key mode: maybe "Kalam, ruko / likho"
   audio.on?.('turnfull', () => { if (machine && !finished) feed({ type: 'turn_full', now: vnow() }); });
   stt?.attach(audio);   // the browser ear (live link) follows the mic through this
@@ -258,13 +240,141 @@ function audioObj() {
 }
 
 // Capture too: asks for the microphone. Call from a click (it also unlocks playback).
+// The chosen (or automatic: headset first) mic and speaker are applied first.
 async function ensureMic() {
   const a = audioObj();
   if (!a) throw new Error('audio.js did not load' + (modErrors.audio ? ': ' + modErrors.audio : ''));
+  await listDevices();
+  const mic = chosenMic(), spk = chosenSpk();
+  try { await a.setOutput?.(spk?.deviceId || ''); } catch { /* default speaker */ }
+  if (a.setInput && !a.state.micReady) await a.setInput(mic?.deviceId || '');
   await a.unlock?.();
-  await a.init();
-  return a;
+  const info = await a.init();
+  if (!devs.labels) { await listDevices(); renderDevices(); }   // names appear after the first permission
+  return Object.assign(a, { lastMic: info });
 }
+
+// ---------------------------------------------------------------------------------------------
+// Microphone and speaker. A headset (wired or Bluetooth) is best: the mic sits at her mouth and
+// Kalam's voice in her ears cannot echo back into it. "Automatic" (the default) takes a headset
+// when one is plugged in, its own earpiece for the voice (same groupId), else the system default.
+// The invigilator can pick any device; the choice is kept per browser (student mode uses it too).
+// ---------------------------------------------------------------------------------------------
+const HEADSET = /head ?set|head ?phone|ear ?phone|earbud|ear ?buds?|airpod|buds|bluetooth|hands-?free|\bbt\b|wireless|boat|jbl|sony|wh-|wf-|realme|oneplus|noise|skullcandy|sennheiser|logitech|hyperx|jabra|plantronics|poly\b|usb audio|usb headset|wired/i;
+const BUILT_IN = /array|realtek|internal|built-?in|integrated|laptop|webcam|camera|stereo mix/i;
+const devs = { inputs: [], outputs: [], known: new Set(), labels: false };
+const devPref = () => prefs.get('devices') || { mic: 'auto', spk: 'auto' };
+const isHeadset = (d) => !!d && HEADSET.test(d.label || '') && !BUILT_IN.test(d.label || '');
+const realDevs = (list) => list.filter((d) => d.deviceId && d.deviceId !== 'default' && d.deviceId !== 'communications');
+const shortLabel = (l) => String(l || '').replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)\s*$/i, '').trim();
+
+async function listDevices() {
+  const md = navigator.mediaDevices;
+  if (!md?.enumerateDevices) return false;
+  let all = [];
+  try { all = await md.enumerateDevices(); } catch { return false; }
+  devs.inputs = all.filter((d) => d.kind === 'audioinput');
+  devs.outputs = all.filter((d) => d.kind === 'audiooutput');
+  devs.labels = devs.inputs.some((d) => d.label);
+  return true;
+}
+
+// What "Automatic" means right now.
+function autoMic() { return realDevs(devs.inputs).find(isHeadset) || null; }
+function chosenMic() {
+  const pref = devPref();
+  if (pref.mic && pref.mic !== 'auto') {
+    return devs.inputs.find((d) => d.deviceId === pref.mic) || devs.inputs.find((d) => d.label && d.label === pref.micLabel) || null;
+  }
+  return autoMic();
+}
+function chosenSpk() {
+  const pref = devPref();
+  if (pref.spk && pref.spk !== 'auto') {
+    return devs.outputs.find((d) => d.deviceId === pref.spk) || devs.outputs.find((d) => d.label && d.label === pref.spkLabel) || null;
+  }
+  const mic = chosenMic();                                      // the same headset's earpiece
+  const pair = mic && realDevs(devs.outputs).find((d) => d.groupId && d.groupId === mic.groupId);
+  return pair || realDevs(devs.outputs).find(isHeadset) || null;
+}
+
+function renderDevices(msg, tone = '') {
+  const mic = $('mic-device'), spk = $('spk-device');
+  if (!mic || !spk) return;
+  const pref = devPref();
+  const sysName = (list) => shortLabel(list.find((d) => d.deviceId === 'default')?.label?.replace(/^Default\s*-\s*/i, '')) || '';
+  const fill = (sel, list, cur, autoText) => {
+    const opts = [`<option value="auto">${esc(autoText)}</option>`];
+    realDevs(list).forEach((d, i) => opts.push(`<option value="${esc(d.deviceId)}">${esc(shortLabel(d.label) || `${sel === mic ? 'Microphone' : 'Speaker'} ${i + 1}`)}${isHeadset(d) ? ' · headset' : ''}</option>`));
+    sel.innerHTML = opts.join('');
+    sel.value = [...sel.options].some((o) => o.value === cur) ? cur : 'auto';
+  };
+  const am = autoMic();
+  fill(mic, devs.inputs, pref.mic || 'auto', am ? `Automatic: ${shortLabel(am.label)} (headset)` : `Automatic: ${sysName(devs.inputs) || 'system default'}`);
+  const as = (() => { const m = chosenMic(); return m && realDevs(devs.outputs).find((d) => d.groupId === m.groupId); })() || realDevs(devs.outputs).find(isHeadset);
+  fill(spk, devs.outputs, pref.spk || 'auto', as ? `Automatic: ${shortLabel(as.label)}` : `Automatic: ${sysName(devs.outputs) || 'system default'}`);
+  spk.disabled = !('setSinkId' in AudioContext.prototype) || !devs.outputs.length;
+  const hint = $('dev-hint'), m = $('dev-msg');
+  if (msg) { m.textContent = msg; hint.dataset.tone = tone; return; }
+  const cm = chosenMic();
+  if (!devs.labels) {
+    m.textContent = 'Press Test mic once to see the names of the microphones and headphones on this laptop.';
+    hint.dataset.tone = '';
+  } else if (isHeadset(cm)) {
+    m.textContent = `Using the headset: ${shortLabel(cm.label)}. Close to her mouth, and no echo of Kalam’s voice.`;
+    hint.dataset.tone = 'ok';
+  } else {
+    m.textContent = 'Wired or wireless headphones with a mic work best: the mic is close to her mouth, and Kalam’s voice in her ears cannot echo back into it.';
+    hint.dataset.tone = '';
+  }
+}
+
+// Point audio.js at the chosen devices (switches an open mic at once).
+async function applyDevices() {
+  const a = audioObj();
+  if (!a?.setInput) return;
+  const mic = chosenMic(), spk = chosenSpk();
+  try { await a.setOutput(spk?.deviceId || ''); } catch { /* default speaker */ }
+  try { await a.setInput(mic?.deviceId || ''); } catch (e) { console.warn('[kalam] mic switch', e); }
+}
+
+async function onDeviceChoice(kind) {
+  const pref = { ...devPref() };
+  const sel = $(kind === 'mic' ? 'mic-device' : 'spk-device');
+  const d = (kind === 'mic' ? devs.inputs : devs.outputs).find((x) => x.deviceId === sel.value);
+  pref[kind] = sel.value;
+  pref[kind + 'Label'] = d?.label || '';
+  prefs.set('devices', pref);
+  if (kind === 'mic') { checks.mic = false; checks.micFail = ''; renderChecks(); renderPills(); }
+  await applyDevices();
+  renderDevices();
+}
+
+// Plugged in or out (also mid-exam): refresh the lists; "Automatic" follows a new headset.
+async function onDevicesChanged() {
+  const before = new Set(devs.inputs.map((d) => d.deviceId));
+  const had = chosenMic();
+  await listDevices();
+  const added = realDevs(devs.inputs).filter((d) => !before.has(d.deviceId));
+  const now = chosenMic();
+  const changed = (had?.deviceId || '') !== (now?.deviceId || '');
+  let msg = '', tone = '';
+  if (added.some(isHeadset) && devPref().mic === 'auto') { msg = `Headset connected: ${shortLabel(added.find(isHeadset).label)}. Kalam now listens through it.`; tone = 'ok'; }
+  else if (had && !devs.inputs.some((d) => d.deviceId === had.deviceId)) { msg = `${shortLabel(had.label) || 'The chosen microphone'} was unplugged. Kalam uses ${now ? shortLabel(now.label) : 'the laptop microphone'} now.`; tone = 'warn'; }
+  renderDevices(msg, tone);
+  if (changed && !exam) { checks.mic = false; renderChecks(); renderPills(); }
+  // Mid-exam: the paused exam (mic lost) reopens a mic on Resume; switch only between turns.
+  if (changed && (!exam || stateName() === 'PAUSED')) await applyDevices();
+  if (exam && stateName() === 'PAUSED' && pauseInfo.reason === 'mic' && now) flashFoot(`Microphone found: ${shortLabel(now.label)}. Press Resume.`);
+}
+
+function wireDevices() {
+  $('mic-device')?.addEventListener('change', () => onDeviceChoice('mic'));
+  $('spk-device')?.addEventListener('change', () => onDeviceChoice('spk'));
+  navigator.mediaDevices?.addEventListener?.('devicechange', () => { onDevicesChanged(); });
+  listDevices().then(() => renderDevices());
+}
+
 
 function onLevel(level, info) {
   const db = typeof info?.db === 'number' ? info.db : typeof level === 'number' ? 20 * Math.log10(Math.max(level, 1e-5)) : null;
@@ -293,7 +403,7 @@ function onAudioError(err) {
   if (['mic_lost', 'mic_denied', 'mic_missing', 'mic_error'].includes(code) && exam && !finished && !noMic) {
     // "Mic nahi mil raha, invigilator ko bulaiye": stop the clock until someone fixes it.
     if (stateName() !== 'PAUSED') togglePause('mic');
-    $('paused-msg').textContent = `Microphone problem (${code}). Fix the mic, then Resume.`;
+    showPauseFault(code);
     logEvent('mic_error', { code, message: err?.message || '', t: examSeconds() });
   }
 }
@@ -309,9 +419,10 @@ function meterSoon() {
     if (m && !$('setup').hidden) {
       $('meter-fill').style.width = pct(lvl.db) + '%';
       m.setAttribute('aria-valuenow', String(Math.round(lvl.db)));
+      m.setAttribute('aria-valuetext', lvl.db <= -50 ? 'Quiet' : lvl.db <= -20 ? 'Talking' : 'Loud');
       if (lvl.floor != null) { $('meter-floor').hidden = false; $('meter-floor').style.left = pct(lvl.floor) + '%'; }
     }
-    if (exam) $('noise').hidden = !lvl.noisy;
+    if (exam) renderMicNoise();   // noisy-room chip (debounced), mic mini-meter, listening ring
   });
 }
 
@@ -329,24 +440,98 @@ async function pollHealth() {
   setTimeout(pollHealth, wait);
 }
 
-function setPill(id, tone, text, title) {
+let sessions = null;      // GET /api/sessions (newest first); null until it answers
+let saveOk = null;        // the sessions API answers: true / false / null (not asked yet)
+// What this page visit checked with the student (step 04). Never stored: every exam checks again.
+const checks = { room: null, voice: null, mic: false, micFail: '' };
+// Fields the invigilator changed in this visit: a paper's own time or language never overwrites them.
+const touched = { minutes: false, extra: false, lang: false };
+let startBlock = null;    // why Start is locked right now (null: it is not)
+
+function setPill(id, tone, text, sub = '', title = '') {
   const el = $(id);
+  if (!el) return;
   el.dataset.tone = tone;
   el.querySelector('.txt').textContent = text;
+  const s = el.querySelector('.sub');
+  if (s) { s.textContent = sub || ''; s.hidden = !sub; }
   el.title = title || '';
 }
 
+// The listening engine: 'ok' | 'loading' | 'idle' | 'checking' | 'bad' | 'none' | 'online' (browser speech).
+// 'idle': the server answers but its speech model is neither ready, loading nor failed, so it never started
+// (the server sets "loading" before its loader runs). Saying "loading" there would promise a wait that never ends.
+const earIdle = () => { const a = health?.asr; return !!a && !a.ready && !a.error && a.loading === false; };
+function earState() {
+  const info = mods.engines?.engineInfo;
+  if (info?.checked) {
+    const s = info.stt;
+    if (s.kind === 'server') return s.ready ? 'ok' : s.error ? 'bad' : earIdle() ? 'idle' : 'loading';
+    return s.kind === 'browser' ? 'online' : 'none';
+  }
+  if (health) { const a = health.asr || {}; return a.ready ? 'ok' : a.error ? 'bad' : earIdle() ? 'idle' : 'loading'; }
+  if (healthFails > 0) return sttIsBrowser() ? 'online' : 'none';
+  return 'checking';
+}
+// Kalam's voice in this language: 'ready' | 'fallback' | 'none' | 'checking'.
+function voiceState(lang) {
+  const info = mods.engines?.engineInfo;
+  if (info?.checked) return (lang === 'en' ? info.tts.english : info.tts.hindi) || 'none';
+  if (health) {
+    const t = health.tts || {};
+    if (t.ready && t.engine === 'piper' && t.voices?.[lang]) return 'ready';
+    if (t.ready && t.engine && t.engine !== 'none') return 'fallback';
+  }
+  if (health || healthFails > 0) return globalThis.speechSynthesis ? 'fallback' : 'none';
+  return 'checking';
+}
+
+// The Ready card's checklist (the .pill rows), the online-demo banner and the System details line.
 function renderPills() {
-  const E = mods.engines;
-  if (E?.statusPills && E.engineInfo?.checked) {
-    const info = E.engineInfo;
-    for (const p of E.statusPills(info, $('lang').value)) {
-      // 'wait' blinks; only loading really waits, a fallback is a steady amber.
-      const tone = p.state === 'wait' && !/loading|checking/i.test(p.text) ? 'warn' : p.state;
-      setPill({ ear: 'pill-ear', voice: 'pill-voice', internet: 'pill-net' }[p.id], tone, p.text, p.title);
-    }
-    $('banner').hidden = !info.banner;
-    if (info.banner) $('banner').textContent = info.banner + '. The offline build (docker compose up) sends nothing anywhere.';
+  const lang = $('lang').value === 'en' ? 'en' : 'hi';
+  const langName = lang === 'en' ? 'English' : 'Hindi';
+  const info = mods.engines?.engineInfo?.checked ? mods.engines.engineInfo : null;
+  const ear = earState();
+  const earErr = info?.stt?.error || health?.asr?.error || '';
+  const earModel = info?.stt?.model || health?.asr?.model || '';
+  if (ear === 'ok') setPill('pill-ear', 'ok', 'Listening engine ready', 'Hindi and English, on this laptop', earModel);
+  else if (ear === 'loading') setPill('pill-ear', 'wait', 'Listening engine is loading', 'This can take a minute after the laptop starts. Fill in the steps meanwhile.');
+  else if (ear === 'checking') setPill('pill-ear', 'wait', 'Checking the listening engine…');
+  else if (ear === 'online') setPill('pill-ear', 'warn', 'Listening: online demo', 'No Apni Kalam server here, so speech goes to Google.');
+  else if (ear === 'idle') setPill('pill-ear', 'bad', 'Listening engine is not running', 'Its speech model has not started on this laptop. Restart Apni Kalam (docker compose up), then reload this page.');
+  else if (ear === 'bad') setPill('pill-ear', 'bad', 'Listening engine did not start', 'Restart Apni Kalam on this laptop, then reload this page.', earErr);
+  else setPill('pill-ear', 'bad', 'No listening engine', 'Start Apni Kalam on this laptop (docker compose up), then reload this page.', earErr);
+
+  const v = voiceState(lang);
+  if (v === 'ready') setPill('pill-voice', 'ok', `Kalam’s voice: ${langName} ready`);
+  else if (v === 'fallback') setPill('pill-voice', 'warn', `Kalam’s voice: basic ${langName} voice`, 'It works, but sounds robotic. Play it to the student in step 04.');
+  else if (v === 'checking') setPill('pill-voice', 'wait', 'Checking Kalam’s voice…');
+  else setPill('pill-voice', 'bad', `No ${langName} voice`, 'The student would hear beeps only. Restart Apni Kalam on this laptop.');
+
+  const micName = shortLabel(audio?.state?.micLabel || chosenMic()?.label || '');
+  if (checks.mic) setPill('pill-mic', 'ok', 'Mic heard the student', micName ? `${micName}${isHeadset(chosenMic()) ? ' (headset)' : ''}` : '');
+  else if (micTest) setPill('pill-mic', 'wait', 'Checking the mic…', 'Step 04: ask the student to say their name.');
+  else if (checks.micFail) setPill('pill-mic', 'warn', 'Mic test did not work', checks.micFail);
+  else setPill('pill-mic', 'todo', 'Mic not checked yet', 'Step 04: ask the student to say their name.');
+
+  if (saveOk) setPill('pill-save', 'ok', 'Saving to this laptop');
+  else if (saveOk === false) setPill('pill-save', 'warn', 'Not saving on this laptop', 'Answers stay in this browser only. Print the sheet at the end.');
+  else setPill('pill-save', 'wait', 'Checking where answers are saved…');
+
+  if (ear === 'online' || info?.online) setPill('pill-net', 'warn', 'Internet needed (online demo)');
+  else if (info?.server || health) setPill('pill-net', 'ok', 'No internet needed');
+  else if (ear === 'checking') setPill('pill-net', 'wait', 'Checking…');
+  else setPill('pill-net', 'warn', 'No Apni Kalam server found');
+
+  renderReady();
+  renderEngineInfo(info);
+}
+
+function renderEngineInfo(info) {
+  if (info) {
+    const banner = info.banner;
+    $('banner').hidden = !banner;
+    if (banner) $('banner').querySelector('.banner-txt').textContent = banner + '. The offline build (docker compose up) sends nothing anywhere.';
     const s = info.stt, t = info.tts;
     const bits = [
       `Ear: ${esc(s.model || s.kind)}${s.loading ? ' (loading)' : ''}`,
@@ -358,25 +543,8 @@ function renderPills() {
     $('engine-info').innerHTML = bits.join(' · ');
     return;
   }
-  // Without engines.js: straight from /api/health.
-  if (health) {
-    const a = health.asr || {};
-    if (a.ready) setPill('pill-ear', 'ok', 'Offline ear: ready', a.model || '');
-    else if (a.error) setPill('pill-ear', 'bad', 'Offline ear: error', a.error);
-    else setPill('pill-ear', 'wait', 'Offline ear: loading');
-    const t = health.tts || {};
-    if (t.ready && t.engine === 'piper' && t.voices?.hi) setPill('pill-voice', 'ok', 'Voice: Hindi ready', t.voices.hi);
-    else if (t.ready && t.engine && t.engine !== 'none') setPill('pill-voice', 'warn', `Voice: Hindi fallback (${t.engine})`);
-    else setPill('pill-voice', 'warn', 'Voice: fallback (browser voice)');
-    setPill('pill-net', 'ok', 'Internet: not needed');
-  } else if (healthFails > 0) {
-    const online = sttIsBrowser();
-    setPill('pill-ear', online ? 'warn' : 'bad', online ? 'Ear: browser (online demo)' : 'Offline ear: no server');
-    setPill('pill-voice', 'warn', 'Voice: browser fallback');
-    setPill('pill-net', 'warn', 'Internet: needed (online demo)');
-  }
+  // Without engines.js: straight from /api/health (the rows above read it too).
   $('banner').hidden = !sttIsBrowser();
-
   const bits = [];
   if (health) {
     const a = health.asr || {}, t = health.tts || {};
@@ -401,29 +569,254 @@ async function loadPapers() {
   const sel = $('paper');
   sel.innerHTML = '';
   if (!papers.length) { sel.innerHTML = '<option value="">No papers found</option>'; return; }
-  for (const p of papers) {
-    const o = document.createElement('option');
-    o.value = p.id;
-    o.textContent = `${p.title || p.id} (${p.questions.length} questions)`;
-    sel.append(o);
+  // Teacher papers (teacher.html) first, then the samples. Short labels: the details sit under the select.
+  const groups = [['teacher', 'Teachers’ papers'], ['sample', 'Sample papers']];
+  for (const [source, label] of groups) {
+    const ps = papers.filter((p) => (p.source || 'sample') === source);
+    if (!ps.length) continue;
+    const g = document.createElement('optgroup');
+    g.label = label;
+    for (const p of ps) {
+      const o = document.createElement('option');
+      o.value = p.id;
+      o.textContent = p.title || p.id;
+      g.append(o);
+    }
+    sel.append(g);
   }
+  const wanted = new URLSearchParams(location.search).get('paper');   // teacher.html: "Start an exam with it"
   const saved = prefs.get('paper', null);
-  if (saved && papers.some((p) => p.id === saved)) sel.value = saved;
+  if (wanted && papers.some((p) => p.id === wanted)) sel.value = wanted;
+  else if (saved && papers.some((p) => p.id === saved)) sel.value = saved;
   else if (papers.some((p) => p.id === 'science-hi')) sel.value = 'science-hi';   // Hindi first
-  onPaperChange(!prefs.get('setup', null));   // first visit: language follows the paper
+  onPaperChange(!prefs.get('setup', null) || !!wanted);   // first visit (or a new paper): language follows it
 }
 
 function currentPaper() { return papers.find((p) => p.id === $('paper').value) || null; }
 
-function onPaperChange(setLang) {
+// The paper's own time and language fill the form, unless the invigilator changed them in this visit.
+function onPaperChange(setFromPaper) {
   const p = currentPaper();
-  const ol = $('paper-preview');
-  ol.innerHTML = '';
-  if (!p) return;
-  ol.lang = p.lang === 'en' ? 'en' : 'hi';
-  for (const q of p.questions) { const li = document.createElement('li'); li.textContent = q; ol.append(li); }
-  if (setLang && (p.lang === 'hi' || p.lang === 'en')) $('lang').value = p.lang;
+  previewAll = false;
+  renderPaperPreview(p);
+  if (p && setFromPaper) {
+    if ((p.lang === 'hi' || p.lang === 'en') && !touched.lang) $('lang').value = p.lang;
+    if (Number.isInteger(p.minutes) && !touched.minutes) { $('minutes').value = p.minutes; autoExtra(); }
+  }
   savePrefs();
+  renderPills();   // the voice row is per language; this also refreshes the Ready card
+}
+
+const PREVIEW_ROWS = 5;   // a long paper shows its first questions and a "Show all" button
+let previewAll = false;
+const marksText = (m, lang) => (lang === 'en' ? `${m} ${m === 1 ? 'mark' : 'marks'}` : `${m} अंक`);
+function paperTotal(p) {
+  if (Number.isFinite(p?.total_marks)) return p.total_marks;
+  const ms = (p?.marks || []).filter(Number.isInteger);
+  return ms.length ? ms.reduce((a, b) => a + b, 0) : null;
+}
+const isTeacherPaper = (p) => (p?.source || 'sample') === 'teacher';
+
+function renderPaperPreview(p) {
+  const ol = $('paper-preview');
+  const meta = $('paper-meta');
+  ol.innerHTML = '';
+  meta.innerHTML = '';
+  ol.hidden = !p;
+  if (!p) return;
+  const lang = p.lang === 'en' ? 'en' : 'hi';
+  const n = p.questions.length;
+  const cut = !previewAll && n > PREVIEW_ROWS + 1;
+  ol.lang = lang;
+  p.questions.forEach((q, i) => {
+    if (cut && i >= PREVIEW_ROWS) return;
+    const li = document.createElement('li');
+    const t = document.createElement('span');
+    t.className = 'q-t';
+    t.textContent = q;
+    li.append(t);
+    const m = p.marks?.[i];
+    if (Number.isInteger(m)) {
+      const b = document.createElement('span');
+      b.className = 'marks';
+      b.textContent = marksText(m, lang);
+      li.append(b);
+    }
+    ol.append(li);
+  });
+  if (n > PREVIEW_ROWS + 1) {
+    const li = document.createElement('li');
+    li.className = 'more';
+    li.lang = 'en';
+    li.innerHTML = `<button type="button" id="preview-more" class="btn btn-sm btn-ghost" aria-expanded="${!cut}">${cut ? `Show all ${n} questions` : 'Show fewer'}</button>`;
+    ol.append(li);
+  }
+  const total = paperTotal(p);
+  const bits = [`<b>${n} question${n === 1 ? '' : 's'}</b>`];
+  if (total != null) bits.push(`<b>${total} mark${total === 1 ? '' : 's'}</b>`);
+  if (Number.isInteger(p.minutes)) bits.push(`<span>${p.minutes} min</span>`);
+  bits.push(lang === 'en' ? '<span>English</span>' : '<span lang="hi">हिन्दी</span>');
+  if (p.code) bits.push(`<span class="code-tag" title="Students say this code to open the paper">Exam code <b class="num">${esc(p.code.slice(0, 3))} ${esc(p.code.slice(3))}</b></span>`);
+  meta.innerHTML = bits.join('<span class="dotsep" aria-hidden="true"></span>')
+    + (isTeacherPaper(p) ? '<span class="tag" data-tone="info">Teacher’s paper</span>'
+      : '<span class="tag" data-tone="sample">Sample paper</span>');
+}
+
+// Compensatory time: 20 minutes per hour, until the invigilator types their own.
+const autoExtraFor = (min) => Math.min(180, Math.max(0, Math.round((Number(min) || 0) / 3)));
+function autoExtra() { if (!touched.extra) $('extra').value = autoExtraFor($('minutes').value); }
+
+function onSetupInput(e) {
+  const id = e.target.id;
+  if (id === 'minutes') { touched.minutes = true; autoExtra(); }
+  if (id === 'extra') touched.extra = true;
+  renderReady();
+}
+
+// Enter in a field moves to the next field. It never submits the form: only the Start button does.
+function onSetupKey(e) {
+  if (e.key !== 'Enter' || e.isComposing || !(e.target instanceof HTMLInputElement)) return;
+  e.preventDefault();
+  if (e.target.type === 'radio' || e.target.type === 'checkbox') return;
+  const order = [...$('setup-form').elements].filter((el) => (el instanceof HTMLInputElement || el instanceof HTMLSelectElement)
+    && !el.disabled && el.tabIndex >= 0 && el.type !== 'radio' && el.offsetParent !== null);
+  order[order.indexOf(e.target) + 1]?.focus();
+}
+
+let carried = false;      // the form opened with the last visit's paper and settings
+function resetSetup() {
+  try { localStorage.removeItem('kalam.setup'); } catch { /* private mode */ }
+  Object.assign(touched, { minutes: false, extra: false, lang: false });
+  $('minutes').value = 60;
+  $('extra').value = 20;
+  $('lang').value = 'hi';
+  $('turn-mode').value = 'key';
+  $('hold').value = '1.0';
+  setAutoSend(AUTO_SEND_DEFAULT_S * 1000);
+  $('theme').value = 'yellow';
+  $('text-size').value = '36';
+  carried = false;
+  $('carry').hidden = true;
+  onPaperChange(true);   // the paper stays; its own time and language apply again
+}
+
+const THEME_NAMES = { yellow: 'Yellow on black', white: 'White on black', light: 'Black on white' };
+const SIZE_NAMES = { 36: 'Large', 48: 'Extra large', 64: 'Huge' };
+const firstName = (n) => (n || '').trim().split(/\s+/)[0] || '';
+const fmtTimeOfDay = (d) => d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+
+// What the Ready card says, and whether Start is locked. Only the listening engine locks it:
+// without it the student would sit in practice with nothing answering.
+function readyState(cfg) {
+  const ear = earState();
+  if (ear === 'loading' || ear === 'checking') {
+    return { tone: 'wait', word: 'Not ready yet', block: ear === 'loading' ? 'Waiting for the listening engine…' : 'Checking the system…',
+      why: ['info', 'Start unlocks as soon as the listening engine is ready.'] };
+  }
+  if (ear === 'bad' || ear === 'none' || ear === 'idle') {
+    return { tone: 'bad', word: 'Cannot start yet', block: ear === 'idle' ? 'The listening engine is not running' : 'The listening engine is not working',
+      why: ['bad', `<b>Kalam cannot hear the student.</b> Restart Apni Kalam on this laptop, then reload this page.${ear === 'idle' ? '' : ' System details (below) say what went wrong.'}`] };
+  }
+  if (!cfg.paper) return { tone: 'wait', word: 'Pick a question paper' };
+  if (!cfg.student) return { tone: 'warn', word: 'Add the student’s name' };
+  if (voiceState(cfg.lang) === 'none') return { tone: 'warn', word: 'Ready, but without a voice', why: ['warn', 'There is no voice for this language: the student would hear beeps only.'] };
+  if (!checks.mic) return { tone: 'warn', word: 'Almost ready', why: ['info', 'Mic not checked yet. Step 04 takes 30 seconds.'] };
+  return { tone: 'ok', word: 'Ready' };
+}
+
+const NOTE_ICONS = { ok: 'i-check', good: 'i-check', warn: 'i-warn', bad: 'i-alert', info: 'i-info' };
+function renderReady() {
+  const cfg = readSetup();
+  const r = readyState(cfg);
+  $('ready-card').dataset.ready = r.tone;
+  setText($('ready-word'), r.word);
+  $('ready-ico').className = 'ico ' + ({ ok: 'i-check', wait: 'i-wait', warn: 'i-alert', bad: 'i-alert' }[r.tone]);
+  const why = $('ready-why');
+  why.hidden = !r.why;
+  if (r.why) {
+    why.dataset.tone = r.why[0];
+    setHTML(why, `<span class="ico ${r.tone === 'wait' ? 'i-wait' : NOTE_ICONS[r.why[0]]}" aria-hidden="true"></span><span>${r.why[1]}</span>`);
+  }
+
+  // Start: locked only by the listening engine (never in ?debug, which drives the exam without one).
+  startBlock = r.block && !DEBUG ? r.block : null;
+  const btn = $('start-btn');
+  if (!starting) btn.disabled = !!startBlock;
+  const first = firstName(cfg.student);
+  setHTML(btn, startBlock
+    ? `<span class="ico i-wait" aria-hidden="true"></span><span>${esc(startBlock)}</span>`
+    : `<span>${esc(first ? `Start exam for ${first}` : 'Start exam')}</span> <span class="ico i-arrow" aria-hidden="true"></span>`);
+
+  // "This exam": the live summary, plus the one-line version on the phone's Start bar.
+  const p = cfg.paper;
+  const total = cfg.minutes + cfg.extra;
+  const how = cfg.turnMode === 'key' ? `One key, hold ${(cfg.holdMs / 1000).toFixed(1)} s` : 'Hands-free';
+  const roll = cfg.roll ? ` <span class="su-roll">Roll ${esc(cfg.roll)}</span>` : '';
+  const lines = [cfg.student ? `<p class="who"><b>${esc(cfg.student)}</b>${roll}</p>` : `<p class="who need"><b>Add the student’s name</b>${roll}</p>`];
+  if (p) {
+    const pt = paperTotal(p);
+    const tag = isTeacherPaper(p) ? '<span class="tag" data-tone="info">Teacher’s</span>' : '<span class="tag" data-tone="sample">Sample</span>';
+    lines.push(`<p><span lang="${p.lang === 'en' ? 'en' : 'hi'}">${esc(p.title || p.id)}</span> ${tag} · ${p.questions.length} question${p.questions.length === 1 ? '' : 's'}${pt != null ? ` · ${pt} marks` : ''}</p>`);
+  } else lines.push('<p class="need"><b>Pick a question paper</b></p>');
+  lines.push(`<p><b class="num">${total} min</b> (${cfg.minutes} + ${cfg.extra}) · ${cfg.lang === 'en' ? 'English' : 'Hindi'} · ${how} · ${THEME_NAMES[cfg.theme]}, ${SIZE_NAMES[cfg.textSize]}</p>`);
+  setHTML($('exam-summary'), lines.join(''));
+  setHTML($('dock-sum'), `<span class="ico ${({ ok: 'i-check', wait: 'i-wait', warn: 'i-alert', bad: 'i-alert' })[r.tone]}" data-tone="${r.tone}" aria-hidden="true"></span><span>${esc([r.word, cfg.student, `${total} min`, cfg.turnMode === 'key' ? 'One key' : 'Hands-free'].filter(Boolean).join(' · '))}</span>`);
+
+  // Step 02: total time and the expected end; "Set from this paper" while the time is the paper's own.
+  setHTML($('total-line'), `<span class="ico i-clock" aria-hidden="true"></span><span>Total <b>${cfg.minutes} + ${cfg.extra} = ${total} min</b></span><span>· ends about <b>${esc(fmtTimeOfDay(new Date(Date.now() + total * 60000)))}</b> if started now</span>`);
+  $('minutes-from').hidden = !(p && Number.isInteger(p.minutes) && cfg.minutes === p.minutes);
+
+  // Exam options: what is set, visible while the section is closed.
+  const isDefault = cfg.holdMs === 1000 && cfg.autoSendMs === AUTO_SEND_DEFAULT_S * 1000 && cfg.theme === 'yellow' && cfg.textSize === '36';
+  const opt = [];
+  if (cfg.turnMode === 'key') opt.push(`hold ${(cfg.holdMs / 1000).toFixed(1)} s`, cfg.autoSendMs > 0 ? `auto-send ${Math.round(cfg.autoSendMs / 1000)} s` : 'auto-send off');
+  opt.push(`${THEME_NAMES[cfg.theme]}, ${SIZE_NAMES[cfg.textSize]}`);
+  setText($('options-sum'), (isDefault ? 'Defaults are fine · ' : 'Set for this student · ') + opt.join(' · '));
+}
+
+// Recent exams (GET /api/sessions): the Ready card's "Saving" row, the Recent card, the hint under the name.
+async function loadSessions(tries = 0) {
+  try {
+    const r = await getJSON('/api/sessions');
+    sessions = Array.isArray(r) ? r : [];
+    saveOk = true;
+  } catch {
+    saveOk = false;
+    if (tries < 30) setTimeout(() => { if (!exam) loadSessions(tries + 1); }, 10000);
+  }
+  renderRecent();
+  renderPills();
+}
+function sessionTime(s) {
+  const t = Number(s?.created_ts) || Date.parse(s?.created || '');
+  return Number.isFinite(t) && t > 0 ? new Date(t) : null;
+}
+function fmtWhen(d) {
+  if (!d) return '';
+  const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day(new Date()) - day(d)) / 86400000);
+  if (diff === 0) return `Today ${fmtTimeOfDay(d)}`;
+  if (diff === 1) return `Yesterday ${fmtTimeOfDay(d)}`;
+  return `${d.getDate()} ${d.toLocaleString('en-US', { month: 'short' })}, ${fmtTimeOfDay(d)}`;
+}
+const sheetHref = (id) => `?sheet=${encodeURIComponent(id)}`;
+function renderRecent() {
+  const list = (sessions || []).slice(0, 3);
+  $('recent').hidden = !list.length;
+  $('recent-list').innerHTML = list.map((s) => {
+    const title = s.paper?.title || s.paper_id || 'Question paper';
+    const who = s.student || 'Student';
+    return `<li><span class="who">${esc(who)}${s.roll ? ` <span class="su-roll">Roll ${esc(s.roll)}</span>` : ''}</span>`
+      + `<span class="what"><span lang="${s.paper?.lang === 'en' ? 'en' : 'hi'}">${esc(title)}</span> · ${esc(fmtWhen(sessionTime(s)))}</span>`
+      + `<a class="btn btn-sm" href="${sheetHref(s.id)}"><span class="ico i-sheet" aria-hidden="true"></span>Open<span class="sr-only"> the answer sheet of ${esc(who)}</span></a></li>`;
+  }).join('');
+  const last = sessions?.[0];
+  $('last-hint').hidden = !last;
+  if (last) {
+    const when = fmtWhen(sessionTime(last)).replace(/^(Today|Yesterday)/, (w) => w.toLowerCase());
+    $('last-hint-txt').textContent = `Last exam on this laptop: ${last.student || 'Student'}${when ? ', ' + when : ''}.`;
+  }
+  showLastSheetLink();
 }
 
 function readSetup() {
@@ -437,6 +830,7 @@ function readSetup() {
   const autoS = Number($('auto-send').value);
   return {
     student: $('student').value.trim(),
+    roll: ($('roll')?.value || '').trim().slice(0, 40),   // optional roll number (session.roll on the server)
     paper: currentPaper(),
     minutes: num('minutes', 60, 1, 300),
     extra: num('extra', 0, 0, 180),
@@ -444,23 +838,34 @@ function readSetup() {
     turnMode: $('turn-mode').value === 'auto' ? 'auto' : 'key',
     holdMs: Number.isFinite(hold) && $('hold').value !== '' ? Math.round(Math.min(1.5, Math.max(0.6, hold)) * 10) * 100 : 1000,
     autoSendMs: Number.isFinite(autoS) && $('auto-send').value !== '' ? Math.max(0, Math.round(autoS * 1000)) : AUTO_SEND_DEFAULT_S * 1000,
+    theme: ['yellow', 'white', 'light'].includes($('theme')?.value) ? $('theme').value : 'yellow',
+    textSize: ['36', '48', '64'].includes($('text-size')?.value) ? $('text-size').value : '36',
   };
 }
 
+// Kept per browser: paper, time and accommodations. Never the student's name or roll number:
+// the next student must not inherit the last one's name on their answer sheet.
 function savePrefs() {
   const s = readSetup();
-  prefs.set('setup', { student: s.student, minutes: s.minutes, extra: s.extra, lang: s.lang, turnMode: s.turnMode, holdMs: s.holdMs, autoSendMs: s.autoSendMs });
+  prefs.set('setup', { minutes: s.minutes, extra: s.extra, lang: s.lang, turnMode: s.turnMode, holdMs: s.holdMs, autoSendMs: s.autoSendMs,
+    theme: s.theme, textSize: s.textSize });
+  renderScreenPreview();
   if (s.paper) prefs.set('paper', s.paper.id);
   syncTurnFields();
+  renderReady();
 }
 function restorePrefs() {
   const s = prefs.get('setup', null);
   if (!s) return;
-  if (s.student) $('student').value = s.student;
+  carried = true;
+  $('carry').hidden = false;
   if (s.minutes) $('minutes').value = s.minutes;
   if (s.extra != null) $('extra').value = s.extra;
+  if (s.minutes && s.extra != null) touched.extra = Number(s.extra) !== autoExtraFor(s.minutes);   // a chosen extra time stays
   if (s.lang) $('lang').value = s.lang;
   if (s.turnMode === 'auto' || s.turnMode === 'key') $('turn-mode').value = s.turnMode;
+  if (['yellow', 'white', 'light'].includes(s.theme)) $('theme').value = s.theme;
+  if (['36', '48', '64'].includes(s.textSize)) $('text-size').value = s.textSize;
   if (s.holdMs) $('hold').value = (s.holdMs / 1000).toFixed(1);
   setAutoSend(s.autoSendMs);
   syncTurnFields();
@@ -470,36 +875,92 @@ function setAutoSend(ms) {
   const v = String(Math.round(Number(ms) / 1000));
   if (ms != null && [...$('auto-send').options].some((o) => o.value === v)) $('auto-send').value = v;
 }
-// The hold time and the auto-send guard only matter in key mode.
+// The hold time and the auto-send guard only matter in key mode (hidden, not greyed, otherwise).
+// The two answer-mode cards mirror #turn-mode, which is what the app reads.
 function syncTurnFields() {
   const auto = $('turn-mode').value === 'auto';
   $('hold').disabled = auto;
   $('auto-send').disabled = auto;
+  $('key-timing').hidden = auto;
+  for (const r of document.querySelectorAll('input[name="turn-choice"]')) r.checked = r.value === (auto ? 'auto' : 'key');
 }
 
-function note(tone, text) { const n = $('start-note'); n.className = 'note ' + (tone || ''); n.textContent = text || ''; }
-function micStatus(tone, text) { const n = $('mic-status'); n.className = 'mic-status ' + (tone || ''); n.textContent = text; }
+function note(tone, text) {
+  const n = $('start-note');
+  n.className = 'note';
+  const t = tone === 'good' ? 'ok' : tone;
+  if (t) n.dataset.tone = t; else delete n.dataset.tone;
+  n.innerHTML = text ? `<span class="ico ${NOTE_ICONS[t] || 'i-info'}" aria-hidden="true"></span><span>${esc(text)}</span>` : '';
+}
+function micStatus(tone, text) {
+  const n = $('mic-status');
+  n.className = 'mic-status';
+  if (tone) n.dataset.tone = tone; else delete n.dataset.tone;
+  n.innerHTML = text ? (tone ? `<span class="ico ${NOTE_ICONS[tone] || 'i-info'}" aria-hidden="true"></span>` : '') + `<span>${esc(text)}</span>` : '';
+}
+// Mic errors in words a teacher can act on (audio.js codes stay in the console).
+function micErrorText(e) {
+  const code = e?.code || '';
+  if (code === 'mic_denied') return 'The browser blocked the microphone. Click the mic icon in the address bar, choose Allow, then try again.';
+  if (code === 'mic_missing') return 'No microphone found. Plug in a mic or headset, then try again.';
+  return `The microphone did not start${code ? ` (${code})` : ''}. Check it is plugged in and not used by another app, then try again.`;
+}
 
 // Mic test: measure the room, then transcribe one sentence so the invigilator sees the ear works.
+// Step 04, three ticks: 1 the room (measured as the mic test starts), 2 the student hears Kalam
+// (the invigilator answers Yes / No), 3 Kalam hears the student (one sentence written, then the
+// test stops by itself). Tick 3 feeds the Ready card's "Mic heard the student" row.
 let micTest = false;
-async function toggleMicTest() {
+function setMicBtn(running) {
   const btn = $('mic-btn');
-  if (micTest) { stopMicTest(); return; }
+  btn.setAttribute('aria-pressed', running ? 'true' : 'false');
+  btn.querySelector('.b-t').textContent = running ? 'Stop mic test' : checks.mic ? 'Test again' : 'Test mic';
+  btn.querySelector('.ico').className = 'ico ' + (running ? 'i-stop' : 'i-mic');
+}
+const roomVerdict = (f) => (f > -35 ? ['bad', 'Noisy', 'The room is noisy. Close the door, or move the mic closer to the student.']
+  : f > -50 ? ['ok', 'OK', 'A little background noise. That is fine.'] : ['ok', 'Quiet', 'The room is quiet.']);
+function renderChecks() {
+  const mark = (li, state, n) => {   // state: 'done' | 'warn' | null
+    li.toggleAttribute('data-done', state === 'done');
+    li.toggleAttribute('data-warn', state === 'warn');
+    li.querySelector('.n').innerHTML = state === 'done' ? '<span class="ico i-tick"></span>' : state === 'warn' ? '!' : String(n);
+  };
+  const tag = $('room-tag');
+  if (checks.room != null) {
+    const [tone, word, msg] = roomVerdict(checks.room);
+    mark($('chk-room'), tone === 'ok' ? 'done' : 'warn', 1);
+    tag.hidden = false;
+    tag.dataset.tone = tone;
+    tag.innerHTML = `<span class="ico ${tone === 'ok' ? 'i-tick' : 'i-warn'}" aria-hidden="true"></span>${word}`;
+    $('room-msg').textContent = msg;
+  } else { mark($('chk-room'), null, 1); tag.hidden = true; }
+  mark($('chk-voice'), checks.voice === true ? 'done' : checks.voice === false ? 'warn' : null, 2);
+  mark($('chk-mic'), checks.mic ? 'done' : checks.micFail ? 'warn' : null, 3);
+}
+
+async function toggleMicTest() {
+  if (micTest) { stopMicTest(); micStatus('', 'Mic test stopped.'); renderPills(); return; }
   try { await ensureMic(); } catch (e) {
-    micStatus('bad', `Mic not available (${e.code || e.message}). Allow the microphone for this page and try again.`);
+    checks.micFail = micErrorText(e);
+    micStatus('bad', checks.micFail);
+    renderChecks();
+    renderPills();
     return;
   }
   micTest = true;
-  btn.textContent = 'Stop mic test';
-  btn.setAttribute('aria-pressed', 'true');
+  checks.micFail = '';
+  setMicBtn(true);
+  $('mic-heard').hidden = true;
   micStatus('', 'Measuring the room. Please keep quiet for 2 seconds.');
+  renderChecks();
+  renderPills();
   let r = null;
   try { r = await audio.calibrate(2000); } catch (e) { console.warn('[kalam] calibrate failed', e); }
   if (!micTest) return;
   const f = typeof r?.floorDb === 'number' ? r.floorDb : lvl.floor;
-  if (f != null) { lvl.floor = f; meterSoon(); }
-  const room = f == null ? '' : `Room noise ${Math.round(f)} dB (${f > -35 ? 'noisy: move to a quieter room or closer to the mic' : f > -50 ? 'fine' : 'quiet, good'}). `;
-  micStatus(f != null && f > -35 ? 'bad' : '', room + 'Now ask the student to say one sentence.');
+  if (f != null) { lvl.floor = f; checks.room = f; meterSoon(); }
+  renderChecks();
+  micStatus('', 'Now ask the student to say their name.');
   audio.listen({ mode: 'answer' });
 }
 
@@ -507,9 +968,7 @@ function stopMicTest() {
   if (!micTest) return;
   micTest = false;
   try { audio?.mute?.(); } catch { /* ignore */ }
-  const btn = $('mic-btn');
-  btn.textContent = 'Test mic';
-  btn.setAttribute('aria-pressed', 'false');
+  setMicBtn(false);
 }
 
 async function micTestUtterance(payload) {
@@ -517,30 +976,55 @@ async function micTestUtterance(payload) {
   if (!wav) return;
   micStatus('', 'Heard speech. Writing it down…');
   try {
-    const res = await transcribe(payload?.wav ? payload : wav, 'answer', $('lang').value, () => micStatus('', 'The offline ear is still loading. Waiting…'));
+    const res = await transcribe(payload?.wav ? payload : wav, 'answer', $('lang').value, () => micStatus('', 'The listening engine is still loading. Waiting…'));
     if (res.dropped || !res.text) {
-      micStatus('bad', `Nothing written (${res.drop_reason || 'no words'}). Speak a little louder or closer to the mic.`);
+      micStatus('bad', 'Kalam heard nothing clear. Ask the student to speak a little louder, or move the mic closer.');
+      if (micTest) audio.listen({ mode: 'answer' });
     } else {
-      micStatus('good', 'Mic works. This is exactly what the ear heard:');
+      checks.mic = true;
+      checks.micFail = '';
       const h = $('mic-heard');
       h.hidden = false;
-      h.textContent = res.text;
+      h.lang = $('lang').value === 'en' ? 'en' : 'hi';
+      h.innerHTML = `<span class="lbl" lang="en">Kalam wrote</span>${esc(res.text)}`;
+      stopMicTest();
+      micStatus('good', 'Heard clearly. The mic test has stopped by itself.');
     }
   } catch (e) {
-    micStatus('bad', `The ear could not answer (${e.message}).`);
+    checks.micFail = `The listening engine did not answer (${e.message}). Try again in a moment.`;
+    micStatus('bad', checks.micFail);
+    if (micTest) audio.listen({ mode: 'answer' });
   }
-  if (micTest) audio.listen({ mode: 'answer' });
+  renderChecks();
+  renderPills();
 }
 
 async function testVoice() {
   const btn = $('voice-btn');
+  const msg = $('voice-msg');
   btn.disabled = true;
+  $('voice-ask').hidden = true;
+  msg.textContent = 'Playing Kalam’s voice…';
   try { await audioObj()?.unlock?.(); } catch { /* the browser voice still works */ }
-  const text = $('lang').value === 'en'
+  const lang = $('lang').value === 'en' ? 'en' : 'hi';
+  const text = lang === 'en'
     ? 'Hello. I am your pen. I will write exactly what you say.'
     : 'नमस्ते। मैं आपकी कलम हूँ। आप जो बोलेंगे, मैं वही लिखूँगा।';
-  try { await ttsSpeak(text, $('lang').value); } catch (e) { micStatus('bad', `Voice failed (${e.message}).`); }
+  let played = true;
+  try { await ttsSpeak(text, lang); } catch (e) {
+    played = false;
+    msg.textContent = `The voice did not play (${e.message}). Check the laptop volume, then play again.`;
+  }
   btn.disabled = false;
+  btn.querySelector('.b-t').textContent = 'Play again';
+  if (played) { msg.textContent = 'Now ask the student.'; $('voice-ask').hidden = false; }
+}
+function answerVoiceCheck(heard) {
+  checks.voice = heard;
+  $('voice-ask').hidden = true;
+  $('voice-msg').textContent = heard ? 'The student heard Kalam clearly.'
+    : 'Turn the laptop volume up, or plug in headphones, then play again.';
+  renderChecks();
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -588,7 +1072,10 @@ function feed(event, cutAt = null) {
   for (const fx of effects) {
     if (!fx || !fx.type) continue;
     if (fx.type === 'capture' && fx.end === 'press' && cutAt) fx.at = cutAt;   // before it can run
-    if (fx.type === 'log') logEvent(fx.event, fx.data);
+    if (fx.type === 'log') {
+      logEvent(fx.event, fx.data);
+      if (fx.event === 'student_name' && exam && (exam.fromCode || exam.student === 'Student') && fx.data?.name) { exam.student = fx.data.name; renderSoon(); }
+    }
     else if (fx.type === 'render') renderSoon();
     else enqueue(fx);
   }
@@ -702,8 +1189,8 @@ function startListening(mode, fx = {}) {
   // (key mode: until sendTurn()).
   if (audio && !noMic) {
     if (key) audio.listen({ mode, end: 'key', keep: !!fx.keep, paused: !!fx.paused });
-    else if (mode === 'reply' && keyTurns()) audio.listen({ mode, endMs: KEY_REPLY_END_MS });
-    else audio.listen({ mode });
+    else if (mode === 'reply' && keyTurns()) audio.listen({ mode, endMs: KEY_REPLY_END_MS, maxMs: REPLY_MAX_MS });
+    else audio.listen(mode === 'reply' ? { mode, maxMs: REPLY_MAX_MS } : { mode });
   }
   renderSoon();
 }
@@ -716,6 +1203,7 @@ function runCapture(fx) {
   const at = fx.end === 'press' ? fx.at || null : null;
   if (fx.op === 'pause') a?.pauseTurn?.(at ? { at } : {});
   else if (fx.op === 'drop') a?.dropSegment?.(fx.seg);
+  else if (fx.op === 'discard') { turnGen++; a?.discardTurn?.(); }     // an empty sentence, left by an arrow key
   else if (fx.op === 'send') {
     turnGen++;
     const how = at ? { at } : fx.end === 'speech' ? { end: 'speech', tailMs: SPEECH_TAIL_MS } : {};
@@ -728,6 +1216,7 @@ function runCapture(fx) {
 
 function onUtterance(clip) {
   if (micTest) { micTestUtterance(clip); return; }
+  if (!exam && join.mode === 'listening' && !$('join').hidden) { joinUtterance(clip); return; }
   // A sent key-mode sentence the machine waits for is never stray, even when the app spoke just
   // before sending it (the auto-send says "Bhej raha hoon" first, and speaking closes `listening`).
   const awaited = clip?.reason === 'send' && stateName() === 'LISTENING' && S().waitingFor === 'transcript';
@@ -741,7 +1230,9 @@ function onUtterance(clip) {
 }
 
 // Key mode: a short stretch of speech inside the sentence. Transcribed early (server ear only) to
-// spot "Kalam, ruko / likho / suno"; anything else is her answer and simply stays in the sentence.
+// spot "Kalam, ruko / likho / suno", and any other command said on its own ("Kalam, next
+// question" right after a saved line: sent at once, no key needed); anything else is her answer
+// and simply stays in the sentence.
 let turnGen = 0;          // bumps on each new sentence and each send: late checks are ignored
 let checking = 0;         // command checks in flight
 async function onSegmentClip(clip) {
@@ -756,7 +1247,18 @@ async function onSegmentClip(clip) {
   if (gen !== turnGen || finished || !res?.text) return;
   let cmd = null;
   try { cmd = mods.lang?.parseCommand?.(res.text) || null; } catch { cmd = null; }
-  if (!cmd || !(mods.lang?.TURN_COMMANDS || []).includes(cmd.cmd)) return;
+  const isTurn = !!cmd && (mods.lang?.TURN_COMMANDS || []).includes(cmd.cmd);
+  if (!isTurn) {
+    // a command that is the whole sentence so far: the machine sends it now, as a hold would
+    const alone = (audioObj()?.state?.turn?.segments ?? 0) <= 1;
+    let bare = null;
+    try { bare = mods.lang?.bareCommand?.(res.text) || null; } catch { bare = null; }
+    if (alone && ((cmd && cmd.cmd !== 'unknown') || bare)) {
+      console.info('[kalam] spoken command on its own, sending:', res.text);
+      feed({ type: 'segment', text: res.text, seg: clip.seg ?? null, alone: true, now: vnow() });
+    }
+    return;
+  }
   const wav = await toWav(clip);
   const clipId = wav ? await uploadClip(wav, 'command') : null;
   if (gen !== turnGen || finished) return;
@@ -786,17 +1288,14 @@ async function processWav(wav, mode, clip = null) {
 
   let text = res.text;
   let cmd = null;
-  try { cmd = text && mods.lang?.parseCommand ? mods.lang.parseCommand(text) : null; } catch { cmd = null; }
-  // The first listen missed a command ("कोलम लेक्स्ट सबाल") but the command-vocabulary
-  // listen heard a real one: it was a command, so use that text. If it is not a known
-  // command, her words stay exactly as first heard.
-  if ((!cmd || cmd.cmd === 'unknown') && res.alt && !res.dropped) {
-    let altCmd = null;
-    try { altCmd = mods.lang?.parseCommand ? mods.lang.parseCommand(res.alt) : null; } catch { altCmd = null; }
-    if (altCmd && altCmd.cmd !== 'unknown' && (roughlyKalam(text) || sameCommandAfterWake(text, altCmd))) {
-      cmd = altCmd; text = res.alt;
-    }
-  }
+  // Her words or a command? The first listen, or the command double-check (a second listen
+  // with the command vocabulary, short clips only) when the first missed or garbled a command
+  // (lang.js resolveCommand: "कोलम लेक्स्ट सबाल", "अगला सवाल" with "Kalam" lost). If it is not a
+  // known command, her words stay exactly as first heard.
+  try {
+    if (mods.lang?.resolveCommand) ({ cmd, text } = mods.lang.resolveCommand(text, res.dropped ? '' : res.alt));
+    else cmd = text && mods.lang?.parseCommand ? mods.lang.parseCommand(text) : null;
+  } catch { cmd = null; text = res.text; }
   const kind = practice ? 'practice' : cmd ? 'command' : mode;
   const clipId = wav ? await uploadClip(wav, kind) : null;
   let unsure = [];
@@ -897,30 +1396,22 @@ function togglePause(reason = 'invigilator') {
     // auto-send guard never counts the invigilator's pause as her forgetting to send).
     try { if (keyTurns()) audio?.pauseTurn?.(); } catch { /* ignore */ }
     try { audio?.mute?.(); } catch { /* ignore */ }
-    $('paused-msg').textContent = 'The timer is stopped and the mic is closed.';
+    Object.assign(pauseInfo, { since: Date.now(), reason: typeof reason === 'string' ? reason : 'invigilator', code: '', key: '' });
     feed({ type: 'pause', reason, now: vnow() });
   } else {
     feed({ type: 'resume', now: vnow() });
   }
-  const p = stateName() === 'PAUSED';
-  $('paused').hidden = !p;
-  $('pause-btn').textContent = p ? 'Resume' : 'Pause';
-  renderExam();
+  renderExam();   // shows / hides the pause console (renderPaused) and the footer's Pause label
 }
 
-function flashFoot(text) {
-  const el = $('session-label');
-  const old = el.textContent;
-  el.textContent = text;
-  setTimeout(() => { el.textContent = old; }, 2500);
-}
-
-async function onStart(ev) {
-  ev?.preventDefault();
+async function onStart(ev, opts = {}) {
+  ev?.preventDefault?.();
   if (starting || exam) return;
   const cfg = readSetup();
   savePrefs();
   if (!cfg.paper) { note('bad', 'Pick a question paper first.'); return; }
+  if (startBlock) { note('warn', startBlock); return; }   // the listening engine is not ready (never in ?debug)
+  if (!cfg.student && !DEBUG && !opts.fromCode) { note('bad', 'Type the student’s name first. It goes on the answer sheet.'); $('student').focus(); return; }
   if (!mods.core?.createMachine) { note('bad', `core.js did not load (${modErrors.core || 'missing'}).`); return; }
   if (!mods.lang) note('warn', `lang.js did not load (${modErrors.lang || 'missing'}).`);
   starting = true;
@@ -928,30 +1419,33 @@ async function onStart(ev) {
   stopMicTest();
   try {
     try { await ensureMic(); noMic = false; } catch (e) {
-      if (!DEBUG) { note('bad', `Microphone not available (${e.code || e.message}). Allow the mic and click Start again.`); return; }
+      if (!DEBUG) { note('bad', micErrorText(e) + ' Then press Start again.'); return; }
       noMic = true;   // debug: drive it with kalamDebug.inject / feedWav instead
       console.warn('[kalam] debug: starting without a microphone', e);
     }
     note('', 'Starting…');
     let id = null;
     try {
-      id = (await postJSON('/api/sessions', { student: cfg.student || 'Student', paper_id: cfg.paper.id, minutes: cfg.minutes, extra: cfg.extra, lang: cfg.lang })).id;
+      id = (await postJSON('/api/sessions', { student: cfg.student || 'Student', roll: cfg.roll, paper_id: cfg.paper.id, minutes: cfg.minutes, extra: cfg.extra, lang: cfg.lang })).id;
     } catch (e) {
       console.warn('[kalam] no session API: answers stay in this browser only', e);
     }
-    exam = { ...cfg, student: cfg.student || 'Student', id: id || 'local-' + Date.now().toString(36), local: !id };
+    exam = { ...cfg, student: cfg.student || 'Student', id: id || 'local-' + Date.now().toString(36), local: !id, fromCode: !!opts.fromCode };
+    if (!noMic) logEvent('devices', { mic: audio?.state?.micLabel || '', headset: isHeadset(chosenMic()), speaker: chosenSpk()?.label || 'system default' });
     if (id) prefs.set('lastSession', id);
     machine = mods.core.createMachine({
-      lang: cfg.lang, questions: cfg.paper.questions.slice(), minutes: cfg.minutes, extra: cfg.extra, student: exam.student,
-      turnMode: cfg.turnMode, holdMs: cfg.holdMs, autoSendMs: cfg.autoSendMs,
+      lang: cfg.lang, questions: cfg.paper.questions.slice(), marks: (cfg.paper.marks || []).slice(), minutes: cfg.minutes, extra: cfg.extra, student: exam.student,
+      turnMode: cfg.turnMode, holdMs: cfg.holdMs, autoSendMs: cfg.autoSendMs, paperTitle: cfg.paper.title || '',
     });
     gesture = null;   // timed with this exam's hold time
+    applyExamLook(cfg);
     showScreen('exam');
-    $('session-label').textContent = exam.local ? 'not stored on a server' : `session ${exam.id}`;
+    // Footer: renderExam fills student, paper and the save chip (the session id is on the answer sheet).
     $('key-hint').innerHTML = cfg.turnMode === 'key'
-      ? `<kbd>Space</kbd> tap: pause · double tap: review · hold ${esc((cfg.holdMs / 1000).toFixed(1))} s: send`
-        + (cfg.autoSendMs > 0 ? ` · auto-send after ${esc(Math.round(cfg.autoSendMs / 1000))} s quiet` : '')
-      : '<kbd>Space</kbd> interrupt';
+      ? '<kbd>Space</kbd> one key for the student'
+        + (cfg.autoSendMs > 0 ? `<span class="kh-more"> · auto-send after ${esc(Math.round(cfg.autoSendMs / 1000))} s quiet</span>` : '')
+      : '<kbd>Space</kbd> stops the voice · hold to speak';
+    $('key-hint').innerHTML += '<span class="kh-more"> · <kbd>←</kbd><kbd>→</kbd> questions · <kbd>↑</kbd><kbd>↓</kbd> volume</span>';
     $('debug').hidden = !DEBUG;
     try { await navigator.wakeLock?.request('screen'); } catch { /* fine without */ }
     window.addEventListener('beforeunload', guardUnload);
@@ -991,11 +1485,13 @@ async function finishExam(by) {
 // ---------------------------------------------------------------------------------------------
 // Exam rendering (36px yellow on black). Transcript regions are aria-live="off" in the HTML.
 // ---------------------------------------------------------------------------------------------
+// State badge words (Hindi, English). The icon, colour and pattern per state are in css/exam.css.
+// WORKING never says "writing": nothing is written before her "sahi hai".
 const BADGES = {
   SETUP: ['तैयारी', 'Setup'], CALIBRATING: ['चुप रहिए', 'Quiet please'], PRACTICE: ['अभ्यास', 'Practice'],
-  SPEAKING: ['बोल रहा हूँ', 'Speaking'], LISTENING: ['सुन रहा हूँ', 'Listening'], CONFIRMING: ['सही है?', 'Confirm?'],
-  CONFIRM_ACTION: ['पक्का?', 'Confirm action?'], WORKING: ['लिख रहा हूँ', 'Writing'], PAUSED: ['रुका है', 'Paused'],
-  THINKING: ['रुका है, सोचिए', 'Paused - thinking'], FINISHED: ['समाप्त', 'Finished'],
+  SPEAKING: ['बोल रहा हूँ', 'Kalam speaking'], LISTENING: ['सुन रहा हूँ', 'Listening'], CONFIRMING: ['सही है?', 'Is it right?'],
+  CONFIRM_ACTION: ['पक्का?', 'Are you sure?'], WORKING: ['समझ रहा हूँ', 'Checking what I heard'], PAUSED: ['रुका है', 'Paused'],
+  THINKING: ['सोचिए', 'Thinking'], FINISHED: ['समाप्त', 'Finished'],
 };
 
 function displayState() {
@@ -1011,7 +1507,7 @@ function displayState() {
 }
 
 const pad2 = (n) => String(n).padStart(2, '0');
-function fmtClock(ms) { const s = Math.ceil(Math.max(0, ms) / 1000); return `${pad2(Math.floor(s / 60))}:${pad2(s % 60)}`; }
+function fmtLeft(ms) { const s = Math.ceil(Math.max(0, ms) / 1000); return `${pad2(Math.floor(s / 60))}:${pad2(s % 60)}`; }   // exam countdown mm:ss
 function fmtT(t) { const s = Math.max(0, Math.round(Number(t) || 0)); return `${pad2(Math.floor(s / 60))}:${pad2(s % 60)}`; }
 
 // Her words, with unsure ones underlined. Unsure indices point into `words` (as lang.markUnsure
@@ -1038,66 +1534,165 @@ function renderSoon() {
 function setHTML(el, html) { if (el._html !== html) { el._html = html; el.innerHTML = html; } }
 function setText(el, text) { if (el.textContent !== text) el.textContent = text; }
 
+// Exam screen helpers. Labels are bilingual in Hindi exams (Hindi first), English only in English ones.
+const examHi = () => exam?.lang !== 'en';
+const ansLang = () => (curLang() === 'en' ? 'en' : 'hi');   // her answer language ("English mein" changes it)
+const marksOf = (m, hi) => (Number.isInteger(m) ? (hi ? `${m} अंक` : `${m} ${m === 1 ? 'mark' : 'marks'}`) : '');
+const hhmm = (ts) => { const d = new Date(ts); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
+const srUnsure = (html) => html.replace(/<\/u>/g, '</u><span class="sr-only"> (unsure)</span>');
+// Lines per question {q: n} and how many questions have at least one (as the spoken review counts).
+function lineCounts(lines) {
+  const per = new Map();
+  for (const l of lines || []) per.set(l.q, (per.get(l.q) || 0) + 1);
+  return per;
+}
+const breakdown = (per) => [...per.entries()].sort((a, b) => a[0] - b[0]).map(([q, n]) => `Q${q}: ${n}`).join(' · ');
+function tagHTML(h, e, hi) { return `<span class="tag">${hi ? `<span lang="hi">${h}</span>` : ''}<span class="en" lang="en">${e}</span></span>`; }
+function hintHTML(h, e, hi) { return `<span class="hint2">${hi ? `<span lang="hi">${h}</span> · ` : ''}<span lang="en">${e}</span></span>`; }
+
+// The question rail: one dot per question (done = has saved lines, now, todo), marks under each.
+// Long papers show a window around the current question.
+function railHTML(total, cur, per, hi) {
+  const max = { 36: 10, 48: 8, 64: 7 }[exam.textSize] || 10;
+  let from = 1;
+  let to = total;
+  if (total > max) { from = Math.max(1, Math.min(Math.max(1, cur) - Math.floor(max / 2), total - max + 1)); to = from + max - 1; }
+  const marks = exam.paper.marks || [];
+  let h = from > 1 ? '<li data-q="more"><span class="n">…</span></li>' : '';
+  for (let i = from; i <= to; i++) {
+    const s = i === cur ? 'now' : per.get(i) ? 'done' : 'todo';
+    const m = marksOf(marks[i - 1], hi);
+    h += `<li data-q="${s}"><span class="n"><b>${i}</b></span>${m ? `<span class="m">${m}</span>` : ''}</li>`;
+  }
+  if (to < total) h += '<li data-q="more"><span class="n">…</span></li>';
+  return h;
+}
+
+let examFocused = false;
+const examTitle = { base: null };
+const btnFlash = { lines: null, mode: '', until: 0, text: '' };
+
 function renderExam() {
   if (!exam || $('exam').hidden) return;
   const st = S();
-  const hi = exam.lang === 'hi';
+  const hi = examHi();
+  const ex = $('exam');
   const ds = displayState();
+  if (!examFocused) {   // a screen reader lands on the exam (role=application passes Space through)
+    examFocused = true;
+    try { ex.focus({ preventScroll: true }); } catch { /* ignore */ }
+  }
+  ex.dataset.lang = hi ? 'hi' : 'en';
   const badge = $('badge');
   badge.dataset.state = ds;
   const [bh, be] = BADGES[ds] || [ds, ds];
-  setText(badge, hi ? `${bh} · ${be.toUpperCase()}` : be);
+  setHTML(badge, hi ? `<span class="bh" lang="hi">${bh}</span><span class="be" lang="en">${be}</span>` : `<span class="bh" lang="en">${be}</span>`);
 
+  // Timer: running / under 15, 5, 1 min (the spoken warnings) / extra time / stopped, always text + icon.
   const started = !!st.timer?.started;
   const rem = typeof st.remainingMs === 'number' ? st.remainingMs : (exam.minutes + exam.extra) * 60000;
   const timer = $('timer');
-  setText(timer, fmtClock(rem));
-  timer.classList.toggle('low', started && rem < 5 * 60000);
+  setText(timer, fmtLeft(rem));
+  timer.classList.toggle('low', started && !finished && rem < 5 * 60000);
   timer.classList.toggle('stopped', !started || ds === 'PAUSED');
-  setText($('timer-note'), ds === 'PAUSED' ? 'Paused by invigilator'
-    : !started ? (finished ? '' : 'Timer starts after practice')
-      : ds === 'THINKING' ? 'Thinking pause: the clock keeps running'
-        : `${exam.minutes} + ${exam.extra} extra min`);
+  const tb = (h, e) => (hi ? `${h} · ${e}` : e);
+  let tn = '';
+  let tk = '';
+  if (finished || ds === 'FINISHED') tn = '';
+  else if (ds === 'PAUSED') { tn = tb('घड़ी रुकी', 'clock stopped'); tk = 'stopped'; }
+  else if (!started) { tn = tb('समय अभ्यास के बाद', 'Timer starts after practice'); tk = 'stopped'; }
+  else if (rem < 60000) { tn = tb('1 मिनट से कम', 'under 1 min'); tk = 'low'; }
+  else if (rem < 5 * 60000) { tn = tb('5 मिनट से कम', 'under 5 min'); tk = 'low'; }
+  else if (exam.extra > 0 && rem <= exam.extra * 60000) { tn = tb('एक्स्ट्रा टाइम', 'extra time'); tk = 'extra'; }
+  else if (rem < 15 * 60000) { tn = tb('15 मिनट से कम', 'under 15 min'); tk = 'warn'; }
+  else if (ds === 'THINKING') tn = tb('घड़ी चल रही है', 'clock running');
+  else tn = exam.extra > 0 ? `${exam.minutes} + ${exam.extra} min` : `${exam.minutes} min`;
+  const note = $('timer-note');
+  setText(note, tn);
+  note.hidden = !tn;
+  if (tk) note.dataset.t = tk; else delete note.dataset.t;
   renderTurnButton(ds, hi);
 
   const qs = exam.paper.questions;
   const qn = Math.min(qs.length, Math.max(1, st.q || 1));
   const practice = inPractice() || ds === 'CALIBRATING';
-  setText($('qnum'), practice ? (hi ? 'अभ्यास (समय रुका है)' : 'Practice (timer stopped)') : (hi ? `सवाल ${qn}/${qs.length}` : `Question ${qn}/${qs.length}`));
+  const qm = marksOf(exam.paper.marks?.[qn - 1], hi);
+  setText($('qnum'), practice ? (hi ? 'अभ्यास (समय रुका है) · Practice, timer stopped' : 'Practice (timer stopped)')
+    : (hi ? `सवाल ${qn} / ${qs.length}` : `Question ${qn} of ${qs.length}`) + (qm ? ` · ${qm}` : ''));
+  $('qnum').lang = hi ? 'hi' : 'en';
   setText($('qtext'), practice
     ? (hi ? 'अपना नाम बोलिए, फिर “सही है” बोलिए। फिर “कलम, मदद” बोलकर देखिए।' : 'Say your name, then "yes". Then try "Kalam, help".')
     : qs[qn - 1] || '');
-  $('qtext').lang = exam.paper.lang === 'en' ? 'en' : 'hi';
+  $('qtext').lang = practice ? (hi ? 'hi' : 'en') : exam.paper.lang === 'en' ? 'en' : 'hi';
 
+  const per = lineCounts(st.lines);
+  const nHere = per.get(qn) || 0;
+  setHTML($('qrail'), railHTML(qs.length, practice ? 0 : qn, per, hi));
+  const rn = $('rail-note');
+  rn.lang = hi ? 'hi' : 'en';
+  setText(rn, practice ? (hi ? 'अभ्यास के बाद सवाल 1' : 'Question 1 after practice')
+    : hi ? `${per.size} / ${qs.length} हो गए · इस सवाल में ${nHere} ${nHere === 1 ? 'पंक्ति' : 'पंक्तियाँ'}`
+      : `${per.size} of ${qs.length} answered · ${nHere} ${nHere === 1 ? 'line' : 'lines'} here`);
+
+  // Her saved lines for this question, numbered; the newest stays in view.
   const saved = (st.lines || []).filter((l) => l.q === qn);
-  setHTML($('saved'), saved.map((l) => `<li><span class="ts">[${fmtT(l.t)}]</span>${lineHTML(l)}</li>`).join(''));
+  const sv = $('saved');
+  sv.lang = ansLang();
+  const svHTML = saved.map((l) => `<li><span class="ts" aria-hidden="true">[${fmtT(l.t)}]</span><span class="t">${srUnsure(lineHTML(l))}</span></li>`).join('');
+  const r = $('reading');
+  if (!r._ro && typeof ResizeObserver === 'function') {   // the Now tray grows: keep the newest line in view
+    r._ro = new ResizeObserver(() => { r.scrollTop = r.scrollHeight; });
+    r._ro.observe(r);
+  }
+  if (sv._html !== svHTML) {
+    setHTML(sv, svHTML);
+    r.scrollTop = r.scrollHeight;
+  }
 
-  // Amber: what waits for her yes / no.
+  // The Now tray. Amber, dashed: what waits for her yes / no.
   let pendHTML = '';
   const a = st.action;
   if (stateName() === 'CONFIRM_ACTION' && a?.kind === 'delete' && a.line) {
-    pendHTML = `<span class="tag">${hi ? 'हटा दूँ? · delete this line?' : 'Delete this line?'}</span>${lineHTML(a.line)}`;
+    pendHTML = tagHTML('यह पंक्ति हटा दूँ?', 'Delete this line?', hi) + `<span class="pt">${srUnsure(lineHTML(a.line))}</span>` + hintHTML('हाँ या नहीं बोलिए', 'Say yes or no', hi);
   } else if (stateName() === 'CONFIRM_ACTION' && a?.kind === 'finish') {
-    pendHTML = `<span class="tag">${hi ? 'पक्का?' : 'Sure?'}</span>${hi ? 'एग्ज़ाम ख़त्म करें?' : 'Finish the exam?'}`;
+    pendHTML = tagHTML('पक्का?', 'Are you sure?', hi) + `<span class="pt">${hi ? 'एग्ज़ाम ख़त्म करें?' : 'Finish the exam?'}</span>` + hintHTML('हाँ या नहीं बोलिए', 'Say yes or no', hi);
   } else if (st.pending?.text) {
-    const tag = st.pending.practice ? (hi ? 'अभ्यास · practice, not written' : 'Practice, not written')
-      : a?.kind === 'write_unsure' ? (hi ? 'शायद मार्क करके लिखूँ? · write marked unsure?' : 'Write it marked unsure?')
-        : a?.kind === 'write_unknown' ? (hi ? 'आंसर में लिखूँ? · write it?' : 'Write it in the answer?')
-          : (hi ? 'अभी लिखा नहीं · waiting for sahi hai' : 'Not saved yet · waiting for yes');
-    pendHTML = `<span class="tag">${tag}</span>${lineHTML(st.pending)}`;
+    const tag = st.pending.practice ? tagHTML('अभ्यास, लिखा नहीं जाएगा', 'Practice, not written', hi)
+      : a?.kind === 'write_unsure' ? tagHTML('“शायद” मार्क करके लिखूँ?', 'Write it marked unsure?', hi)
+        : a?.kind === 'write_unknown' ? tagHTML('आंसर में लिखूँ?', 'Write it in the answer?', hi)
+          : tagHTML('अभी लिखा नहीं — सही है?', 'Not written yet', hi);
+    const hint = a?.kind ? hintHTML('हाँ या नहीं बोलिए', 'Say yes or no', hi) : hintHTML('गलत हो तो “गलत” बोलिए', 'Wrong? Say “galat”', hi);
+    pendHTML = tag + `<span class="pt">${srUnsure(lineHTML(st.pending))}</span>` + hint;
   }
   const pe = $('pending');
   pe.hidden = !pendHTML;
+  pe.lang = ansLang();
   if (pendHTML) setHTML(pe, pendHTML);
 
+  // Kalam's words, unless they only repeat the sentence already shown in the amber box.
   const sy = $('saying');
-  sy.hidden = !view.saying;
-  if (view.saying) setHTML(sy, `<span class="tag">${hi ? 'कलम बोल रही है · kalam is saying' : 'Kalam is saying'}</span>${esc(view.saying)}`);
+  const dup = !!(pendHTML && st.pending?.text && view.saying && view.saying.includes(st.pending.text));
+  sy.hidden = !view.saying || dup;
+  sy.lang = curLang() === 'en' ? 'en' : 'hi';
+  if (!sy.hidden) setHTML(sy, tagHTML('कलम', 'Kalam is saying', hi) + `<span class="st">${esc(view.saying)}</span>`);
 
   const he = $('heard');
-  const showHeard = view.heard && view.heard !== st.pending?.text;
+  // What the ear heard, while Kalam answers it (not under the "speak now" prompt, where it is old news).
+  const showHeard = view.heard && view.heard !== st.pending?.text && ['SPEAKING', 'WORKING', 'CONFIRMING', 'CONFIRM_ACTION'].includes(ds);
   he.hidden = !showHeard;
-  if (showHeard) setHTML(he, `<span class="tag">${hi ? 'आख़िरी बार सुना · last heard' : 'Last heard'}</span>${esc(view.heard)}`);
+  he.lang = ansLang();
+  if (showHeard) setHTML(he, tagHTML('आख़िरी बार सुना', 'Last heard', hi) + `<span class="st">${esc(view.heard)}</span>`);
+
+  renderFoot(ds);
+  renderMicNoise();
+  renderPaused(ds, rem, started, qn, practice, per);
+  // A live tab title for the invigilator (and a screen reader's "where am I").
+  examTitle.base ??= document.title;
+  const title = finished ? examTitle.base
+    : practice ? (hi ? 'अभ्यास · Apni Kalam' : 'Practice · Apni Kalam')
+      : ds === 'PAUSED' ? (hi ? 'रुका है · Apni Kalam' : 'Paused · Apni Kalam')
+        : (hi ? `परीक्षा · सवाल ${qn}/${qs.length} · Apni Kalam` : `Exam · Q ${qn}/${qs.length} · Apni Kalam`);
+  if (document.title !== title) document.title = title;
 
   if (DEBUG) {
     const dbg = $('debug');
@@ -1110,13 +1705,27 @@ function renderExam() {
 }
 
 // The big one-key button (key mode only): what a tap / double tap / hold does right now.
+// Three cells (tap | double tap | hold): [Hindi verb, English, 'on' = what the key does now | 'off'].
+// txt = the button's accessible name. {s} = the hold time from setup. data-mode = the key name;
+// 'confirm_action' still shows data-mode="confirm" (a yes / no question, where double tap does nothing).
 const TURN_LABELS = {
-  recording: ['टैप: रुकिए · दो बार: सुनिए · दबाकर रखिए: भेजिए', 'Tap: pause · Double tap: review · Hold: send'],
-  paused: ['टैप: आगे बोलिए · दो बार: सुनिए · दबाकर रखिए: भेजिए', 'Tap: go on · Double tap: review · Hold: send'],
-  holding: ['दबाए रखिए… भेज रहा हूँ', 'Keep holding to send…'],
-  confirm: ['दो बार टैप: फिर से सुनिए', 'Double tap: hear it again'],
-  speaking: ['टैप: आवाज़ रोकिए', 'Tap: stop the voice'],
-  off: ['रुकिए…', 'Wait…'],
+  recording: { txt: ['टैप: रुकिए · दो बार: सुनिए · दबाकर रखिए: भेजिए', 'Tap: pause · Double tap: review · Hold: send'],
+    cells: [['रुकिए', 'Pause'], ['सुनिए', 'Review'], ['भेजिए', 'Send · {s}', 'on']] },
+  paused: { txt: ['टैप: आगे बोलिए · दो बार: सुनिए · दबाकर रखिए: भेजिए', 'Tap: go on · Double tap: review · Hold: send'],
+    cells: [['आगे बोलिए', 'Go on', 'on'], ['सुनिए', 'Review'], ['भेजिए', 'Send · {s}']] },
+  holding: { txt: ['दबाए रखिए… भेज रहा हूँ', 'Keep holding to send…'],
+    cells: [['रुकिए', 'Pause', 'off'], ['सुनिए', 'Review', 'off'], ['दबाए रखिए…', 'Keep holding', 'on']] },
+  confirm: { txt: ['दबाकर रखिए = सही है · दो बार = फिर सुनिए', 'Hold: yes, write it · Double tap: hear it again'],
+    cells: [['—', 'Not now', 'off'], ['फिर सुनिए', 'Hear it again'], ['सही है', 'Yes, write it', 'on']] },
+  confirm_action: { txt: ['दबाकर रखिए = हाँ', 'Hold: yes'],
+    cells: [['—', 'Not now', 'off'], ['—', 'Not now', 'off'], ['हाँ', 'Yes', 'on']] },
+  'holding-yes': { txt: ['दबाए रखिए… सही है', 'Keep holding: yes'],
+    cells: [['—', 'Not now', 'off'], ['—', 'Not now', 'off'], ['दबाए रखिए…', 'Keep holding: yes', 'on']] },
+  speaking: { txt: ['टैप: आवाज़ रोकिए', 'Tap: stop the voice'],
+    cells: [['आवाज़ रोकिए', 'Stop the voice', 'on'], ['—', 'Not now', 'off'], ['—', 'Not now', 'off']] },
+  practice: { txt: ['अब बोलिए, रुकने पर अपने आप भेजा जाएगा', 'Speak now. It is sent when you stop'],
+    cells: [['अब बोलिए', 'Speak now · sent when you stop', 'on']] },
+  off: { txt: ['रुकिए…', 'Wait…'], cells: [['रुकिए…', 'Wait a moment', 'off']] },
 };
 function renderTurnButton(ds, hi) {
   const b = $('turn-btn');
@@ -1125,17 +1734,233 @@ function renderTurnButton(ds, hi) {
   $('exam').classList.toggle('one-key', on);
   if (!on) return;
   const open = keyTurnOpen();
-  const mode = open && gesture?.pressing ? 'holding' : speaking ? 'speaking'
-    : open ? (S().turn?.paused ? 'paused' : 'recording') : keyConfirmOpen() ? 'confirm' : 'off';
+  const conf = keyConfirmOpen();
+  const pressing = !!gesture?.pressing;
+  const action = stateName() === 'CONFIRM_ACTION';
+  const key = speaking ? 'speaking'
+    : open ? (pressing ? 'holding' : S().turn?.paused ? 'paused' : 'recording')
+      : conf ? (pressing ? 'holding-yes' : action ? 'confirm_action' : 'confirm')
+        : ds === 'LISTENING' && stateName() === 'PRACTICE' ? 'practice' : 'off';
+  const mode = key === 'confirm_action' ? 'confirm' : key;
   b.dataset.mode = mode;
-  b.disabled = mode === 'off';
+  b.disabled = mode === 'off' || mode === 'practice';
   b.style.setProperty('--hold-ms', holdTime() + 'ms');
-  const [h, e] = TURN_LABELS[mode];
-  setText(b.querySelector('.txt'), hi ? `${h} · ${e}` : e);
+  const L = TURN_LABELS[key];
+  const secs = `${(holdTime() / 1000).toFixed(1).replace(/\.0$/, '')} s`;
+  setText(b.querySelector('.txt'), hi ? `${L.txt[0]} · ${L.txt[1]}` : L.txt[1]);
+  const cells = b.querySelectorAll('.cell');
+  cells.forEach((el, i) => {
+    const c = L.cells[i];
+    el.hidden = !c;
+    if (!c) return;
+    const v = el.querySelector('.v');
+    const ve = el.querySelector('.v-en');
+    const en = c[1].replace('{s}', secs);
+    if (hi) { v.lang = 'hi'; setText(v, c[0]); setText(ve, en); ve.hidden = false; }
+    else { v.lang = 'en'; setText(v, en); setText(ve, ''); ve.hidden = true; }
+    el.toggleAttribute('data-on', c[2] === 'on');
+    el.toggleAttribute('data-off', c[2] === 'off');
+  });
+  // A short "Sent" / "Written" moment after a hold sends or a line is saved (no claim before it is true).
+  const n = (S().lines || []).length;
+  const now = Date.now();
+  if (btnFlash.lines != null && n > btnFlash.lines) Object.assign(btnFlash, { until: now + 1400, text: hi ? 'लिख दिया · Written' : 'Written' });
+  else if (btnFlash.mode === 'holding' && mode !== 'holding' && (S().turn?.sending || transcribing)) Object.assign(btnFlash, { until: now + 1000, text: hi ? 'भेज दिया · Sent' : 'Sent' });
+  btnFlash.lines = n;
+  btnFlash.mode = mode;
+  const fl = b.querySelector('.flash');
+  fl.hidden = now >= btnFlash.until || !['off', 'speaking'].includes(mode);   // never over a live key
+  if (!fl.hidden) setText(fl, btnFlash.text);
+}
+
+// Invigilator strip: who, which paper, is it saved, the mic, Esc.
+function renderFoot(ds) {
+  setText($('foot-student'), exam.student || 'Student');
+  const roll = exam.roll ? `Roll ${exam.roll}` : '';
+  $('foot-roll').hidden = !roll;
+  setText($('foot-roll'), roll);
+  const fp = $('foot-paper');
+  fp.lang = exam.paper?.lang === 'en' ? 'en' : 'hi';
+  setText(fp, exam.paper?.title || exam.paper?.id || '');
+  fp.title = fp.textContent;
+  // Save chip, from what the server actually acknowledged (seq) or refused (failed).
+  let tone = 'ok';
+  let ico = 'i-check';
+  let txt;
+  const lastLine = localLog.findLast((r) => r.type === 'line_saved');
+  if (exam.local) { tone = 'warn'; ico = 'i-warn'; txt = 'Not on the server: answers stay in this window'; }
+  else if (localLog.some((r) => r.failed)) { tone = 'bad'; ico = 'i-warn'; txt = 'Not saved to the server: do not close this window'; }
+  else if (!lastLine) txt = 'Session saved · no lines yet';
+  else if (lastLine.seq == null) { tone = 'wait'; ico = 'i-clock'; txt = 'Saving…'; }
+  else txt = `सब सुरक्षित · Saved ${hhmm(lastLine.ts)}`;
+  const sl = $('session-label');
+  sl.dataset.tone = tone;
+  setHTML(sl, `<span class="ico ${ico}" aria-hidden="true"></span>${esc(txt)}`);
+  setText($('pause-btn').querySelector('.pb-txt'), ds === 'PAUSED' ? 'Resume' : 'Pause');
+}
+
+let flashTimer = null;
+function flashFoot(text) {
+  const el = $('foot-flash');
+  el.textContent = text;
+  el.hidden = false;
+  clearTimeout(flashTimer);
+  flashTimer = setTimeout(() => { el.hidden = true; el.textContent = ''; }, 3500);
+}
+
+// Mic mini-meter (footer), the listening ring, and the noisy-room chip. The chip is debounced:
+// it shows after 2 s of noise and hides after 5 s of quiet, so it never flickers the layout.
+const noiseT = { raw: false, on: false, since: 0 };
+function renderMicNoise() {
+  if (!exam || finished) return;
+  const now = Date.now();
+  if (!!lvl.noisy !== noiseT.raw) { noiseT.raw = !!lvl.noisy; noiseT.since = now; }
+  if (!noiseT.on && noiseT.raw && now - noiseT.since >= 2000) noiseT.on = true;
+  if (noiseT.on && !noiseT.raw && now - noiseT.since >= 5000) noiseT.on = false;
+  $('noise').hidden = !noiseT.on;
+  const p = Math.max(0, Math.min(1, (lvl.db + 60) / 60));
+  const lit = micOpen || listening ? Math.ceil(p * 5 - 0.2) : 0;
+  $('micmini').querySelectorAll('i').forEach((bar, i) => bar.toggleAttribute('data-on', i < lit));
+  $('now-ring').style.setProperty('--lvl', (micOpen ? p : 0).toFixed(2));
+}
+
+// ---- Invigilator pause console (#paused): a dialog with what the invigilator needs to decide.
+const pauseInfo = { since: 0, reason: 'invigilator', code: '', key: '' };
+let pausedWired = false;
+function wirePaused() {
+  if (pausedWired) return;
+  pausedWired = true;
+  const ov = $('paused');
+  ov.addEventListener('keydown', (e) => {   // Tab stays inside the dialog
+    if (e.key !== 'Tab') return;
+    const f = [...ov.querySelectorAll('button, input')].filter((x) => !x.disabled && x.offsetParent !== null);
+    if (!f.length) return;
+    const i = f.indexOf(document.activeElement);
+    const radio = document.activeElement?.type === 'radio';
+    if (e.shiftKey && (i <= 0 || radio)) { e.preventDefault(); f[f.length - 1].focus(); }
+    else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); }
+  });
+  $('paused-reasons').addEventListener('change', (e) => {
+    if (e.target.name === 'pause-reason') logEvent('pause_reason', { reason: e.target.value, q: S().q, t: examSeconds() });
+  });
+  $('end-yes').addEventListener('click', () => { $('paused').hidden = true; finishExam('invigilator'); });
+  $('end-no').addEventListener('click', () => showEndConfirm(false));
+}
+
+// End exam: a second step inside the dialog that says what is kept and what is lost.
+function showEndConfirm(on) {
+  wirePaused();
+  $('end-confirm').hidden = !on;
+  $('paused-actions').hidden = on;
+  if (!on) { $('end-btn').focus(); return; }
+  const st = S();
+  const per = lineCounts(st.lines);
+  const n = (st.lines || []).length;
+  const total = exam.paper.questions.length;
+  const left = [];
+  for (let q = 1; q <= total; q++) if (!per.get(q)) left.push(q);
+  const started = !!st.timer?.started;
+  const rem = typeof st.remainingMs === 'number' ? st.remainingMs : (exam.minutes + exam.extra) * 60000;
+  setText($('end-title'), `End the exam for ${exam.student || 'the student'} now?`);
+  const ok = '<span class="ico i-check" aria-hidden="true"></span>';
+  const bad = '<span class="ico i-alert" aria-hidden="true"></span>';
+  let h = `<li class="keep">${ok}<span><b>${n} written line${n === 1 ? ' is' : 's are'} kept</b> on the answer sheet${n ? ` (${esc(breakdown(per))})` : ''}.</span></li>`;
+  if (st.pending?.text && !st.pending.practice) {
+    h += `<li class="lose">${bad}<span><b>The sentence waiting for “<span lang="hi">सही है</span>” will not be written.</b> It is listed under “Heard but not written”.</span></li>`;
+  }
+  const qtxt = left.length === 1 ? `Question ${left[0]} has no answer.` : left.length ? `Questions ${left.join(', ')} have no answer.` : '';
+  const ttxt = started ? `${fmtLeft(rem)} of time is left.` : 'The timer has not started yet.';
+  h += `<li class="${left.length ? 'lose' : 'keep'}">${left.length ? bad : ok}<span>${esc(qtxt)} ${esc(ttxt)}</span></li>`;
+  setHTML($('end-list'), h);
+  $('end-no').focus();
+}
+
+// Called from renderExam (every tick while paused, for the "paused for" clock).
+function renderPaused(ds, rem, started, qn, practice, per) {
+  const ov = $('paused');
+  const ex = $('exam');
+  const show = ds === 'PAUSED' && !finished;
+  wirePaused();
+  for (const el of ex.children) if (el !== ov) el.inert = show;   // nothing behind the dialog takes focus
+  if (!show) {
+    if (!ov.hidden) {
+      const had = ov.contains(document.activeElement);
+      ov.hidden = true;
+      $('end-confirm').hidden = true;
+      $('paused-actions').hidden = false;
+      Object.assign(pauseInfo, { since: 0, reason: 'invigilator', code: '', key: '' });
+      if (had) try { ex.focus({ preventScroll: true }); } catch { /* ignore */ }
+    }
+    return;
+  }
+  const first = ov.hidden;
+  ov.hidden = false;
+  const st = S();
+  if (!pauseInfo.since) pauseInfo.since = Date.now();
+  const fault = pauseInfo.reason === 'mic';
+  const key = `${pauseInfo.since}|${fault}|${pauseInfo.code}`;
+  if (key !== pauseInfo.key) {   // the fixed part: once per pause (again if the mic fails during one)
+    pauseInfo.key = key;
+    ov.querySelector('.console').toggleAttribute('data-fault', fault);
+    setHTML(ov.querySelector('.c-ico'), `<span class="ico ${fault ? 'i-mic' : 'i-lock'}"></span>`);
+    setHTML($('paused-title'), fault ? '<span lang="hi">माइक की दिक़्क़त</span><span class="en-t" lang="en">MIC PROBLEM</span>'
+      : '<span lang="hi">रुका है</span><span class="en-t" lang="en">PAUSED</span>');
+    const who = exam.student || 'the student';
+    $('paused-msg').textContent = fault
+      ? `Kalam lost the microphone${pauseInfo.code ? ` (${pauseInfo.code.replace(/_/g, ' ')})` : ''} at ${hhmm(pauseInfo.since)} and paused the exam. The clock is stopped. Lines already written are kept.`
+      : `By the invigilator at ${hhmm(pauseInfo.since)}. The clock is stopped and the mic is closed. Kalam has told ${who} that the invigilator is coming.`;
+    $('paused-fix').hidden = !fault;
+    $('paused-reasons').hidden = fault;
+    for (const r of ov.querySelectorAll('input[name="pause-reason"]')) r.checked = false;
+    const p = st.pending;
+    const w = $('paused-waiting');
+    w.hidden = !(p?.text && !p.practice);
+    if (!w.hidden) {
+      const t = p.text.length > 80 ? p.text.slice(0, 78).trimEnd() + '…' : p.text;
+      w.innerHTML = `<b>Waiting for <span lang="hi">“सही है”</span>:</b> <q lang="${ansLang()}">${esc(t)}</q><br>After Resume, Kalam reads it back and asks her again.`;
+    }
+  }
+  const n = (st.lines || []).length;
+  setHTML($('paused-facts'),
+    `<div><dt>Paused for</dt><dd class="num">${fmtT(Math.floor((Date.now() - pauseInfo.since) / 1000))}</dd></div>`
+    + `<div><dt>Time left</dt><dd class="num">${fmtLeft(rem)}<small>${started ? 'clock stopped' : 'starts after practice'}</small></dd></div>`
+    + `<div><dt>Question</dt><dd>${practice ? 'Practice' : `${qn} of ${exam.paper.questions.length}`}<small>${per.size} answered</small></dd></div>`
+    + `<div><dt>Lines written</dt><dd>${n}<small>${n ? esc(breakdown(per)) : 'none yet'}</small></dd></div>`);
+  if (first) $('resume-btn').focus();
+}
+function showPauseFault(code) {   // the mic failed: the console says so (and how to fix it)
+  Object.assign(pauseInfo, { reason: 'mic', code: code || '' });
+  if (!pauseInfo.since) pauseInfo.since = Date.now();
+  renderExam();
+}
+
+// Exam screen colours and text size (low-vision students): a small preview on the setup form.
+function renderScreenPreview() {
+  const pv = $('screen-preview');
+  if (!pv) return;
+  pv.dataset.theme = $('theme')?.value || 'yellow';
+  pv.style.fontSize = `${Math.round(Number($('text-size')?.value || 36) * 0.6)}px`;
+  // The chosen paper's real question 1, in its own language.
+  const p = currentPaper();
+  const lang = p?.lang === 'en' ? 'en' : 'hi';
+  const n = p?.questions?.length || 0;
+  const m = p?.marks?.[0];
+  const q = $('pv-q'), t = $('pv-t');
+  if (!q || !t) return;
+  q.lang = t.lang = lang;
+  q.textContent = lang === 'en'
+    ? `Question 1${n ? ` of ${n}` : ''}${Number.isInteger(m) ? ` · ${marksText(m, 'en')}` : ''}`
+    : `सवाल 1${n ? `/${n}` : ''}${Number.isInteger(m) ? ` · ${marksText(m, 'hi')}` : ''}`;
+  t.textContent = p?.questions?.[0] || (lang === 'en' ? 'What is photosynthesis?' : 'प्रकाश संश्लेषण क्या है?');
+}
+function applyExamLook(cfg) {
+  const ex = $('exam');
+  ex.dataset.theme = cfg.theme || 'yellow';
+  ex.dataset.size = cfg.textSize || '36';
 }
 
 function showScreen(name) {
-  for (const s of ['setup', 'exam', 'sheet']) $(s).hidden = s !== name;
+  for (const s of ['home', 'join', 'setup', 'exam', 'sheet']) $(s).hidden = s !== name;
   window.scrollTo(0, 0);
 }
 
@@ -1157,13 +1982,18 @@ async function showSheet(id) {
   }
   if (!data && !exam) {   // ?sheet=<id> that the server does not know (or no server)
     showScreen('sheet');
-    $('sheet-body').innerHTML = `<h1>Answer sheet not found</h1><p>No stored exam with the id <code>${esc(id)}</code> on this server.</p>`;
-    $('sheet-msg').textContent = '';
+    renderSheetMissing(id);
     return;
   }
   sheet = data ? sheetFromServer(data, id) : sheetFromLocal();
   showScreen('sheet');
   renderSheet(sheet);
+  if (!sheet.local && sheet.id) {   // reload / Back keeps the sheet (debug flags kept too)
+    try {
+      const u = new URL(location.href);
+      if (u.searchParams.get('sheet') !== sheet.id) { u.searchParams.set('sheet', sheet.id); history.replaceState(null, '', u); }
+    } catch { /* ignore */ }
+  }
 }
 
 function sheetFromServer(s, id) {
@@ -1173,17 +2003,18 @@ function sheetFromServer(s, id) {
   // The server sends every saved line (deleted ones removed) as a flat list, sorted by question.
   const lines = Array.isArray(s.lines) ? s.lines : Object.values(s.by_question || {}).flat();
   return {
-    id: session.id || id, student: session.student, paper, lang: session.lang, minutes: session.minutes, extra: session.extra,
+    id: session.id || id, student: session.student, studentFrom: session.student_from || '', roll: session.roll, paper, lang: session.lang, minutes: session.minutes, extra: session.extra,
     created: session.created_ts || session.created, lines, log: Array.isArray(s.log) ? s.log : [], head: s.head_hash || null,
-    clips: s.clips || {}, chainOk: s.chain_ok, chainBadSeq: s.chain_bad_seq, clipsOk: s.clips_ok, clipsBad: s.clips_bad || [], local: false,
+    clips: s.clips || {}, chainOk: s.chain_ok, chainBadSeq: s.chain_bad_seq, clipsOk: s.clips_ok, clipsBad: s.clips_bad || [],
+    badLines: Number(s.bad_lines) || 0, local: false,
   };
 }
 
 function sheetFromLocal() {
   return {
-    id: exam?.id || 'local', student: exam?.student, paper: exam?.paper || { questions: [] }, lang: exam?.lang,
+    id: exam?.id || 'local', student: exam?.student, roll: exam?.roll, paper: exam?.paper || { questions: [] }, lang: exam?.lang,
     minutes: exam?.minutes, extra: exam?.extra, created: localLog[0]?.ts || Date.now(), lines: (S().lines || []).slice(),
-    log: localLog, head: null, clips: {}, local: true,
+    log: localLog, head: null, clips: {}, badLines: 0, local: true,
   };
 }
 
@@ -1195,10 +2026,12 @@ function describe(e) {
     case 'question': return `Q${d.q}`;
     case 'command': return `Kalam ${d.cmd}${d.arg != null ? ' ' + d.arg : ''} · heard: ${d.text || ''}`;
     case 'warning': return `${d.minutes} min left (spoken)`;
-    case 'paused': return `by ${d.reason || 'invigilator'}`;
-    case 'resumed': return `Q${d.q ?? ''}`;
-    case 'finished': return `${d.reason === 'time' ? 'time up' : d.reason === 'student' ? 'student said "exam khatam"' : d.reason || ''}, ${d.lines ?? 0} line${d.lines === 1 ? '' : 's'} written`;
+    case 'paused': return d.reason === 'mic' ? 'microphone stopped' : d.reason === 'network' ? 'exam server not answering'
+      : `by the ${d.reason || 'invigilator'}${d.q != null ? ` · Q${d.q}` : ''}`;
+    case 'resumed': return d.q != null ? `Q${d.q}` : '';
+    case 'finished': return `${d.reason === 'time' ? 'time up' : d.reason === 'student' ? 'the student said “Kalam, exam khatam”' : d.reason === 'invigilator' ? 'ended by the invigilator' : d.reason || ''}, ${d.lines ?? 0} line${d.lines === 1 ? '' : 's'} written`;
     case 'mic_error': return `${d.code || ''} ${d.message || ''}`;
+    case 'devices': return `microphone: ${d.mic || 'system default'}${d.headset ? ' (headset)' : ''} · voice on: ${d.speaker || 'system default'}`;
     default: {
       const { words, ...rest } = d;
       const str = JSON.stringify(rest);
@@ -1224,64 +2057,91 @@ const REJECT_WHY = {
   not_written: ['Not written', 'heard after “Kalam”; she said not to write it'],
 };
 
+// ---- Formatting for an Indian examiner: 29 Nov 2026 · 10:02 AM · 47 min.
+const msOf = (v) => (typeof v === 'number' ? v : Date.parse(v));
+const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+const cssStr = (s) => String(s ?? '').replace(/[\\"]/g, '\\$&').replace(/[\r\n]+/g, ' ');
+function fmtDay(ms) {
+  const d = new Date(ms);
+  return isNaN(d) ? '' : d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+function fmtClock(ms) {
+  const d = new Date(ms);
+  return isNaN(d) ? '' : d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true }).replace(/\b(am|pm)\b/i, (x) => x.toUpperCase());
+}
+function fmtDur(sec) {
+  const s = Math.max(0, Math.round(Number(sec) || 0));
+  if (s < 60) return `${s} s`;
+  const m = Math.floor(s / 60);
+  return m >= 10 ? `${Math.round(s / 60)} min` : s % 60 ? `${m} min ${s % 60} s` : `${m} min`;
+}
+
+// What the log itself says: when the clock started, how it ended, time on the clock (t at the
+// finish already leaves out invigilator pauses) and how long those pauses took (wall clock).
+function sheetFacts(log) {
+  const started = log.find((e) => e.type === 'started') || null;
+  const fin = log.filter((e) => e.type === 'finished').pop() || null;
+  let pausedMs = 0, pauses = 0, at = null;
+  for (const e of log) {
+    if (!started || e.seq < started.seq) continue;
+    if (e.type === 'paused' && at == null) { at = msOf(e.ts); pauses++; }
+    else if ((e.type === 'resumed' || e.type === 'finished') && at != null) {
+      const d = msOf(e.ts) - at;
+      if (Number.isFinite(d) && d > 0) pausedMs += d;
+      at = null;
+    }
+  }
+  return { started, fin, sd: started?.data || {}, used: typeof fin?.data?.t === 'number' ? fin.data.t : null, pausedMs, pauses };
+}
+
+// The no-print banner above the booklet: how the exam ended and whether it is safe.
+function renderSheetBanner({ tone, icon, title, bits }) {
+  const box = $('sheet-done');
+  if (!box) return;
+  box.dataset.tone = tone;
+  const ico = box.querySelector('.seal .ico');
+  if (ico) ico.className = `ico ${icon}`;
+  box.querySelector('.db-t').textContent = title;
+  box.querySelector('.db-d').innerHTML = bits.join('');
+}
+
+function renderSheetMissing(id) {
+  const msg = `No answer sheet with the number <code class="mono">${esc(id)}</code> is stored on this laptop, or the exam server is not running.`;
+  renderSheetBanner({ tone: 'bad', icon: 'i-alert', title: 'Answer sheet not found', bits: ['<span>Check the sheet number, or open it from All answer sheets.</span>'] });
+  $('print-btn').hidden = true;   // nothing to print
+  $('sheet-body').innerHTML = `<div class="nf"><h1>Answer sheet not found</h1><p>${msg}</p>
+    <p><a class="btn" href="sheets.html"><span class="ico i-sheet" aria-hidden="true"></span>All answer sheets</a></p></div>`;
+  $('sheet-msg').textContent = '';
+}
+
 function renderSheet(sh) {
-  const qs = sh.paper?.questions || [];
+  const paper = sh.paper || { questions: [] };
+  const qs = paper.questions || [];
+  const marks = Array.isArray(paper.marks) ? paper.marks : [];
   const byQ = qs.map(() => []);
   const extra = [];
   for (const l of sh.lines) {
     const i = Number.isFinite(Number(l.q)) ? Number(l.q) - Q_BASE : -1;
     if (i >= 0 && i < byQ.length) byQ[i].push(l); else extra.push(l);
   }
-  const created = sh.created ? new Date(typeof sh.created === 'number' ? sh.created : Date.parse(sh.created)) : null;
-  const lang = sh.lang === 'en' ? 'English' : sh.lang === 'hi' ? 'Hindi / Hinglish' : (sh.lang || '');
+  const log = sh.log;
+  if (sh.local) log.forEach((e, i) => { e.seq = i; });
+  const f = sheetFacts(log);
+  const startSeq = f.started ? f.started.seq : null;
+  const pLang = paper.lang === 'en' ? 'en' : 'hi';     // the paper's text
+  const aLang = sh.lang === 'en' ? 'en' : 'hi';        // her answers
+  const title = String(paper.title || paper.id || '');
+  const student = String(sh.student || '').trim();
+  const roll = String(sh.roll ?? '').trim();
+  const startMs = msOf(f.started?.ts ?? sh.created);
   const nLines = sh.lines.length;
   const unsureCount = sh.lines.filter(hasUnsure).length;
+  const answered = byQ.filter((a) => a.length).length;
+  const hasClips = !sh.local && sh.lines.some((l) => l.clip_id || l.reply_clip_id);
+  const nil = (t) => `<span class="nil">${t}</span>`;
 
-  const lineLi = (l) => {
-    const clips = [l.clip_id, l.reply_clip_id].filter(Boolean);
-    const label = clips.length ? 'Play her sentence and her confirmation' : 'No recording stored for this line';
-    return `<li class="line${clips.length ? '' : ' noclip'}${l.skipped ? ' skipped' : ''}" tabindex="0" role="button" aria-label="${esc(label)}" data-clip="${esc(l.clip_id || '')}" data-reply="${esc(l.reply_clip_id || '')}">`
-      + `<span class="margin" aria-hidden="true">${hasUnsure(l) ? '?' : ''}</span><span class="ts">[${fmtT(l.t)}]</span><span class="txt">${lineHTML(l)}</span></li>`;
-  };
-
-  let html = `<header><h1>Answer sheet · Apni Kalam</h1>
-    <div class="meta">
-      <div><span>Student:</span> ${esc(sh.student || '')}</div>
-      <div><span>Paper:</span> <span lang="hi">${esc(sh.paper?.title || sh.paper?.id || '')}</span></div>
-      <div><span>Date:</span> ${created && !isNaN(created) ? esc(created.toLocaleString()) : ''}</div>
-      <div><span>Time allowed:</span> ${esc(sh.minutes ?? '')} min + ${esc(sh.extra ?? 0)} min extra</div>
-      <div><span>Language:</span> ${esc(lang)}</div>
-      <div><span>Session:</span> <span class="mono">${esc(sh.id || '')}</span></div>
-    </div>
-    <p class="howto">Every line was read back to the student and written only after she said “sahi hai”. Her exact words, nothing added or corrected.
-    <u class="unsure">Underlined</u> words were unsure to the ear (read back with “shayad”); a <b>?</b> in the margin marks such lines.
-    [mm:ss] is time from the start of the exam.<span class="no-print"> Click a line to hear her sentence, then her “sahi hai”.</span></p></header>`;
-
-  qs.forEach((q, i) => {
-    html += `<section class="q-block"><p class="q-title" lang="${sh.paper?.lang === 'en' ? 'en' : 'hi'}"><span class="qn">Q${i + 1}.</span>${esc(q)}</p>`;
-    html += byQ[i].length ? `<ol class="lines" lang="hi">${byQ[i].map(lineLi).join('')}</ol>` : '<p class="empty">No answer written.</p>';
-    html += '</section>';
-  });
-  if (extra.length) html += `<section class="q-block"><p class="q-title">Other lines</p><ol class="lines">${extra.map(lineLi).join('')}</ol></section>`;
-
-  html += `<h2>Integrity</h2><div class="integrity">
-    <p>${nLines} line${nLines === 1 ? '' : 's'} written, ${unsureCount} with unsure words. ${Object.keys(sh.clips).length} recordings stored.</p>`;
-  if (sh.head) {
-    html += `<p>Log fingerprint (SHA-256 of the last log entry; each entry includes the hash of the one before, so it covers the whole exam):</p>
-      <code class="hash">${esc(sh.head)}</code>`;
-    if (sh.chainOk === true) html += '<p>Hash chain re-checked by the server: OK.</p>';
-    else if (sh.chainOk === false) html += `<p><b>Hash chain check FAILED${sh.chainBadSeq != null ? ` at entry ${esc(sh.chainBadSeq)}` : ''}.</b></p>`;
-    if (sh.clipsOk === true) html += '<p>Every recording matches its stored SHA-256.</p>';
-    else if (sh.clipsOk === false) html += `<p><b>Recordings changed or missing: ${esc(sh.clipsBad.join(', '))}.</b></p>`;
-  } else {
-    html += '<p>This exam ran without the offline server, so nothing was stored or fingerprinted. Use the offline build for real exams.</p>';
-  }
-  html += '</div>';
-
-  // Audit page: what was heard but not written, then the session's own events.
-  const log = sh.log;
-  const startSeq = log.find((e) => e.type === 'started')?.seq ?? (sh.local ? log.findIndex((e) => e.type === 'started') : null);
-  if (sh.local) log.forEach((e, i) => { e.seq = i; });
+  // Audit data first (the verification box counts it): heard but not written, the session's own
+  // events, and what kind each stored recording is.
   const notWritten = [];
   const events = [];
   const clipKinds = {};
@@ -1298,55 +2158,303 @@ function renderSheet(sh) {
     else if (e.type === 'heard' && d.kind === 'late' && d.text) notWritten.push([e, 'After finish', d.text, 'spoken after the exam ended']);
     if (['started', 'question', 'command', 'warning', 'paused', 'resumed', 'finished', 'mic_error'].includes(e.type)) events.push(e);
   }
-  const row = (cells) => `<tr>${cells.map((c, i) => `<td class="${i === 1 ? 'kind' : ''}">${c}</td>`).join('')}</tr>`;
-  html += `<section class="audit"><h2>Audit</h2>
+  const clipIds = Object.keys(sh.clips || {});
+
+  // Verification: ok (the server re-checked log and recordings) | bad (a check failed) |
+  // none (ran without the server: nothing stored) | unknown (stored, not re-checked).
+  const state = sh.local || !sh.head ? 'none'
+    : sh.chainOk === false || sh.clipsOk === false ? 'bad'
+      : sh.chainOk === true ? 'ok' : 'unknown';
+
+  // Marks: the paper's stated maximum, else the sum of the question marks when every one has them.
+  const qMarks = qs.map((_, i) => (Number.isInteger(marks[i]) ? marks[i] : null));
+  const qSum = qMarks.reduce((a, m) => a + (m ?? 0), 0);
+  const allMarked = qs.length > 0 && qMarks.every((m) => m != null);
+  const statedMax = Number.isInteger(paper.max_marks) ? paper.max_marks : null;
+  const maxMarks = statedMax ?? (allMarked ? qSum : null);
+
+  // ---- cover: ruled meta grid (4 columns; 2 on a phone). Unknown facts are left out, not guessed.
+  const cells = [];
+  const add = (row, dt, hiDt, dd, small = '', span = 0) => cells.push({ row, dt, hiDt, dd, small, span });
+  add(1, 'Examination', 'परीक्षा', title ? `<span lang="${pLang}">${esc(title)}</span>` : nil('not recorded'));
+  add(1, 'Date', 'दिनांक', fmtDay(startMs) ? esc(fmtDay(startMs)) : nil('not recorded'),
+    fmtClock(startMs) ? `${f.started ? 'started' : 'set up'} ${esc(fmtClock(startMs))}` : '');
+  if (maxMarks != null) {
+    add(1, statedMax != null ? 'Max marks' : 'Total marks', '', esc(maxMarks),
+      statedMax != null && allMarked && qSum !== statedMax ? `questions add up to ${qSum}` : '');
+  }
+  add(2, 'Candidate', 'परीक्षार्थी', student ? esc(student) : nil('name not entered'),
+    sh.studentFrom === 'voice' ? 'as the candidate said it' : '');
+  if (paper.code) add(2, 'Exam code', 'कोड', `<span class="num">${esc(String(paper.code).slice(0, 3))} ${esc(String(paper.code).slice(3))}</span>`);
+  if (roll) {
+    add(2, 'Roll no.', 'अनुक्रमांक', /^[A-Za-z0-9/-]{1,12}$/.test(roll)
+      ? `<span class="sr-only">${esc(roll)}</span><span class="roll" aria-hidden="true">${[...roll].map((c) => `<span>${esc(c)}</span>`).join('')}</span>`
+      : esc(roll), '', 2);
+  }
+  const mins = Number(sh.minutes), ext = Number(sh.extra) || 0;
+  add(3, 'Time allowed', '', Number.isFinite(mins) && mins > 0 ? `${mins}${ext ? ` + ${ext}` : ''} min` : nil('not recorded'),
+    ext ? 'includes compensatory time' : '');
+  if (f.used != null) {
+    add(3, 'Time used', '', esc(fmtDur(f.used)),
+      f.pauses ? `paused ${f.pausedMs < 1000 ? 'under 1 s' : esc(fmtDur(f.pausedMs / 1000))}${f.pauses > 1 ? ` · ${f.pauses} times` : ''}` : 'no pauses');
+  }
+  add(3, 'Language', 'भाषा', aLang === 'en' ? 'English' : 'Hindi / Hinglish');
+  if (f.sd.turn_mode === 'key') {
+    const hold = Number(f.sd.hold_ms), auto = Number(f.sd.auto_send_ms);
+    add(3, 'Answer mode', '', 'One key', [hold > 0 && `hold ${(hold / 1000).toFixed(1)} s`, auto > 0 && `auto-send ${Math.round(auto / 1000)} s`].filter(Boolean).join(' · '));
+  } else if (f.sd.turn_mode === 'auto') add(3, 'Answer mode', '', 'Automatic', 'a pause ends each sentence');
+  for (const r of [1, 2, 3]) {   // each row fills 4 columns; the first flexible cell takes what is left
+    const row = cells.filter((c) => c.row === r);
+    const fixed = row.reduce((a, c) => a + c.span, 0);
+    const free = row.filter((c) => !c.span);
+    free.forEach((c, i) => { c.span = 1 + (i === 0 ? Math.max(0, 4 - fixed - free.length) : 0); });
+  }
+  let run = [];   // phone: a lone half-width cell takes the whole row
+  const flush = () => { if (run.length % 2) run[run.length - 1].pw = true; run = []; };
+  for (const c of cells) { if (c.span === 1) run.push(c); else flush(); }
+  flush();
+  const metaHTML = cells.map((c) => `<div class="s${c.span}${c.pw ? ' pw' : ''}"><dt>${c.dt}${c.hiDt ? ` <span class="hi" lang="hi">${c.hiDt}</span>` : ''}</dt>`
+    + `<dd>${c.dd}${c.small ? `<small>${c.small}</small>` : ''}</dd></div>`).join('');
+
+  // ---- the examiner's marks grid (a column beside the stamp; a full-width strip for long papers)
+  const exHead = '<h2 id="ex-t">For the examiner only <span class="hi" lang="hi">केवल परीक्षक के लिए</span></h2>';
+  const mk = (m) => (m == null ? '' : esc(m));
+  const sig = '<p class="sig"><i></i>Examiner’s signature and date</p>';
+  const wideEx = qs.length > 8;
+  let exHTML;
+  if (!wideEx) {
+    exHTML = `<section class="ex-box" aria-labelledby="ex-t">${exHead}<table><thead><tr><th scope="col">Q.</th><th scope="col">Max</th><th scope="col">Awarded</th></tr></thead><tbody>`
+      + qs.map((_, i) => `<tr><td>${i + 1}</td><td>${mk(qMarks[i])}</td><td></td></tr>`).join('')
+      + `<tr class="tot"><td>Total</td><td>${mk(maxMarks)}</td><td></td></tr></tbody></table>${sig}</section>`;
+  } else {
+    let t = '';
+    for (let s = 0; s < qs.length; s += 10) {
+      const part = qs.slice(s, s + 10).map((_, k) => s + k);
+      const pad = '<td class="pad"></td>'.repeat(10 - part.length);
+      t += `<table class="ex-t"><tbody><tr class="qn"><th scope="row">Q.</th>${part.map((i) => `<td>${i + 1}</td>`).join('')}${pad}</tr>`
+        + `<tr><th scope="row">Max</th>${part.map((i) => `<td>${mk(qMarks[i])}</td>`).join('')}${pad}</tr>`
+        + `<tr class="aw"><th scope="row">Awarded</th>${part.map(() => '<td></td>').join('')}${pad}</tr></tbody></table>`;
+    }
+    exHTML = `<section class="ex-box wide" aria-labelledby="ex-t">${exHead}<div class="ex-grid">${t}</div>`
+      + `<div class="ex-foot"><span class="ex-total">Total <i></i>${maxMarks != null ? `/ ${esc(maxMarks)}` : ''}</span>${sig}</div></section>`;
+  }
+
+  // ---- verification stamp (the .integrity block the tests read; its code.hash is the log head)
+  const chk = (tone, b, rest) => `<li class="${tone}"><span class="ico ${tone === 'ok' ? 'i-check' : tone === 'bad' ? 'i-alert' : 'i-info'}" aria-hidden="true"></span>`
+    + `<span><b>${b}</b>${rest}</span></li>`;
+  const nw = notWritten.length;
+  const checks = [];
+  if (state === 'none') {
+    checks.push(chk('bad', 'Not stored', 'the answers exist only in this browser window: print them now'));
+    checks.push(chk('bad', 'No fingerprint', 'nothing was sealed or recorded, so this sheet cannot be checked later'));
+  } else {
+    if (sh.chainOk === true) checks.push(chk('ok', 'Log unbroken', `${log.length} entries, each sealed to the one before`));
+    else if (sh.chainOk === false) checks.push(chk('bad', 'Log broken', `entry ${sh.chainBadSeq != null ? esc(sh.chainBadSeq) + ' ' : ''}does not match the entries before it: the record was changed after it was written`));
+    else checks.push(chk('info', 'Log not checked', 'this server did not re-check the log'));
+    if (sh.badLines) checks.push(chk('info', `${plural(sh.badLines, 'unreadable entry', 'unreadable entries')} skipped`, 'half-written when the laptop stopped; never acknowledged to the exam screen'));
+    if (!clipIds.length) checks.push(chk('info', 'No recordings stored', 'nothing to compare'));
+    else if (sh.clipsOk === false) checks.push(chk('bad', 'Recordings changed or missing', `${sh.clipsBad.length} of ${clipIds.length}: ${esc(sh.clipsBad.join(', '))}`));
+    else if (sh.clipsOk === true) checks.push(chk('ok', 'Recordings match', `${clipIds.length} of ${clipIds.length} unchanged since the exam`));
+    else checks.push(chk('info', 'Recordings not checked', `${clipIds.length} stored`));
+  }
+  checks.push(chk(state === 'none' ? 'info' : 'ok', `${plural(nLines, 'line')} written`,
+    `${unsureCount} with unsure words · ${nw} heard but not written${nw ? ' (Audit appendix)' : ''}`));
+  const STAMP = {
+    ok: ['i-shield', 'VERIFIED', 'सत्यापित', 'Verified by the exam server', 'सर्वर द्वारा जाँचा गया'],
+    bad: ['i-alert', 'NOT VERIFIED', 'असत्यापित', 'Verification failed', 'जाँच विफल'],
+    none: ['i-alert', 'NOT STORED', 'सहेजा नहीं', 'Not verified: this exam ran without the exam server', ''],
+    unknown: ['i-info', 'NOT CHECKED', 'जाँच नहीं हुई', 'Stored, but not re-checked by the server', ''],
+  }[state];
+  const integrityHTML = `<section class="integrity" data-state="${state}" aria-labelledby="v-t">
+      <span class="stamp" aria-hidden="true"><span class="ico ${STAMP[0]}"></span><b>${STAMP[1]}</b><b lang="hi">${STAMP[2]}</b></span>
+      <h2 id="v-t">${STAMP[3]}${STAMP[4] ? ` <span class="hi" lang="hi">${STAMP[4]}</span>` : ''}</h2>
+      <ul class="v-checks">${checks.join('')}</ul>
+      ${sh.head ? `<p class="v-code">Log fingerprint (SHA-256) <code class="hash">${esc(sh.head)}</code></p>` : ''}
+    </section>`;
+  const alarm = state === 'bad'
+    ? `NOT VERIFIED: ${sh.chainOk === false ? 'the exam log was changed after it was written' : 'some recordings were changed or are missing'}. See the verification box below.`
+    : state === 'none' ? 'NOT STORED: this exam ran without the exam server. Nothing was saved or fingerprinted; this printout is the only copy.' : '';
+
+  // ---- the booklet
+  let html = `<header class="ab-mast"><div>
+      <p class="kicker">Scribe-recorded examination · <span lang="hi">लेखक-सहायता परीक्षा</span></p>
+      <h1>Answer Book <span class="hi" lang="hi">उत्तर पुस्तिका</span></h1>
+      <p class="sub">Dictated by the candidate and recorded word for word by Apni Kalam.</p></div>
+      <p class="sheet-no"><span>Sheet no.</span><code class="mono">${esc(sh.id || '')}</code></p></header>`;
+  if (alarm) html += `<p class="not-verified"><span class="ico i-alert" aria-hidden="true"></span><span>${alarm}</span></p>`;
+  html += `<div class="ab-cover${wideEx ? ' wide-ex' : ''}"><dl class="ab-meta">${metaHTML}</dl>${wideEx ? integrityHTML + exHTML : exHTML + integrityHTML}</div>`;
+  html += `<div class="howto">
+      <p class="promise">Every line below was read back to the candidate and written <b>only after the candidate said “<span lang="hi">सही है</span>”</b>. The candidate’s exact words: nothing added, nothing corrected.</p>
+      <p class="legend">
+        <span><span class="k"><u class="unsure">word</u></span><span>the ear was unsure of this word; it was read back with “shayad”</span></span>
+        <span><span class="k q">?</span><span>in the margin marks a line with unsure words</span></span>
+        <span><span class="k mono">[03:58]</span><span>minutes and seconds from the start of the exam</span></span>
+      </p></div>`;
+  if (paper.instructions) html += `<p class="paper-instructions" lang="${pLang}"><b lang="en">Instructions on the paper</b>${esc(paper.instructions)}</p>`;
+  html += `<div class="ans-title"><h2>Answers <span class="hi" lang="hi">उत्तर</span></h2>${hasClips ? '<span class="no-print">Press play to hear her sentence, then her “<span lang="hi">सही है</span>”</span>' : ''}</div>`;
+
+  // A plain list item whose content IS the answer (screen readers read her words); the play
+  // button, only when a recording exists, carries the control.
+  const lineLi = (l, qLabel, k) => {
+    const clips = sh.local ? [] : [l.clip_id, l.reply_clip_id].filter(Boolean);
+    const unsure = hasUnsure(l);
+    const name = `${qLabel} line ${k}`;
+    const play = `Play ${name}: her sentence${l.reply_clip_id ? ', then her sahi hai' : ''}`;
+    return `<li class="line${clips.length ? ' has-clip' : ' noclip'}${l.skipped ? ' skipped' : ''}" data-clip="${esc(l.clip_id || '')}" data-reply="${esc(l.reply_clip_id || '')}" data-name="${esc(name)}">`
+      + `<span class="margin" aria-hidden="true">${unsure ? '?' : ''}</span><span class="ts">[${fmtT(l.t)}]</span><span class="txt">${lineHTML(l)}</span>`
+      + (unsure ? '<span class="sr-only">(this line has unsure words)</span>' : '')
+      + (clips.length ? `<button type="button" class="play no-print" aria-label="${esc(play)}" data-label="${esc(play)}"><span class="ico i-play" aria-hidden="true"></span></button>` : '')
+      + '</li>';
+  };
+  qs.forEach((q, i) => {
+    const n = i + 1;
+    const withClip = sh.local ? 0 : byQ[i].filter((l) => l.clip_id || l.reply_clip_id).length;
+    html += `<section class="q-block${byQ[i].length ? '' : ' is-empty'}" aria-labelledby="qt-${n}">`
+      + `<div class="q-head"><p class="q-title" id="qt-${n}" lang="${pLang}"><span class="qn">Q${n}.</span><span>${esc(q)}</span></p>`
+      + `<div class="q-score"><span>Max<b>${qMarks[i] != null ? esc(qMarks[i]) : '–'}</b></span><span>Awarded<i class="box"></i></span></div></div>`;
+    html += byQ[i].length ? `<ol class="lines" lang="${aLang}">${byQ[i].map((l, k) => lineLi(l, `Q${n}`, k + 1)).join('')}</ol>`
+      : '<p class="empty">No answer written · <span lang="hi">उत्तर नहीं लिखा गया</span></p>';
+    if (withClip > 1) {
+      html += `<div class="q-tools no-print"><button type="button" class="btn btn-sm btn-ghost play-all"><span class="ico i-speaker" aria-hidden="true"></span>Play all ${withClip} lines of Q${n}</button></div>`;
+    }
+    html += '</section>';
+  });
+  if (extra.length) {
+    html += `<section class="q-block other"><div class="q-head"><p class="q-title other"><span>Other lines (not under a question of this paper)</span></p></div>`
+      + `<ol class="lines" lang="${aLang}">${extra.map((l, k) => lineLi(l, 'Other', k + 1)).join('')}</ol></section>`;
+  }
+
+  html += `<div class="ab-end">
+      <div class="total-box"><span>Total awarded · <span lang="hi">कुल अंक</span></span><span class="tv"><i></i>${maxMarks != null ? `/ ${esc(maxMarks)}` : ''}</span><p class="sig">Examiner’s initials</p></div>
+      <section class="cert" aria-labelledby="cert-t">
+        <h2 id="cert-t">Invigilator’s certificate <span class="hi" lang="hi">निरीक्षक का प्रमाण</span></h2>
+        <p>I certify that the answers above were dictated by the candidate and recorded by Apni Kalam in my presence, and that each line was read back to the candidate and confirmed before it was written.</p>
+        <div class="sig-row"><span>Name of invigilator</span><span>Signature</span><span>Date</span></div>
+      </section></div>
+    <p class="issuer"><span class="brand-s"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="11" fill="#141C44"/><path d="M20 34.6 11.7 21.4c-1.3-2.1-.9-4.8.9-6.4l2.6-2.3V8.3c0-.7.5-1.2 1.2-1.2h7.2c.7 0 1.2.5 1.2 1.2v4.4l2.6 2.3c1.8 1.6 2.2 4.3.9 6.4Z" fill="#fff"/><circle cx="20" cy="19.3" r="2.8" fill="#F2A60C"/></svg>Issued by Apni Kalam <span lang="hi">अपनी कलम</span></span><span>Offline voice exam scribe · sheet ${esc(sh.id || '')}</span></p>`;
+
+  // ---- audit appendix (own page in print)
+  const CLIP_KIND = { answer: 'her sentence', reply: 'her reply', command: 'command', practice: 'practice' };
+  html += `<section class="audit" aria-labelledby="audit-t"><h2 id="audit-t">Audit appendix <small>for verification · <span lang="hi">सत्यापन हेतु</span></small></h2>
     <h3>Heard but not written</h3>`;
   html += notWritten.length
-    ? `<table><thead><tr><th>Time</th><th>What</th><th>Words heard</th><th>Why</th></tr></thead><tbody lang="hi">${notWritten.map(([e, k, t, r]) => row([esc(evTime(e, startSeq)), esc(k), esc(t || ''), esc(r || '')])).join('')}</tbody></table>`
+    ? `<div class="wide"><table><thead><tr><th>Time</th><th>What</th><th>Words heard</th><th>Why</th></tr></thead><tbody lang="${aLang}">${notWritten.map(([e, k, t, r]) => `<tr><td class="t">${esc(evTime(e, startSeq))}</td><td class="kind" lang="en">${esc(k)}</td><td>${esc(t || '')}</td><td lang="en">${esc(r || '')}</td></tr>`).join('')}</tbody></table></div>`
     : '<p class="none">Nothing was rejected, deleted, skipped or dropped.</p>';
   html += '<h3>Session events</h3>';
   html += events.length
-    ? `<table><thead><tr><th>Time</th><th>Event</th><th>Details</th></tr></thead><tbody lang="hi">${events.map((e) => row([esc(evTime(e, startSeq)), esc(e.type), esc(describe(e))])).join('')}</tbody></table>`
+    ? `<div class="wide"><table><thead><tr><th>Time</th><th>Event</th><th>Details</th></tr></thead><tbody>${events.map((e) => `<tr><td class="t">${esc(evTime(e, startSeq))}</td><td class="kind">${esc(e.type)}</td><td>${esc(describe(e))}</td></tr>`).join('')}</tbody></table></div>`
     : '<p class="none">No session events.</p>';
-  const clipIds = Object.keys(sh.clips);
   html += '<h3>Recording fingerprints (SHA-256)</h3>';
   html += clipIds.length
-    ? `<table><thead><tr><th>Clip</th><th>Kind</th><th>SHA-256</th></tr></thead><tbody>${clipIds.map((c) => `<tr><td class="mono">${esc(c)}</td><td>${esc(clipKinds[c] || '')}</td><td class="mono">${esc(sh.clips[c])}</td></tr>`).join('')}</tbody></table>`
+    ? `<div class="wide"><table><thead><tr><th>Clip</th><th>Kind</th><th>SHA-256</th></tr></thead><tbody>${clipIds.map((c) => `<tr><td class="mono">${esc(c)}</td><td>${esc(CLIP_KIND[clipKinds[c]] || clipKinds[c] || '')}</td><td class="mono">${esc(sh.clips[c])}</td></tr>`).join('')}</tbody></table></div>`
     : '<p class="none">No recordings stored.</p>';
-  html += `<p class="none">Log entries: ${log.length}.</p></section>`;
+  html += `<p class="none log-end">Log entries: ${log.length}${sh.head ? ` · last entry fingerprint <span class="mono">${esc(sh.head)}</span>` : ''}</p></section>`;
 
-  $('sheet-body').innerHTML = html;
-  $('sheet-msg').textContent = sh.local ? 'Not stored on a server: print it now.' : '';
+  const body = $('sheet-body');
+  body.innerHTML = html;
+  body.querySelectorAll('.play-all').forEach((b) => b.addEventListener('click', () => playAll(b)));
+  $('sheet-msg').textContent = '';
+  $('print-btn').hidden = false;
+
+  // ---- the banner above it
+  const finMs = f.fin ? msOf(f.fin.ts) : NaN;
+  const sameDay = fmtDay(finMs) === fmtDay(Date.now());
+  const why = { student: 'The student said “<span lang="hi">कलम, एग्ज़ाम ख़त्म</span>”', time: 'Time ran out', invigilator: 'Ended by the invigilator' }[f.fin?.data?.reason];
+  const bits = [state === 'none'
+    ? '<span class="bad"><span class="ico i-alert" aria-hidden="true"></span>Not saved: print it before you close this window</span>'
+    : '<span class="ok"><span class="ico i-save" aria-hidden="true"></span>Saved on this laptop</span>'];
+  if (state === 'bad') bits.push('<span class="bad"><span class="ico i-alert" aria-hidden="true"></span>Verification failed: see the sheet</span>');
+  if (!f.fin) bits.push('<span>It may still be running, or its window was closed before the end</span>');
+  else if (why) bits.push(`<span>${why}</span>`);
+  if (qs.length) bits.push(`<span>Answered ${answered} of ${plural(qs.length, 'question')}</span>`);
+  if (unsureCount) bits.push(`<span class="warn"><span class="ico i-info" aria-hidden="true"></span>${plural(unsureCount, 'line')} with unsure words</span>`);
+  const alarmTone = state === 'none' || state === 'bad';
+  renderSheetBanner({
+    tone: alarmTone ? 'bad' : f.fin ? 'ok' : 'warn',
+    icon: alarmTone ? 'i-alert' : f.fin ? 'i-check' : 'i-info',
+    title: f.fin && fmtClock(finMs) ? `Exam finished at ${fmtClock(finMs)}${sameDay ? '' : `, ${fmtDay(finMs)}`}` : f.fin ? 'Exam finished' : 'No finish recorded for this exam',
+    bits,
+  });
+
+  // ---- print: a running footer on every page, and a useful file name for "Save as PDF"
+  const shortTitle = title.length > 60 ? title.slice(0, 59) + '…' : title;
+  const foot = [student, roll && `Roll ${roll}`, shortTitle, `Sheet ${sh.id || ''}`].filter(Boolean).join('  ·  ');
+  let st = document.getElementById('sheet-page-style');
+  if (!st) { st = document.createElement('style'); st.id = 'sheet-page-style'; document.head.append(st); }
+  const boxCss = 'font-family: "Noto Sans Devanagari", sans-serif; font-size: 8pt; color: #4A4F66;';
+  st.textContent = `@page { @bottom-left { content: "${cssStr(foot)}"; ${boxCss} } @bottom-right { content: "Page " counter(page) " of " counter(pages); ${boxCss} } }`;
+  document.title = ['Answer sheet', student, shortTitle, fmtDay(startMs)].filter(Boolean).join(' - ');
 }
 
 // Click a line: her sentence, then her "sahi hai".
 let playToken = null;
 let sheetAudio = null;
-function playUrl(url) {
+let playAllToken = null;
+function playUrl(url) {   // resolves true when it played to the end, false on an error
   return new Promise((res) => {
     const a = new Audio(url);
     sheetAudio = a;
-    a.onended = a.onerror = () => res();
-    a.play().catch(() => res());
+    a.onended = () => res(true);
+    a.onerror = () => res(false);
+    a.play().catch(() => res(false));
   });
 }
-async function playLine(li) {
+// Visual state of one line: .playing, the ▶ / ■ button and a short status under her words.
+function lineStatus(li, text) {
+  let s = li.querySelector('.status');
+  if (!text) { s?.remove(); return; }
+  if (!s) { s = document.createElement('span'); s.className = 'status no-print'; li.append(s); }
+  s.textContent = text;
+}
+function setPlaying(li, on) {
+  li.classList.toggle('playing', on);
+  const b = li.querySelector('.play');
+  if (b) {
+    b.setAttribute('aria-label', on ? `Stop playing ${li.dataset.name || 'this line'}` : b.dataset.label || 'Play');
+    const ico = b.querySelector('.ico');
+    if (ico) ico.className = `ico ${on ? 'i-stop' : 'i-play'}`;
+  }
+  if (!on) lineStatus(li, '');
+}
+async function playLine(li, fromAll = false) {
+  if (!fromAll) playAllToken = null;
   const wasPlaying = li.classList.contains('playing');
   playToken = null;
   try { sheetAudio?.pause(); } catch { /* ignore */ }
-  document.querySelectorAll('.line.playing').forEach((x) => x.classList.remove('playing'));
-  if (wasPlaying) return;   // second click stops
+  document.querySelectorAll('.line.playing').forEach((x) => setPlaying(x, false));
+  if (wasPlaying && !fromAll) { $('sheet-msg').textContent = 'Stopped.'; return; }   // second click stops
   const ids = [li.dataset.clip, li.dataset.reply].filter(Boolean);
-  if (!ids.length || sheet?.local) { $('sheet-msg').textContent = 'No recording stored for this line.'; return; }
+  if (!ids.length || sheet?.local) { $('sheet-msg').textContent = `No recording stored for ${li.dataset.name || 'this line'}.`; return; }
   const token = {};
   playToken = token;
-  li.classList.add('playing');
+  setPlaying(li, true);
+  $('sheet-msg').textContent = '';
   for (const id of ids) {
     if (playToken !== token) return;
-    await playUrl(`/api/sessions/${encodeURIComponent(sheet.id)}/clips/${encodeURIComponent(id)}`);
+    lineStatus(li, id === li.dataset.reply ? 'Playing her “सही है”…' : 'Playing her sentence…');
+    const ok = await playUrl(`/api/sessions/${encodeURIComponent(sheet.id)}/clips/${encodeURIComponent(id)}`);
+    if (playToken !== token) return;
+    if (!ok) {
+      setPlaying(li, false);
+      lineStatus(li, 'Could not play this recording');
+      $('sheet-msg').textContent = `Could not play the recording for ${li.dataset.name || 'this line'}.`;
+      return;
+    }
     await sleep(300);
   }
-  if (playToken === token) li.classList.remove('playing');
+  if (playToken === token) setPlaying(li, false);
+}
+// "Play all lines of Qn": each recorded line in turn; any other click stops it.
+async function playAll(btn) {
+  if (playAllToken) { playAllToken = null; playToken = null; try { sheetAudio?.pause(); } catch { /* ignore */ } document.querySelectorAll('.line.playing').forEach((x) => setPlaying(x, false)); return; }
+  const lis = [...btn.closest('.q-block').querySelectorAll('li.line')].filter((li) => li.dataset.clip || li.dataset.reply);
+  const token = {};
+  playAllToken = token;
+  for (const li of lis) {
+    if (playAllToken !== token) return;
+    await playLine(li, true);
+  }
+  if (playAllToken === token) playAllToken = null;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1366,8 +2474,9 @@ const keyTurns = () => (S().turnMode || exam?.turnMode) === 'key';
 const holdTime = () => S().holdMs || exam?.holdMs || 1000;
 // An answer turn the key steers: listening for her answer, not already sent.
 const keyTurnOpen = () => stateName() === 'LISTENING' && !!S().turn && !S().turn.sending && !transcribing;
-// A read-back waits for her "sahi hai" (the mic is open for it): a double tap hears it again.
-const keyConfirmOpen = () => stateName() === 'CONFIRMING' && !!listening && !transcribing && !speaking;
+// A read-back waits for her "sahi hai", or a yes/no question waits (the mic is open for her
+// reply): a double tap hears the read-back again, a hold is "sahi hai" (core.js onKeyHold).
+const keyConfirmOpen = () => ['CONFIRMING', 'CONFIRM_ACTION'].includes(stateName()) && !!listening && !transcribing && !speaking;
 const press = { src: null, timer: null, stopTone: null, mark: null };   // mark = audio.markTurn() of the gesture
 let gesture = null;       // audio.createKeyGesture(), made for this exam's hold time
 
@@ -1389,8 +2498,10 @@ function pressStart(src) {
   runGesture(late);
   if (!second || late.length) press.mark = mark;     // a new gesture: it ends here; a second press keeps the first mark
   press.src = src;
-  // The rising tone only where a hold sends (an answer turn), never while confirming.
-  if (keyTurnOpen() && !QUIET) press.stopTone = audio?.holdTone?.(holdTime()) || null;
+  // The rising tone wherever a hold does something: it sends an answer turn, or, while a
+  // sentence or a yes/no question waits, it is "sahi hai" (core.js onKeyHold).
+  const confirming = keyTurns() && ['CONFIRMING', 'CONFIRM_ACTION'].includes(S()?.name);
+  if ((keyTurnOpen() || confirming) && !QUIET) press.stopTone = audio?.holdTone?.(holdTime()) || null;
   scheduleGesture();
   renderSoon();
 }
@@ -1442,8 +2553,25 @@ function clearPress() {
 }
 
 function onKeyDown(e) {
+  const space = e.code === 'Space' || e.key === ' ';
+  if (!exam && !$('home').hidden && space && document.activeElement?.id !== 'home-teacher') {
+    e.preventDefault(); if (!e.repeat) goStudent(); return;
+  }
+  if (!exam && !$('join').hidden && space && document.activeElement?.id !== 'join-back') {
+    e.preventDefault(); if (!e.repeat) joinPress(); return;
+  }
+  if (!exam && !$('join').hidden && !e.repeat && joinKey(e)) return;
   if (!exam || finished || $('exam').hidden) return;
   if (e.key === 'Escape') { e.preventDefault(); togglePause(); return; }
+  if (['ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
+    e.preventDefault();
+    if (e.repeat || stateName() === 'PAUSED') return;
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { stepVolume(e.key === 'ArrowUp' ? 1 : -1); return; }
+    const dir = e.key === 'ArrowRight' ? 'next' : 'prev';
+    const go = () => feed({ type: 'key_nav', dir, heard: !!audio?.state?.turn?.heard, now: vnow() });
+    if (speaking) { interruptSpeech(); setTimeout(go, 150); } else go();   // cut Kalam short, then move
+    return;
+  }
   if (e.code === 'Space' || e.key === ' ') {
     e.preventDefault();
     if (e.repeat || stateName() === 'PAUSED') return;
@@ -1456,6 +2584,21 @@ function onKeyDown(e) {
     }
   }
 }
+// Up / down arrows: Kalam's voice louder or softer, in 5 steps, kept for this laptop.
+const VOLUMES = [0.4, 0.55, 0.7, 0.85, 1];
+let volIdx = (() => { try { const v = Number(localStorage.getItem('kalam.volume')); return VOLUMES.includes(v) ? VOLUMES.indexOf(v) : VOLUMES.length - 1; } catch { return VOLUMES.length - 1; } })();
+function stepVolume(d) {
+  const next = Math.max(0, Math.min(VOLUMES.length - 1, volIdx + d));
+  const key = next === volIdx ? (d > 0 ? 'volume_max' : 'volume_min') : d > 0 ? 'volume_up' : 'volume_down';
+  volIdx = next;
+  audio?.setVolume?.(VOLUMES[volIdx]);
+  try { localStorage.setItem('kalam.volume', String(VOLUMES[volIdx])); } catch { /* fine without */ }
+  logEvent('volume', { level: volIdx + 1, of: VOLUMES.length, t: examSeconds() });
+  // said at the new level, so she hears the change; never over a sentence Kalam is reading
+  if (!speaking) ttsSpeak(mods.lang ? mods.lang.t(key, curLang()) : '', curLang()).catch(() => {});
+  renderSoon();
+}
+
 function onKeyUp(e) {
   if (!exam || finished || $('exam').hidden) return;
   if (!(e.code === 'Space' || e.key === ' ')) return;
@@ -1484,25 +2627,48 @@ function wireTurnButton() {
 
 function wireUi() {
   $('setup-form').addEventListener('submit', onStart);
+  $('setup-form').addEventListener('keydown', onSetupKey);   // Enter never starts the exam
   $('paper').addEventListener('change', () => onPaperChange(true));
-  for (const id of ['student', 'minutes', 'extra', 'lang', 'turn-mode', 'hold', 'auto-send']) $(id).addEventListener('change', savePrefs);
+  for (const id of ['student', 'roll', 'minutes', 'extra', 'lang', 'turn-mode', 'hold', 'auto-send', 'theme', 'text-size']) $(id).addEventListener('change', savePrefs);
+  for (const id of ['student', 'roll', 'minutes', 'extra', 'hold']) $(id).addEventListener('input', onSetupInput);   // live summary
+  for (const r of document.querySelectorAll('input[name="turn-choice"]')) {
+    r.addEventListener('change', () => { $('turn-mode').value = r.value; $('turn-mode').dispatchEvent(new Event('change')); });
+  }
   wireTurnButton();
-  $('lang').addEventListener('change', renderPills);   // the voice pill is per language
+  $('lang').addEventListener('change', () => { touched.lang = true; renderPills(); });   // the voice row is per language
   $('mic-btn').addEventListener('click', toggleMicTest);
   $('voice-btn').addEventListener('click', testVoice);
+  $('voice-yes').addEventListener('click', () => answerVoiceCheck(true));
+  $('voice-no').addEventListener('click', () => answerVoiceCheck(false));
+  $('reset-btn').addEventListener('click', resetSetup);
+  $('paper-preview').addEventListener('click', (e) => {
+    if (!e.target.closest('#preview-more')) return;
+    previewAll = !previewAll;
+    renderPaperPreview(currentPaper());
+    $('preview-more')?.focus();
+  });
+  loadSessions();
+  // The expected end time moves with the clock; a stalled engine poll is asked again.
+  setInterval(() => {
+    if ($('setup').hidden) return;
+    renderReady();
+    if (['loading', 'checking'].includes(earState())) mods.engines?.checkHealth?.({ force: true }).then(renderPills, () => {});
+  }, 30000);
   $('pause-btn').addEventListener('click', (e) => { e.currentTarget.blur(); togglePause(); });
   $('resume-btn').addEventListener('click', togglePause);
-  $('end-btn').addEventListener('click', () => {
-    if (confirm('End the exam now? Lines already confirmed are kept; anything not confirmed is not written.')) {
-      $('paused').hidden = true;
-      finishExam('invigilator');
-    }
-  });
+  $('end-btn').addEventListener('click', () => showEndConfirm(true));   // a second step in the dialog: #end-yes ends it
   $('print-btn').addEventListener('click', () => window.print());
+  wireDevices();
+  $('home-student').addEventListener('click', goStudent);
+  $('home-teacher').addEventListener('click', goTeacher);
+  $('join-btn').addEventListener('click', joinPress);
+  $('join-back').addEventListener('click', () => { join.gen++; clearTimeout(join.timer); stopAllPlayback(); try { audio?.mute?.(); } catch { /* ignore */ } join.started = false; goTeacher(); });
   $('new-btn').addEventListener('click', () => {
+    if (sheet?.local && !confirm('This answer sheet was not saved on the exam server. If you leave now it is lost. Leave anyway?')) return;
     const keep = new URLSearchParams();
     for (const k of ['debug', 'quiet']) if (params.has(k)) keep.set(k, params.get(k));
-    location.href = location.pathname + (keep.toString() ? '?' + keep : '');
+    if (!exam?.fromCode) keep.set('setup', '');
+    location.href = location.pathname + (keep.toString() ? '?' + keep.toString().replace(/=(&|$)/g, '$1') : '');
   });
   $('sheet-body').addEventListener('click', (e) => { const li = e.target.closest('.line'); if (li) playLine(li); });
   $('sheet-body').addEventListener('keydown', (e) => {
@@ -1513,12 +2679,13 @@ function wireUi() {
   document.addEventListener('keyup', onKeyUp);
 }
 
+// The newest answer sheet. Shown on its own only when the Recent exams card is not (no session list).
 function showLastSheetLink() {
-  const id = prefs.get('lastSession', null);
-  if (!id || params.get('sheet')) return;
   const p = $('last-sheet');
-  p.hidden = false;
-  p.innerHTML = `Last exam on this computer: <a href="?sheet=${encodeURIComponent(id)}">open its answer sheet</a>.`;
+  const id = sessions?.[0]?.id || prefs.get('lastSession', null);
+  if (!id || params.get('sheet')) { p.hidden = true; return; }
+  p.innerHTML = `Last exam on this laptop: <a href="${sheetHref(id)}">open its answer sheet</a>.`;
+  p.hidden = !$('recent').hidden;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1611,15 +2778,317 @@ function exposeDebug() {
 }
 
 // ---------------------------------------------------------------------------------------------
+// 0. Home and the student's exam code. The laptop opens on "I am a student" (one big button or
+// Space) and "I am a teacher". The student says the 6-digit code the teacher gave the room, ONE
+// DIGIT PER PRESS: press, beep, say "चार", Kalam repeats it, press again... After six digits the
+// code is looked up; a code that opens a paper goes straight into the exam (no "is that right?"),
+// a wrong one is read back and she starts again. "गलत" on a press removes the last digit.
+// ---------------------------------------------------------------------------------------------
+const CODE_LEN = 6;
+const JOIN_LISTEN_MS = 7000;     // no speech this long after the beep: "I heard nothing"
+const JOIN_WHOLE_MS = 12000;     // the same for the whole code (she may take ~10 s to say six digits)
+// whole: the first press takes all six digits in one go; after that (or if that fails) one digit per press.
+const join = { digits: [], mode: 'idle', gen: 0, timer: null, speaking: false, started: false, fixAt: null, undos: {}, fixTries: {}, whole: true, pressWhole: false };
+const wholeNext = () => join.whole && !join.digits.length && join.fixAt == null;
+const joinLang = () => (prefs.get('setup')?.lang === 'en' ? 'en' : 'hi');
+const joinT = (key, vars) => (mods.lang ? mods.lang.t(key, joinLang(), vars) : '');
+const digitsSaid = (ds) => (mods.lang ? mods.lang.digitsSpoken(ds, joinLang()) : ds.join(' '));
+
+function joinLook() {
+  const th = prefs.get('setup')?.theme;
+  for (const id of ['home', 'join']) $(id).dataset.theme = ['yellow', 'white', 'light'].includes(th) ? th : 'yellow';
+}
+
+function renderJoin() {
+  const el = $('join');
+  el.dataset.mode = join.mode;
+  [...$('join-digits').children].forEach((li, i) => {
+    const d = join.digits[i];
+    li.textContent = d != null ? String(d) : '';
+    li.dataset.s = join.fixAt === i ? 'fix' : d != null ? 'filled' : i === join.digits.length ? 'next' : 'empty';
+  });
+  $('join-digits').setAttribute('aria-label', `Exam code: ${join.digits.length} of ${CODE_LEN} digits${join.digits.length ? ': ' + join.digits.join(' ') : ''}`);
+  const hi = joinLang() === 'hi';
+  const whole = join.mode === 'listening' ? join.pressWhole : wholeNext();
+  const label = {
+    idle: whole ? (hi ? ['दबाइए, फिर पूरा कोड बोलिए', 'Press, then say the whole code'] : ['Press, then say the whole code', ''])
+      : hi ? ['दबाइए, फिर एक अंक बोलिए', 'Press, then say one digit'] : ['Press, then say one digit', ''],
+    listening: whole ? (hi ? ['बोलिए, पूरा कोड', 'Say all six digits now'] : ['Say all six digits now', ''])
+      : hi ? ['बोलिए, मैं सुन रहा हूँ', 'Say one digit now'] : ['Say one digit now', ''],
+    busy: hi ? ['रुकिए…', 'One moment'] : ['One moment…', ''],
+    found: hi ? ['कोड सही है', 'Opening your paper'] : ['The code is right', 'Opening your paper'],
+    wrong: hi ? ['दबाइए, फिर पहला अंक बोलिए', 'Press, then say the first digit'] : ['Press, then say the first digit', ''],
+  }[join.mode] || ['', ''];
+  $('join-btn-t').innerHTML = `<span lang="${hi ? 'hi' : 'en'}">${esc(label[0])}</span>${label[1] ? `<span class="en" lang="en">${esc(label[1])}</span>` : ''}`;
+  $('join-btn-s').innerHTML = whole
+    ? '<span lang="hi">छहों अंक एक साथ बोलिए, जैसे “चार सात दो…”</span> · <span lang="en">All six digits in one go</span>'
+    : '<span lang="hi">गलत अंक? दबाकर “गलत” बोलिए</span> · <span lang="en">Wrong digit? Press and say “galat”</span>';
+  $('join-btn').setAttribute('aria-disabled', join.mode === 'busy' || join.mode === 'found' ? 'true' : 'false');
+}
+
+function joinStatus(text) { setText($('join-status'), text || ''); $('join-status').lang = joinLang(); }
+
+// Kalam says a line on the code screen; a press while it talks cuts it short and listens.
+async function joinSay(key, vars, extra = '') {
+  const text = [key ? joinT(key, vars) : '', extra].filter(Boolean).join(' ');
+  joinStatus(text);
+  join.speaking = true;
+  try { await ttsSpeak(text, joinLang()); } catch (e) { console.warn('[kalam] join voice', e); }
+  join.speaking = false;
+}
+
+function showHome() {
+  joinLook();
+  showScreen('home');
+  setTimeout(() => $('home-student').focus({ preventScroll: true }), 0);
+}
+
+function goTeacher() {
+  history.replaceState(null, '', location.pathname + '?setup');
+  showScreen('setup');
+}
+
+async function goStudent() {
+  if (join.started) return;          // Space and the click of the same press
+  join.started = true;
+  join.digits = [];
+  join.undos = {};
+  join.fixTries = {};
+  join.whole = true;
+  join.mode = 'busy';
+  joinLook();
+  showScreen('join');
+  renderJoin();
+  try { await ensureMic(); } catch (e) {
+    join.mode = 'idle'; renderJoin();
+    joinStatus(micErrorText(e));
+    await joinSay('join_offline');
+    return;
+  }
+  join.mode = 'idle';
+  renderJoin();
+  setTimeout(() => $('join-btn').focus({ preventScroll: true }), 0);
+  await joinSay('join_intro');
+}
+
+// One press = listen for one digit (or a few). Ignored while Kalam looks the code up.
+async function joinPress() {
+  if ($('join').hidden || join.mode === 'busy' || join.mode === 'found' || join.mode === 'listening') return;
+  if (join.speaking) { stopAllPlayback(); interruptSpeechNow?.(); join.speaking = false; }
+  const gen = ++join.gen;
+  join.pressWhole = wholeNext();
+  join.mode = 'listening';
+  renderJoin();
+  joinStatus(joinLang() === 'hi' ? 'बोलिए…' : 'Speak now…');
+  await beep('listen');
+  if (gen !== join.gen) return;
+  // One short word: 0.7 s of quiet ends it (1.5 s for sentences), so each digit feels quick.
+  // "एक" can be under 0.25 s, the usual blip cut-off: on this screen 0.12 s of speech counts.
+  // The whole code: 1.2 s of quiet ends it, so a short breath between digits does not.
+  audioObj()?.listen(join.pressWhole ? { mode: 'reply', endMs: 1200, maxMs: 10000, minSpeechMs: 120 }
+    : { mode: 'reply', endMs: 700, maxMs: 4000, minSpeechMs: 120 });
+  clearTimeout(join.timer);
+  join.timer = setTimeout(async () => {
+    if (gen !== join.gen || join.mode !== 'listening') return;
+    try { audio?.mute?.(); } catch { /* ignore */ }
+    join.mode = 'idle'; renderJoin();
+    await joinSay(join.pressWhole ? 'join_silence_whole' : 'join_silence');
+  }, join.pressWhole ? JOIN_WHOLE_MS : JOIN_LISTEN_MS);
+}
+
+async function joinUtterance(clip) {
+  clearTimeout(join.timer);
+  const gen = join.gen;
+  try { audio?.mute?.(); } catch { /* ignore */ }
+  join.mode = 'busy';
+  renderJoin();
+  // The server picks one of the ten digits (Hindi or English words) or "undo" (galat), or says
+  // it is not clear. The browser's own ear (online demo) only gives text: parse that instead.
+  let res = null;
+  const whole = join.pressWhole;
+  try {
+    const wav = clip?.wav ? clip : await toWav(clip);
+    res = await transcribe(wav, whole ? 'code' : 'digits', joinLang(), () => joinStatus(joinT('join_wait')));
+  } catch (e) { console.warn('[kalam] join: the ear did not answer', e); }
+  if (gen !== join.gen) return;
+  if (whole) return joinWhole(res);
+  let digits = [], undo = false;
+  if (res && res.digit != null) {
+    if (res.digit === 'undo') undo = true; else digits = [res.digit];
+  } else if (res && !res.dropped && res.text && mods.lang) {
+    ({ digits, undo } = mods.lang.digitsOfPress(res.text, Number(clip?.speechMs ?? clip?.ms) || 0));
+  }
+  console.info('[kalam] join heard', res?.digit ?? JSON.stringify(res?.text || ''), res?.digitP != null ? `p=${res.digitP}` : '', '->', digits.join(''), undo ? '(undo)' : '');
+  join.mode = 'idle';
+  return joinTake(digits, undo);
+}
+
+// Levenshtein distance between two digit strings (a digit misheard, dropped or added).
+function editDistance(a, b) {
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[b.length];
+}
+
+// The whole code in one go. The server gives two looks at the clip: a free transcript (its digits
+// are read here) and the best of the codes that exist on this laptop with its share of belief.
+// A paper opens only when they agree; otherwise she goes on one digit per press.
+async function joinWhole(res) {
+  const L = mods.lang;
+  // The digits of each transcript (Hindi and English listens). The ear sometimes runs on and says
+  // the code twice: keep the first six when the rest repeats them.
+  const reads = (res && !res.dropped && L ? [res.text, ...(res.texts || [])] : []).filter(Boolean).map((s) => {
+    const d = L.parseDigits(s).digits;
+    return d.length > CODE_LEN && d.slice(CODE_LEN).every((x, i) => x === d[i % CODE_LEN]) ? d.slice(0, CODE_LEN) : d;
+  });
+  const known = new Set(papers.map((p) => p.code).filter(Boolean));
+  let code = reads.map((d) => d.join('')).find((s) => s.length === CODE_LEN && known.has(s)) || null;
+  if (!code && res?.code && (res.codeP ?? 0) >= 0.9
+    && reads.some((d) => d.length >= 4 && d.length <= 8 && editDistance(d.join(''), res.code) <= 2)) code = res.code;   // a digit or two misheard
+  // What she is told she said: the read closest to six digits.
+  const heard = reads.slice().sort((a, b) => Math.abs(a.length - CODE_LEN) - Math.abs(b.length - CODE_LEN))[0] || [];
+  console.info('[kalam] join heard whole', JSON.stringify(res?.text || ''), '->', heard.join(''), 'best', res?.code, res?.codeP, '=>', code || 'one by one');
+  join.whole = false;              // from here on one digit per press (fixes, "गलत", the rest)
+  join.mode = 'idle';
+  const sayable = (d) => (L?.CODE_DIGITS || []).includes(d);
+  if (code || heard.length === CODE_LEN) {
+    // A known code, or six digits that may be one off a code (joinCheck asks for that digit
+    // again) or no code at all (joinCheck says so and starts over, one digit at a time).
+    join.digits = code ? [...code].map(Number) : heard;
+    join.mode = 'busy';
+    renderJoin();
+    await joinSay('join_digit', { digit: digitsSaid(join.digits) });
+    return joinCheck();
+  }
+  if (heard.length && heard.length < CODE_LEN && heard.every(sayable)) {      // part of it: keep it
+    join.digits = heard;
+    renderJoin();
+    return joinSay('join_some', { digits: digitsSaid(heard) });
+  }
+  join.digits = [];
+  renderJoin();
+  return joinSay('join_whole_failed');
+}
+
+// A digit (or a few) from her voice or the number keys; "गलत" / Backspace removes the last one.
+async function joinTake(digits, undo) {
+  if (join.fixAt != null && digits.length) {        // "say digit 3 again": that one place only
+    join.digits[join.fixAt] = digits[0];
+    join.fixAt = null;
+    renderJoin();
+    return joinCheck();
+  }
+  if (undo && !digits.length) {
+    if (!join.digits.length) { renderJoin(); return joinSay('join_nothing_to_remove'); }
+    join.digits.pop();
+    const at = join.digits.length;                 // the place she is fixing
+    join.undos[at] = (join.undos[at] || 0) + 1;
+    renderJoin();
+    // The same place undone twice: this digit keeps being misheard. English digit words are
+    // heard best (59 of 60 in our tests), and the number keys are exact.
+    return joinSay('join_removed', { digits: digitsSaid(join.digits) || '—' }, join.undos[at] >= 2 ? joinT('join_try_english') : '');
+  }
+  if (!digits.length) {
+    join.misses = (join.misses || 0) + 1;     // two misses in a row: English digits or the keys
+    renderJoin();
+    return joinSay(join.misses >= 2 ? 'join_unclear_again' : 'join_unclear');
+  }
+  join.misses = 0;
+  const took = digits.slice(0, CODE_LEN - join.digits.length);
+  join.digits.push(...took);
+  if (join.digits.length >= CODE_LEN) join.mode = 'busy';    // the code is complete: no more presses
+  renderJoin();
+  // "चार। अगला अंक।" after the first digit; then only the digit, to keep the rhythm quick.
+  if (join.digits.length < CODE_LEN) return joinSay('join_digit', { digit: digitsSaid(took) }, join.digits.length === 1 ? joinT('join_next') : '');
+  await joinSay('join_digit', { digit: digitsSaid(took) });
+  return joinCheck();
+}
+
+// The number keys type a digit straight in (exact, for students who can type); Backspace = galat.
+function joinKey(e) {
+  if (join.mode === 'busy' || join.mode === 'found' || join.mode === 'listening') return false;
+  const d = /^[0-9]$/.test(e.key) ? Number(e.key) : null;
+  if (d == null && e.key !== 'Backspace') return false;
+  e.preventDefault();
+  if (join.speaking) { stopAllPlayback(); interruptSpeechNow?.(); join.speaking = false; }
+  join.gen++;
+  joinTake(d == null ? [] : [d], d == null);
+  return true;
+}
+
+async function joinCheck() {
+  join.mode = 'busy';
+  renderJoin();
+  const code = join.digits.join('');
+  let paper = papers.find((p) => p.code === code) || null;
+  let reachable = true;
+  if (!paper) {
+    try { paper = await getJSON(`/api/papers/by-code/${encodeURIComponent(code)}`); } catch (e) {
+      paper = null;
+      if (e.status !== 404) reachable = papers.length > 0;
+    }
+  }
+  if ((!paper || !Array.isArray(paper.questions)) && reachable) {
+    // One digit off from exactly one paper's code (a misheard digit): ask for that digit again.
+    const near = papers.filter((p) => p.code && [...p.code].filter((c, i) => c !== String(join.digits[i])).length === 1);
+    if (near.length === 1) {
+      const at = [...near[0].code].findIndex((c, i) => c !== String(join.digits[i]));
+      join.fixAt = at;
+      join.fixTries[at] = (join.fixTries[at] || 0) + 1;
+      join.mode = 'idle';
+      renderJoin();
+      // Asked for the same digit twice: it keeps being misheard; English words or the keys.
+      return joinSay('join_fix', { n: at + 1, digits: digitsSaid(join.digits) }, join.fixTries[at] >= 2 ? joinT('join_try_english') : '');
+    }
+  }
+  if (!paper || !Array.isArray(paper.questions) || !paper.questions.length) {
+    const said = digitsSaid(join.digits);
+    join.digits = [];
+    join.mode = reachable ? 'wrong' : 'idle';
+    renderJoin();
+    return reachable ? joinSay('join_wrong', { digits: said }) : joinSay('join_offline');
+  }
+  // The right code: straight into the exam with the paper's own time and language.
+  join.mode = 'found';
+  renderJoin();
+  if (!papers.some((p) => p.id === paper.id)) await loadPapers();
+  if (!papers.some((p) => p.id === paper.id)) papers.unshift(paper);
+  $('paper').value = paper.id;
+  onPaperChange(true);
+  if (paper.lang === 'hi' || paper.lang === 'en') $('lang').value = paper.lang;
+  if (Number.isInteger(paper.minutes)) { $('minutes').value = paper.minutes; autoExtra(); }
+  $('student').value = '';
+  if ($('roll')) $('roll').value = '';
+  await joinSay('join_found');
+  await onStart(null, { fromCode: true });
+  if (!exam) {                       // could not start (mic, engine): say so, let her try again
+    join.mode = 'idle';
+    join.digits = [];
+    showScreen('join');
+    renderJoin();
+    await joinSay('join_offline');
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
 // Boot: the setup screen is usable before models (or even modules) are ready.
 // ---------------------------------------------------------------------------------------------
 async function boot() {
   wireUi();
+  // The laptop opens on Home (Student / Teacher). Teachers' links (?setup, ?paper=), answer-sheet
+  // links (?sheet=) and the test harness (?debug) go straight to their screen.
+  const direct = ['setup', 'paper', 'sheet', 'debug'].some((k) => params.has(k)) && !params.has('home');
+  if (direct) showScreen('setup'); else showHome();
   if (params.get('sheet')) { showScreen('sheet'); $('sheet-msg').textContent = 'Loading the answer sheet…'; }
   restorePrefs();
   if (DEBUG) exposeDebug();
   await Promise.all([loadPapers(), loadModules().then(initEngines)]);
   restorePrefs();
+  renderScreenPreview();
   renderPills();
   showLastSheetLink();
   const sheetId = params.get('sheet');

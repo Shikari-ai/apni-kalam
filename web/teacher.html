@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Question papers · Apni Kalam</title>
+<meta name="description" content="Apni Kalam for teachers: paste or type a question paper, set marks, hear each question as the student will.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='11' fill='%23141C44'/%3E%3Cpath d='M20 34.6 11.7 21.4c-1.3-2.1-.9-4.8.9-6.4l2.6-2.3V8.3c0-.7.5-1.2 1.2-1.2h7.2c.7 0 1.2.5 1.2 1.2v4.4l2.6 2.3c1.8 1.6 2.2 4.3.9 6.4Z' fill='%23F2A60C'/%3E%3C/svg%3E">
+<link rel="preload" href="fonts/NotoSansDevanagari.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/teacher.css">
+<script type="module" src="teacher.js"></script>
+</head>
+<body class="teacher-page">
+<a class="skip" href="#editor">Skip to the paper editor</a>
+
+<header class="appbar no-print">
+  <div class="appbar-in">
+    <a class="brand" href="./" aria-label="Apni Kalam, अपनी कलम: home">
+      <svg class="mark" viewBox="0 0 40 40" aria-hidden="true"><rect class="seal" width="40" height="40" rx="11"/><path class="nib" d="M20 34.6 11.7 21.4c-1.3-2.1-.9-4.8.9-6.4l2.6-2.3V8.3c0-.7.5-1.2 1.2-1.2h7.2c.7 0 1.2.5 1.2 1.2v4.4l2.6 2.3c1.8 1.6 2.2 4.3.9 6.4Z"/><path class="slit" d="M20 22.6v10.6M15.2 12.6h9.6" stroke-width="1.6" stroke-linecap="round" fill="none"/><circle class="hole" cx="20" cy="19.3" r="2.8"/><path d="M7.9 15.4c-1.7 2.2-1.7 5.6 0 7.8M32.1 15.4c1.7 2.2 1.7 5.6 0 7.8" stroke="#F2A60C" stroke-width="1.9" stroke-linecap="round" fill="none"/></svg>
+      <span class="wordmark"><span class="en">Apni Kalam</span><span class="bar" aria-hidden="true"></span><span class="hi" lang="hi">अपनी कलम</span></span>
+    </a>
+    <nav class="tabs" aria-label="Pages">
+      <a class="tab" href="./?setup">Exam setup</a>
+      <a class="tab" href="teacher.html" aria-current="page">Question papers</a>
+      <a class="tab" href="sheets.html">Answer sheets</a>
+    </nav>
+    <div class="appbar-end"><span class="ico i-wifi-off" aria-hidden="true"></span>Runs offline on this laptop</div>
+  </div>
+</header>
+
+<main class="screen teacher t-wrap">
+  <!-- Library: the teacher's saved papers -->
+  <section class="card library my-papers" aria-labelledby="mine-title">
+    <div class="lib-head">
+      <div class="top">
+        <h2 id="mine-title">Your papers</h2>
+        <button type="button" id="new-btn" class="btn btn-sm btn-primary"><span class="ico i-plus" aria-hidden="true"></span>New paper</button>
+      </div>
+      <div class="field search" id="search-box" hidden><span class="ico i-search" aria-hidden="true"></span><input type="search" id="paper-search" aria-label="Search papers" placeholder="Search papers" autocomplete="off"></div>
+    </div>
+    <ul id="paper-list" class="paper-list" aria-live="polite"></ul>
+    <p id="list-empty" class="hint lib-empty">No papers made yet. Paste or type the first one in the editor.</p>
+    <p id="search-empty" class="hint lib-empty" hidden></p>
+    <div class="lib-foot">
+      <button type="button" id="lib-more" class="btn btn-sm btn-ghost lib-more" hidden></button>
+      <label class="btn btn-sm btn-ghost file-btn"><span class="ico i-doc" aria-hidden="true"></span>Import an Apni Kalam file<input type="file" id="import" accept=".json,application/json" aria-label="Import an Apni Kalam paper file from another computer"></label>
+      <p id="list-note" class="hint"></p>
+    </div>
+  </section>
+
+  <!-- Editor -->
+  <form id="editor" class="card editor" novalidate autocomplete="off" aria-labelledby="editor-title">
+    <div class="ed-head">
+      <div class="ed-name">
+        <p class="eyebrow">Editing</p>
+        <h2 id="editor-title" tabindex="-1">New paper</h2>
+      </div>
+      <div class="ed-tools">
+        <button type="button" id="listen-all-btn" class="btn btn-sm"><span class="ico i-speaker" aria-hidden="true"></span><span class="lbl">Listen to whole paper</span></button>
+        <details class="menu" id="ed-menu">
+          <summary class="btn btn-sm btn-icon" aria-label="More actions for this paper"><span class="ico i-dots" aria-hidden="true"></span></summary>
+          <div class="menu-pop">
+            <button type="button" id="download-btn" class="btn btn-sm"><span class="ico i-save" aria-hidden="true"></span>Download file (to share)</button>
+            <button type="button" id="ed-delete" class="btn btn-sm danger" hidden><span class="ico i-trash" aria-hidden="true"></span>Delete paper…</button>
+          </div>
+        </details>
+      </div>
+      <div class="health-strip" id="health" aria-label="Paper check"></div>
+      <div class="code-card" id="code-card" hidden>
+        <div class="cc-l">
+          <p class="eyebrow">Exam code</p>
+          <p class="cc-code" id="code-value" aria-live="polite"></p>
+        </div>
+        <p class="cc-help">Tell this code to the students in the exam room. Each student opens Apni Kalam, presses <b>I am a student</b> and says all six digits. One code for the whole room; it stays the same when you edit the paper.</p>
+      </div>
+    </div>
+
+    <!-- Paste: open for a new paper; collapses into a one-line summary after the split -->
+    <div class="ed-sec">
+      <details id="paste-box" class="paste disclose" open>
+        <summary>
+          <span class="p-ico" aria-hidden="true"><span class="ico i-paste"></span></span>
+          <span class="p-txt"><span class="p-t" id="paste-t">Paste the whole paper</span><span class="p-d" id="paste-d">From Word, a PDF or WhatsApp, any length. Numbering (1. Q1 प्रश्न 1) and marks ([2] (2 marks) 2 अंक) are found for you.</span></span>
+          <span class="btn btn-sm btn-ghost again" id="paste-again">or type questions one by one</span>
+        </summary>
+        <div class="p-body">
+          <textarea id="paste" rows="7" lang="hi" aria-label="Paste the whole paper" placeholder="Science Unit Test 2&#10;Time: 1 hour   Max. Marks: 20&#10;1. What is photosynthesis? [2]&#10;2. Name the four chambers of the human heart. (4 marks)&#10;प्रश्न 3. जल चक्र में वाष्पीकरण का क्या महत्व है? (3 अंक)"></textarea>
+          <div class="p-row"><button type="button" id="split-btn" class="btn btn-primary">Split into questions</button></div>
+          <p class="hint">Have it in Word or PDF? Open it, press <kbd>Ctrl</kbd> <kbd>A</kbd> then <kbd>Ctrl</kbd> <kbd>C</kbd>, and paste here. You can check and change everything after.</p>
+        </div>
+      </details>
+      <p id="split-msg" class="note split-msg" role="status"></p>
+    </div>
+
+    <!-- Details: one summary line once the paper exists; open for a new paper or an error -->
+    <details class="ed-details disclose" id="details-box" open>
+      <summary>
+        <span class="d-t">Paper details</span>
+        <span class="d-sum" id="details-sum"></span>
+        <span class="btn btn-sm btn-ghost d-edit"><span class="lbl">Edit</span> <span class="ico i-chev chev" aria-hidden="true"></span></span>
+      </summary>
+      <div class="d-body">
+        <div class="details-row">
+          <div class="field f-title">
+            <label for="title">Paper title <span class="from-paper" hidden><span class="ico i-paste" aria-hidden="true"></span>from your paste</span></label>
+            <input id="title" maxlength="200" placeholder="e.g. Science Unit Test 2, Class 10" required>
+          </div>
+          <div class="field">
+            <label for="plang">Language</label>
+            <select id="plang">
+              <option value="hi">हिन्दी (Hindi)</option>
+              <option value="en">English</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="pminutes">Time <span class="opt">min</span> <span class="from-paper" hidden><span class="ico i-paste" aria-hidden="true"></span>pasted</span></label>
+            <input id="pminutes" type="number" min="1" max="600" step="1" inputmode="numeric" placeholder="optional">
+          </div>
+          <div class="field">
+            <label for="pmax">Max marks <span class="from-paper" hidden><span class="ico i-paste" aria-hidden="true"></span>pasted</span></label>
+            <input id="pmax" type="number" min="0" max="1000" step="1" inputmode="numeric" placeholder="optional" aria-describedby="pmax-hint">
+          </div>
+        </div>
+        <p id="pmax-hint" class="hint">Max marks is what the paper says (“Max. Marks: 40”). The question marks are checked against it.</p>
+        <div class="field">
+          <label for="instructions">Instructions <span class="opt">printed on the answer sheet</span> <span class="from-paper" hidden><span class="ico i-paste" aria-hidden="true"></span>from your paste</span></label>
+          <textarea id="instructions" rows="2" lang="hi" placeholder="optional, e.g. All questions are compulsory. / सभी प्रश्न अनिवार्य हैं।"></textarea>
+        </div>
+      </div>
+    </details>
+
+    <!-- Questions -->
+    <div class="q-head">
+      <h3 class="qh-t">Questions</h3>
+      <p class="hint">Press <b>Listen</b> to hear a question exactly as the student will, with its marks.</p>
+    </div>
+    <div class="q-cols" aria-hidden="true"><span>#</span><span>Question</span><span>Marks</span><span>Hear · order</span></div>
+    <ol id="q-list" class="q-list"></ol>
+    <button type="button" id="add-btn" class="btn add-btn"><span class="ico i-plus" aria-hidden="true"></span>Add question</button>
+    <p class="kbd-legend"><span><kbd>Enter</kbd> in Marks = next question</span><span><kbd>Alt</kbd> + <kbd>↑</kbd> / <kbd>↓</kbd> = move</span><span><kbd>Ctrl</kbd> + <kbd>S</kbd> = save</span><span><kbd>Esc</kbd> = stop listening</span></p>
+
+    <div class="savebar">
+      <div class="bar-status">
+        <div id="summary" class="summary"></div>
+        <span id="save-msg" class="save-msg" role="status"></span>
+      </div>
+      <div class="bar-actions">
+        <button type="submit" id="save-btn" class="btn btn-primary">Save paper <span class="kbd-hint">Ctrl+S</span></button>
+        <a id="start-link" class="btn" href="./" hidden>Start exam<span class="long">&nbsp;with this paper</span> <span class="ico i-arrow" aria-hidden="true"></span></a>
+      </div>
+    </div>
+  </form>
+</main>
+
+<template id="q-row">
+  <li class="q-row">
+    <div class="q-num" aria-hidden="true"></div>
+    <textarea class="q-text" rows="1" lang="hi"></textarea>
+    <div class="q-side">
+      <label class="q-marks-l"><input class="q-marks" type="number" min="0" max="1000" step="1" inputmode="numeric" placeholder="?"><span>marks</span></label>
+    </div>
+    <div class="q-btns">
+      <button type="button" class="icon listen"><span class="ico i-speaker" aria-hidden="true"></span><span class="lbl">Listen</span></button>
+      <button type="button" class="icon up" aria-label="Move up"><span class="ico i-up" aria-hidden="true"></span></button>
+      <button type="button" class="icon down" aria-label="Move down"><span class="ico i-down" aria-hidden="true"></span></button>
+      <button type="button" class="icon del" aria-label="Delete"><span class="ico i-trash" aria-hidden="true"></span></button>
+    </div>
+  </li>
+</template>
+
+<noscript><p class="noscript">Apni Kalam needs JavaScript.</p></noscript>
+</body>
+</html>

@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Answer sheets · Apni Kalam</title>
+<meta name="description" content="Apni Kalam: every exam taken on this laptop, newest first. Open, read, hear or print a student's answer sheet.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='11' fill='%23141C44'/%3E%3Cpath d='M20 34.6 11.7 21.4c-1.3-2.1-.9-4.8.9-6.4l2.6-2.3V8.3c0-.7.5-1.2 1.2-1.2h7.2c.7 0 1.2.5 1.2 1.2v4.4l2.6 2.3c1.8 1.6 2.2 4.3.9 6.4Z' fill='%23FFFCF6'/%3E%3Ccircle cx='20' cy='19.3' r='2.8' fill='%23F2A60C'/%3E%3C/svg%3E">
+<link rel="preload" href="fonts/NotoSansDevanagari.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/sheets.css">
+<script type="module" src="sheets.js"></script>
+</head>
+<body class="sheets-page">
+<a class="skip" href="#sheets-main">Skip to the answer sheets</a>
+
+<header class="appbar no-print">
+  <div class="appbar-in">
+    <a class="brand" href="./" aria-label="Apni Kalam, अपनी कलम: home">
+      <svg class="mark" viewBox="0 0 40 40" aria-hidden="true"><rect class="seal" width="40" height="40" rx="11"/><path class="nib" d="M20 34.6 11.7 21.4c-1.3-2.1-.9-4.8.9-6.4l2.6-2.3V8.3c0-.7.5-1.2 1.2-1.2h7.2c.7 0 1.2.5 1.2 1.2v4.4l2.6 2.3c1.8 1.6 2.2 4.3.9 6.4Z"/><path class="slit" d="M20 22.6v10.6M15.2 12.6h9.6" stroke-width="1.6" stroke-linecap="round" fill="none"/><circle class="hole" cx="20" cy="19.3" r="2.8"/><path d="M7.9 15.4c-1.7 2.2-1.7 5.6 0 7.8M32.1 15.4c1.7 2.2 1.7 5.6 0 7.8" stroke="#F2A60C" stroke-width="1.9" stroke-linecap="round" fill="none"/></svg>
+      <span class="wordmark"><span class="en">Apni Kalam</span><span class="bar" aria-hidden="true"></span><span class="hi" lang="hi">अपनी कलम</span></span>
+    </a>
+    <nav class="tabs" aria-label="Pages">
+      <a class="tab" href="./?setup">Exam setup</a>
+      <a class="tab" href="teacher.html">Question papers</a>
+      <a class="tab" href="sheets.html" aria-current="page">Answer sheets</a>
+    </nav>
+    <div class="appbar-end"><span class="ico i-wifi-off" aria-hidden="true"></span>Runs offline on this laptop</div>
+  </div>
+</header>
+
+<main id="sheets-main" class="wrap sheets" tabindex="-1">
+  <div class="page-head">
+    <div>
+      <h1>Answer sheets</h1>
+      <p class="lead">Every exam taken on this laptop. Open one to read it, hear the student’s answers or print it.</p>
+    </div>
+    <div class="head-tools">
+      <div class="field search">
+        <label for="sheet-search" class="sr-only">Search answer sheets by student, roll number, paper or date</label>
+        <span class="ico i-search" aria-hidden="true"></span>
+        <input type="search" id="sheet-search" placeholder="Search student, paper or date" autocomplete="off" spellcheck="false" disabled>
+      </div>
+    </div>
+  </div>
+
+  <p id="sheets-status" class="status-line" role="status" aria-live="polite"></p>
+
+  <section id="sheets-card" class="card list-card" aria-labelledby="sheets-count" hidden>
+    <h2 id="sheets-count" class="sr-only">Exams</h2>
+    <!-- Real table; explicit roles keep its semantics when the phone layout turns rows into cards. -->
+    <table class="table sheets-table" role="table" aria-labelledby="sheets-count" aria-describedby="sheets-status">
+      <thead role="rowgroup">
+        <tr role="row">
+          <th role="columnheader" scope="col" class="c-student">Student</th>
+          <th role="columnheader" scope="col" class="c-paper">Question paper</th>
+          <th role="columnheader" scope="col" class="c-when">Started</th>
+          <th role="columnheader" scope="col" class="c-time">Time allowed</th>
+          <th role="columnheader" scope="col" class="c-lang">Language</th>
+          <th role="columnheader" scope="col" class="c-ans">Answers</th>
+          <th role="columnheader" scope="col" class="c-act"><span class="sr-only">Actions</span></th>
+        </tr>
+      </thead>
+      <!-- sheets.js adds one <tbody> per day -->
+    </table>
+    <div class="list-foot">
+      <button type="button" id="more-btn" class="btn btn-sm" hidden>Show more</button>
+      <p class="hint"><span class="ico i-lock" aria-hidden="true"></span> Stored on this laptop only. Each exam keeps its own copy of the paper, so editing a paper later never changes a sheet.</p>
+    </div>
+  </section>
+
+  <section id="sheets-empty" class="card state-card" hidden aria-labelledby="empty-title">
+    <span class="state-ico" aria-hidden="true"><span class="ico i-sheet"></span></span>
+    <h2 id="empty-title">No exams yet</h2>
+    <p>An answer sheet appears here as soon as an exam starts on this laptop. Every line the student confirms is saved straight away.</p>
+    <a class="btn btn-primary" href="./?setup">Go to Exam setup <span class="ico i-arrow" aria-hidden="true"></span></a>
+  </section>
+
+  <section id="sheets-nomatch" class="card state-card state-sm" hidden aria-labelledby="nomatch-title">
+    <h2 id="nomatch-title">No answer sheets match <q id="nomatch-q"></q></h2>
+    <p>Try the student’s first name, a roll number, a word from the paper title, or a date like “29 Nov”.</p>
+    <button type="button" id="clear-btn" class="btn">Clear search</button>
+  </section>
+
+  <section id="sheets-error" class="card state-card" hidden aria-labelledby="error-title">
+    <span class="state-ico warn" aria-hidden="true"><span class="ico i-wifi-off"></span></span>
+    <h2 id="error-title">Answer sheets live on the exam laptop</h2>
+    <p>This page could not reach the Apni Kalam server, so there is nothing to list here. Answer sheets are only stored by the offline build: when Apni Kalam runs on the school laptop (<code>docker compose up</code>), every exam is saved on that laptop and listed on this page. This online demo stores no answers.</p>
+    <p id="error-detail" class="hint"></p>
+    <div class="state-actions">
+      <button type="button" id="retry-btn" class="btn btn-primary">Try again</button>
+      <a class="btn" href="./?setup">Go to Exam setup</a>
+    </div>
+  </section>
+
+  <div id="sheets-loading" class="card loading-card" aria-hidden="true">
+    <span class="sk"></span><span class="sk"></span><span class="sk"></span>
+  </div>
+</main>
+</body>
+</html>

@@ -4,7 +4,12 @@ Routes (shapes in docs/CONTRACT.md):
   GET  /api/health                                   instant, even while models load
   POST /api/stt?lang=&mode=&prompt=   audio/wav ->   {text, words, dropped, ...}
   POST /api/tts  {text, lang}                  ->    audio/wav
-  GET  /api/papers                             ->    [{id, title, lang, questions}]
+  GET  /api/papers                             ->    [paper, ...] teacher papers (newest first), then samples
+  GET  /api/papers/{id}                        ->    paper {id, title, lang, questions, marks, total_marks, code, ...}
+  GET  /api/papers/by-code/{code}              ->    the paper whose 6-digit exam code this is (404 no_paper_for_code)
+  POST /api/papers  {title, lang, questions: [{text, marks}], minutes, instructions} -> {id}
+  PUT  /api/papers/{id}  (same body)           ->    {id}      teacher papers only
+  DELETE /api/papers/{id}                      ->    {deleted} teacher papers only
   POST /api/sessions  {student, paper_id, minutes, extra, lang} -> {id}
   GET  /api/sessions                           ->    [session, ...] newest first
   GET  /api/sessions/{id}                      ->    {session, lines, log, head_hash, clips, ...}
@@ -31,6 +36,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import asr, tts
+from .papers import MAX_QUESTIONS, PaperError, Papers
 from .store import CLIP_KINDS, SERVER_TYPES, Store
 
 VERSION = "0.1.0"
@@ -39,6 +45,7 @@ WEB = ROOT / "web"
 DATA_DIR = Path(os.environ.get("DATA_DIR") or ROOT / "data")
 MAX_AUDIO_BYTES = 16 * 1024 * 1024     # 30 s of 16 kHz PCM16 is ~1 MB; generous headroom
 MAX_EVENT_BYTES = 512 * 1024
+MAX_PAPER_BYTES = 1024 * 1024        # 200 questions of 3000 characters fit
 
 # The slim image has no system MIME table entry for these; ES modules must be JavaScript.
 for _ext, _type in ((".ttf", "font/ttf"), (".js", "text/javascript"), (".mjs", "text/javascript"),
@@ -49,6 +56,7 @@ logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),
                     format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("kalam")
 store = Store(DATA_DIR)
+papers_store = Papers(WEB / "papers", DATA_DIR)
 
 
 @asynccontextmanager
@@ -124,7 +132,8 @@ async def stt(request: Request, lang: str = "hi", mode: str = "answer",
     if not body:
         return error("no_audio", 400)
     try:
-        return await run_in_threadpool(asr.transcribe, body, lang, mode, prompt, echo)
+        codes = [p.get("code") for p in papers_store.all()] if mode == "code" else None
+        return await run_in_threadpool(asr.transcribe, body, lang, mode, prompt, echo, codes)
     except asr.BadAudio as exc:
         return error("bad_audio", 400, detail=str(exc))
 
@@ -154,23 +163,10 @@ def speak(body: TTSIn):
 
 
 # ---- papers ------------------------------------------------------------------
+# Sample papers ship in web/papers/; teachers make their own on teacher.html (server/papers.py).
 
 def load_papers() -> list[dict]:
-    papers = []
-    for f in sorted((WEB / "papers").glob("*.json")):
-        try:
-            p = json.loads(f.read_text("utf-8"))
-            qs = p.get("questions") or []
-            papers.append({
-                "id": str(p.get("id") or f.stem),
-                "title": str(p.get("title") or f.stem),
-                "lang": p.get("lang", "hi"),
-                "questions": [q if isinstance(q, str) else str(q.get("text", "")) if isinstance(q, dict)
-                              else str(q) for q in qs],
-            })
-        except (OSError, ValueError, AttributeError) as exc:
-            log.warning("Skipping paper %s: %s", f.name, exc)
-    return papers
+    return papers_store.all()
 
 
 @app.get("/api/papers")
@@ -178,10 +174,71 @@ def papers():
     return load_papers()
 
 
+@app.get("/api/papers/by-code/{code}")
+def paper_by_code(code: str):
+    """A student says the 6-digit exam code the teacher gave the room; this finds the paper."""
+    paper = papers_store.by_code(code)
+    return paper if paper is not None else error("no_paper_for_code", 404)
+
+
+@app.get("/api/papers/{pid}")
+def get_paper(pid: str):
+    paper = papers_store.get(pid)
+    return paper if paper is not None else error("no_paper", 404)
+
+
+async def _paper_body(request: Request):
+    raw = await read_body(request, MAX_PAPER_BYTES)
+    if raw is None:
+        return None, error("too_large", 413)
+    try:
+        return json.loads(raw.decode("utf-8")), None
+    except (UnicodeDecodeError, ValueError):
+        return None, error("bad_request", 422, detail="expected JSON")
+
+
+@app.post("/api/papers")
+async def create_paper(request: Request):
+    body, bad = await _paper_body(request)
+    if bad:
+        return bad
+    try:
+        pid = await run_in_threadpool(papers_store.create, body)
+    except PaperError as exc:
+        return error(str(exc), 400, max_questions=MAX_QUESTIONS)
+    log.info("Teacher paper created: %s", pid)
+    return {"id": pid}
+
+
+@app.put("/api/papers/{pid}")
+async def update_paper(pid: str, request: Request):
+    body, bad = await _paper_body(request)
+    if bad:
+        return bad
+    try:
+        await run_in_threadpool(papers_store.update, pid, body)
+    except KeyError:
+        return error("not_teacher_paper", 404)
+    except PaperError as exc:
+        return error(str(exc), 400, max_questions=MAX_QUESTIONS)
+    return {"id": pid}
+
+
+@app.delete("/api/papers/{pid}")
+def delete_paper(pid: str):
+    try:
+        papers_store.delete(pid)
+    except (KeyError, PaperError):
+        return error("not_teacher_paper", 404)
+    log.info("Teacher paper deleted: %s", pid)
+    return {"deleted": pid}
+
+
 # ---- sessions ----------------------------------------------------------------
 
 class SessionIn(BaseModel):
     student: str = Field("", max_length=200)
+    roll: str = Field("", max_length=40)          # optional roll number (boards identify candidates by it)
     paper_id: str = Field("", max_length=200)
     minutes: int = Field(60, ge=1, le=600)
     extra: int = Field(0, ge=0, le=600)
@@ -201,7 +258,7 @@ def create_session(body: SessionIn):
     # questions she heard even if the paper file changes later.
     paper = next((p for p in load_papers() if p["id"] == body.paper_id), None)
     session = store.create_session(body.student.strip(), body.paper_id, body.minutes,
-                                   body.extra, body.lang, paper)
+                                   body.extra, body.lang, paper, roll=body.roll.strip())
     return {"id": session["id"]}
 
 
@@ -252,7 +309,10 @@ async def add_event(sid: str, request: Request):
         return error("bad_request", 422, detail=str(exc)[:300])
     if body.type in SERVER_TYPES:
         return error("reserved_type", 400, detail=f"{body.type!r} is written by the server")
-    return await run_in_threadpool(store.append_event, sid, body.type, body.data)
+    ev = await run_in_threadpool(store.append_event, sid, body.type, body.data)
+    if body.type == "student_name" and isinstance(body.data, dict):
+        await run_in_threadpool(store.name_from_voice, sid, body.data.get("name"))
+    return ev
 
 
 @app.api_route("/api/{rest:path}", methods=["GET", "POST", "PUT", "DELETE"])

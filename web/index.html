@@ -6,146 +6,438 @@
 <title>Apni Kalam</title>
 <meta name="description" content="Apni Kalam: an offline voice exam scribe that writes the student's exact words.">
 <link rel="preload" href="fonts/NotoSansDevanagari.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/setup.css">
+<link rel="stylesheet" href="css/exam.css">
+<link rel="stylesheet" href="css/sheet.css">
+<link rel="stylesheet" href="css/home.css">
 <script type="module" src="app.js"></script>
 </head>
 <body>
 
 <!-- Shown only when engines.js falls back to the browser's online speech services. -->
-<div id="banner" class="banner" hidden>Online demo: audio goes to Google. The offline build (docker compose up) sends nothing anywhere.</div>
+<div id="banner" class="banner" hidden><span class="ico i-wifi-off" aria-hidden="true"></span><span class="banner-txt">Online demo: audio goes to Google. The offline build (docker compose up) sends nothing anywhere.</span></div>
+
+<!-- ============ 0. HOME: who is using the laptop. The student is the default (one big button, or Space). ============ -->
+<main id="home" class="screen kiosk home" aria-labelledby="home-title">
+  <header class="k-top">
+    <div class="k-brand">
+      <svg class="mark" viewBox="0 0 40 40" aria-hidden="true"><rect class="seal" width="40" height="40" rx="11"/><path class="nib" d="M20 34.6 11.7 21.4c-1.3-2.1-.9-4.8.9-6.4l2.6-2.3V8.3c0-.7.5-1.2 1.2-1.2h7.2c.7 0 1.2.5 1.2 1.2v4.4l2.6 2.3c1.8 1.6 2.2 4.3.9 6.4Z"/><path class="slit" d="M20 22.6v10.6M15.2 12.6h9.6" stroke-width="1.6" stroke-linecap="round" fill="none"/><circle class="hole" cx="20" cy="19.3" r="2.8"/><path d="M7.9 15.4c-1.7 2.2-1.7 5.6 0 7.8M32.1 15.4c1.7 2.2 1.7 5.6 0 7.8" stroke="#F2A60C" stroke-width="1.9" stroke-linecap="round" fill="none"/></svg>
+      <div>
+        <h1 id="home-title">Apni Kalam</h1>
+        <p class="k-tag"><span lang="hi">अपनी कलम</span><span class="k-wide"> · Offline voice exam scribe</span></p>
+      </div>
+    </div>
+    <button type="button" id="home-teacher" class="k-link"><span class="ico i-user" aria-hidden="true"></span>Teacher<span class="k-wide"> · <span lang="hi">शिक्षक</span></span></button>
+  </header>
+  <button type="button" id="home-student" class="k-big k-home">
+    <span class="k-ico" aria-hidden="true"><span class="ico i-mic"></span></span>
+    <span class="k-big-t"><span lang="hi">मैं छात्र हूँ</span><span class="en" lang="en">I am a student</span></span>
+    <span class="k-hint"><kbd>Space</kbd><span><span lang="hi">दबाइए</span> · <span lang="en">or tap anywhere here</span></span></span>
+  </button>
+  <footer class="k-foot">
+    <span><span class="ico i-wifi-off" aria-hidden="true"></span>Runs offline. Nothing leaves this laptop.</span>
+    <span lang="hi">हिन्दी · English · Hinglish</span>
+  </footer>
+</main>
+
+<!-- ============ 0b. EXAM CODE: the student says the 6 digits the teacher gave the room, all at once (or one per press). ============ -->
+<main id="join" class="screen kiosk join" hidden aria-labelledby="join-title">
+  <header class="k-top">
+    <p class="k-eyebrow"><span lang="hi">परीक्षा कोड</span><span class="k-wide"> · <span lang="en">Exam code</span></span></p>
+    <button type="button" id="join-back" class="k-link"><span class="ico i-user" aria-hidden="true"></span>Teacher<span class="k-wide"> · <span lang="hi">शिक्षक</span></span></button>
+  </header>
+  <h1 id="join-title" class="k-title"><span lang="hi">अपना 6 अंकों का कोड बोलिए</span><span class="en" lang="en">Say your 6-digit exam code</span></h1>
+  <ol id="join-digits" class="k-digits" aria-label="Exam code digits" aria-live="off">
+    <li></li><li></li><li></li><li></li><li></li><li></li>
+  </ol>
+  <p id="join-status" class="k-status" aria-live="off" lang="hi"></p>
+  <button type="button" id="join-btn" class="k-big k-press" data-mode="idle">
+    <span class="k-ico" aria-hidden="true"><span class="ico i-mic"></span></span>
+    <span class="k-big-t" id="join-btn-t"><span lang="hi">दबाइए, फिर पूरा कोड बोलिए</span><span class="en" lang="en">Press, then say the whole code</span></span>
+    <span class="k-big-s" id="join-btn-s"><span lang="hi">गलत अंक? दबाकर “गलत” बोलिए</span> · <span lang="en">Wrong digit? Press and say “galat”</span></span>
+  </button>
+</main>
 
 <!-- ============ 1. SETUP (the invigilator's only screen with clicks) ============ -->
-<main id="setup" class="screen setup">
-  <header class="brand">
-    <h1>Apni Kalam <span lang="hi" class="brand-hi">अपनी कलम</span></h1>
-    <p class="tagline">Offline voice exam scribe. It writes her exact words. Nothing added, nothing corrected.</p>
+<main id="setup" class="screen setup" hidden>
+  <a class="skip" href="#setup-form">Skip to exam setup</a>
+  <header class="appbar no-print">
+    <div class="appbar-in">
+      <a class="brand" href="./" aria-label="Apni Kalam, अपनी कलम: home">
+        <svg class="mark" viewBox="0 0 40 40" aria-hidden="true"><rect class="seal" width="40" height="40" rx="11"/><path class="nib" d="M20 34.6 11.7 21.4c-1.3-2.1-.9-4.8.9-6.4l2.6-2.3V8.3c0-.7.5-1.2 1.2-1.2h7.2c.7 0 1.2.5 1.2 1.2v4.4l2.6 2.3c1.8 1.6 2.2 4.3.9 6.4Z"/><path class="slit" d="M20 22.6v10.6M15.2 12.6h9.6" stroke-width="1.6" stroke-linecap="round" fill="none"/><circle class="hole" cx="20" cy="19.3" r="2.8"/><path d="M7.9 15.4c-1.7 2.2-1.7 5.6 0 7.8M32.1 15.4c1.7 2.2 1.7 5.6 0 7.8" stroke="#F2A60C" stroke-width="1.9" stroke-linecap="round" fill="none"/></svg>
+        <span class="wordmark"><span class="en">Apni Kalam</span><span class="bar" aria-hidden="true"></span><span class="hi" lang="hi">अपनी कलम</span></span>
+      </a>
+      <nav class="tabs" aria-label="Pages">
+        <a class="tab" href="./?setup" aria-current="page">Exam setup</a>
+        <a class="tab" href="teacher.html">Question papers</a>
+        <a class="tab" href="sheets.html">Answer sheets</a>
+      </nav>
+      <div class="appbar-end"><span class="ico i-wifi-off" aria-hidden="true"></span>Runs offline on this laptop</div>
+    </div>
   </header>
 
-  <ul class="pills" aria-label="System status">
-    <li class="pill" id="pill-ear" data-tone="wait"><span class="dot" aria-hidden="true"></span><span class="txt">Offline ear: checking</span></li>
-    <li class="pill" id="pill-voice" data-tone="wait"><span class="dot" aria-hidden="true"></span><span class="txt">Voice: checking</span></li>
-    <li class="pill" id="pill-net" data-tone="wait"><span class="dot" aria-hidden="true"></span><span class="txt">Internet: checking</span></li>
-  </ul>
-  <p id="engine-info" class="engine-info"></p>
-
-  <form id="setup-form" class="card" autocomplete="off" novalidate>
-    <div class="field">
-      <label for="student">Student name</label>
-      <input id="student" name="student" type="text" placeholder="e.g. Priya Sharma" maxlength="80">
+  <div class="wrap">
+  <div class="page-head">
+    <div>
+      <h1>Set up the exam</h1>
+      <p class="lead">Four steps. Press Start when the Ready card turns green, then hand the keyboard to the student.</p>
     </div>
+    <p class="carry" id="carry" hidden><span class="ico i-info" aria-hidden="true"></span><span>Paper and settings kept from last time</span> <button type="button" id="reset-btn" class="btn btn-sm btn-ghost">Reset to defaults</button></p>
+  </div>
 
-    <div class="field">
-      <label for="paper">Question paper</label>
-      <select id="paper" name="paper"><option value="">Loading papers</option></select>
-      <ol id="paper-preview" class="paper-preview" aria-label="Questions in this paper"></ol>
-    </div>
+  <form id="setup-form" class="setup-grid" autocomplete="off" novalidate>
+    <div class="steps">
 
-    <div class="row">
-      <div class="field">
-        <label for="minutes">Minutes</label>
-        <input id="minutes" name="minutes" type="number" min="1" max="300" step="1" value="60" inputmode="numeric">
-      </div>
-      <div class="field">
-        <label for="extra">Extra minutes</label>
-        <input id="extra" name="extra" type="number" min="0" max="180" step="1" value="20" inputmode="numeric">
-      </div>
-      <div class="field">
-        <label for="lang">Language</label>
-        <select id="lang" name="lang">
-          <option value="hi">हिन्दी (Hindi, Hinglish)</option>
-          <option value="en">English</option>
-        </select>
-      </div>
-    </div>
-
-    <div class="row turn">
-      <div class="field">
-        <label for="turn-mode">Turn ending</label>
-        <select id="turn-mode" name="turn-mode" aria-describedby="turn-hint">
-          <option value="key" selected>Key (tap Space to pause, hold to send)</option>
-          <option value="auto">Automatic (pause to finish)</option>
-        </select>
-      </div>
-      <div class="field">
-        <label for="hold">Hold time (seconds)</label>
-        <input id="hold" name="hold" type="number" min="0.6" max="1.5" step="0.1" value="1.0" inputmode="decimal">
-      </div>
-      <div class="field">
-        <label for="auto-send">Auto-send after silence</label>
-        <select id="auto-send" name="auto-send" aria-describedby="turn-hint">
-          <option value="0">Off</option>
-          <option value="10">10 s</option>
-          <option value="15" selected>15 s</option>
-          <option value="20">20 s</option>
-          <option value="30">30 s</option>
-        </select>
-      </div>
-    </div>
-    <p id="turn-hint" class="hint">Key: a thinking pause never cuts her off. Tap Space (or the big button) to pause and think, tap again to go on, double tap to hear what is written so far and the time left, hold to send. If she forgets to send: a reminder after 8 s of quiet, then it is sent for her after the auto-send time (never while she is paused). Voice: “Kalam, ruko” pauses, “Kalam, likho” sends. Automatic: 1.5 s of quiet finishes a sentence (for students who cannot press keys).</p>
-
-    <section class="mic" aria-labelledby="mic-title">
-      <div class="mic-head">
-        <h2 id="mic-title">Mic test</h2>
-        <div class="mic-buttons">
-          <button type="button" id="mic-btn" class="btn">Test mic</button>
-          <button type="button" id="voice-btn" class="btn">Test voice</button>
+      <!-- 01 Student -->
+      <section class="card step-card" aria-labelledby="s1">
+        <h2 class="step" id="s1"><span class="step-n" aria-hidden="true">01</span><span class="step-t">Student</span></h2>
+        <div class="body">
+          <div class="row row-name">
+            <div class="field">
+              <label for="student">Student name <span class="req">Required</span></label>
+              <input id="student" name="student" type="text" placeholder="e.g. Priya Sharma" maxlength="80" enterkeyhint="next" spellcheck="false">
+            </div>
+            <div class="field">
+              <label for="roll">Roll number <span class="opt">optional</span></label>
+              <input id="roll" name="roll" type="text" placeholder="e.g. 26140327" maxlength="40" enterkeyhint="next" spellcheck="false">
+            </div>
+          </div>
+          <p class="last-hint" id="last-hint" hidden><span class="ico i-clock" aria-hidden="true"></span><span id="last-hint-txt"></span></p>
         </div>
-      </div>
-      <div class="meter" id="meter" role="meter" aria-label="Microphone level" aria-valuemin="-60" aria-valuemax="0" aria-valuenow="-60">
-        <div class="meter-fill" id="meter-fill"></div>
-        <div class="meter-floor" id="meter-floor" hidden></div>
-      </div>
-      <p id="mic-status" class="mic-status">Click Test mic. The room is measured first, then ask the student to say one sentence.</p>
-      <p id="mic-heard" class="mic-heard" lang="hi" hidden></p>
-    </section>
+      </section>
 
-    <button id="start-btn" class="start" type="submit">Start exam</button>
-    <p id="start-note" class="note" role="status"></p>
-    <p class="keys">After Start the student does everything by voice and one key. Student (Key mode): tap <kbd>Space</kbd> to pause and think, double tap to hear her answer so far, hold <kbd>Space</kbd> to send; a press while the voice talks stops it. Invigilator: <kbd>Esc</kbd> pause or resume (stops the clock).</p>
+      <!-- 02 Paper, time and language -->
+      <section class="card step-card" aria-labelledby="s2">
+        <h2 class="step" id="s2"><span class="step-n" aria-hidden="true">02</span><span class="step-t">Question paper</span></h2>
+        <div class="body">
+          <div class="field">
+            <label for="paper">Paper</label>
+            <select id="paper" name="paper"><option value="">Loading papers…</option></select>
+            <p class="paper-meta" id="paper-meta"></p>
+          </div>
+          <ol id="paper-preview" class="paper-preview" aria-label="Questions in this paper" hidden></ol>
+          <p class="setup-links"><a href="teacher.html">Create or edit a question paper</a></p>
+
+          <div class="row row-time">
+            <div class="field">
+              <label for="minutes">Exam time <span class="opt">min</span></label>
+              <input id="minutes" name="minutes" type="number" min="1" max="300" step="1" value="60" inputmode="numeric">
+              <span class="from-paper" id="minutes-from" hidden><span class="ico i-doc" aria-hidden="true"></span>Set from this paper</span>
+            </div>
+            <div class="field">
+              <label for="extra">Extra time <span class="opt">min</span></label>
+              <input id="extra" name="extra" type="number" min="0" max="180" step="1" value="20" inputmode="numeric">
+              <span class="hint">Standard: 20 min per hour</span>
+            </div>
+            <div class="field">
+              <label for="lang">Kalam speaks and listens in</label>
+              <select id="lang" name="lang">
+                <option value="hi">हिन्दी (Hindi, Hinglish)</option>
+                <option value="en">English</option>
+              </select>
+              <span class="hint">The student can switch: “<span lang="hi">कलम, English में</span>”</span>
+            </div>
+          </div>
+          <p class="total-line" id="total-line"></p>
+        </div>
+      </section>
+
+      <!-- 03 How the student answers -->
+      <section class="card step-card" aria-labelledby="s3">
+        <h2 class="step" id="s3"><span class="step-n" aria-hidden="true">03</span><span class="step-t">How the student answers</span></h2>
+        <div class="body">
+          <p class="q-ask" id="ask-key">Can the student press one key?</p>
+          <div class="choices" role="radiogroup" aria-labelledby="ask-key">
+            <label class="choice">
+              <input type="radio" name="turn-choice" value="key" checked>
+              <span class="radio" aria-hidden="true"></span>
+              <span class="c-t">Yes: one key</span>
+              <span class="c-d">Space or the big on-screen button. Tap to pause and think, hold to send.</span>
+              <span class="c-tag tag" data-tone="ok"><span class="ico i-tick" aria-hidden="true"></span>Recommended</span>
+            </label>
+            <label class="choice">
+              <input type="radio" name="turn-choice" value="auto">
+              <span class="radio" aria-hidden="true"></span>
+              <span class="c-t">No: hands-free</span>
+              <span class="c-d">1.5 seconds of quiet ends each sentence. For students who cannot press keys.</span>
+            </label>
+          </div>
+          <!-- The control the app reads. The radio cards above set it and fire "change". -->
+          <select id="turn-mode" name="turn-mode" class="native-select" tabindex="-1" aria-hidden="true">
+            <option value="key" selected>One key</option>
+            <option value="auto">Hands-free</option>
+          </select>
+          <details id="turn-hint" class="howto-keys disclose">
+            <summary><span class="ico i-key" aria-hidden="true"></span>Explain the one key to the student <span class="ico i-chev chev" aria-hidden="true"></span></summary>
+            <ul>
+              <li><span class="ico i-tap" aria-hidden="true"></span><span><b>Tap</b> <kbd>Space</kbd> or the big button: pause to think. Tap again to go on. A thinking pause never cuts the student off.</span></li>
+              <li><span class="ico i-dtap" aria-hidden="true"></span><span><b>Double tap</b>: hear what is written so far and the time left. While a sentence is read back: hear it again.</span></li>
+              <li><span class="ico i-hold" aria-hidden="true"></span><span><b>Hold</b>: send the sentence. While Kalam reads it back, holding means <b lang="hi">“सही है”</b> (right), the safest yes in a noisy room. “<span lang="hi">गलत</span>” is said aloud.</span></li>
+              <li><span class="ico i-clock" aria-hidden="true"></span><span><b>Forgot to send?</b> A reminder after 8 s of quiet, then Kalam sends it after the auto-send time (never during a pause).</span></li>
+              <li><span class="ico i-key" aria-hidden="true"></span><span><b>Arrow keys</b>: <kbd>→</kbd> next question, <kbd>←</kbd> previous question, <kbd>↑</kbd> <kbd>↓</kbd> Kalam’s voice louder or softer.</span></li>
+              <li><span class="ico i-bubble" aria-hidden="true"></span><span><b>By voice</b>: “<span lang="hi">कलम, रुको</span>” pauses, “<span lang="hi">कलम, लिखो</span>” sends.</span></li>
+            </ul>
+          </details>
+        </div>
+      </section>
+
+      <!-- 04 Check with the student -->
+      <section class="card step-card mic" aria-labelledby="mic-title">
+        <h2 class="step" id="mic-title"><span class="step-n" aria-hidden="true">04</span><span class="step-t">Check with the student</span></h2>
+        <div class="body">
+          <div class="devices" id="devices">
+            <div class="field">
+              <label for="mic-device"><span class="ico i-mic" aria-hidden="true"></span>Microphone</label>
+              <select id="mic-device" aria-describedby="dev-hint"><option value="auto">Automatic: a headset first</option></select>
+            </div>
+            <div class="field">
+              <label for="spk-device"><span class="ico i-speaker" aria-hidden="true"></span>Kalam’s voice plays on</label>
+              <select id="spk-device" aria-describedby="dev-hint"><option value="auto">Automatic: same headset</option></select>
+            </div>
+            <p class="dev-hint" id="dev-hint"><span class="ico i-headset" aria-hidden="true"></span><span id="dev-msg">Headphones with a mic work best: closer to her voice, and no echo of Kalam.</span></p>
+          </div>
+          <ol class="checks">
+            <li class="check" id="chk-room">
+              <span class="n" aria-hidden="true">1</span>
+              <span class="c-title">Room is quiet</span>
+              <span class="c-act tag" id="room-tag" hidden></span>
+              <div class="ck-body">
+                <div>
+                  <div class="meter" id="meter" role="meter" aria-label="Room and microphone level" aria-valuemin="-60" aria-valuemax="0" aria-valuenow="-60" aria-valuetext="Not measured yet">
+                    <div class="meter-zones" aria-hidden="true"><span></span><span></span><span></span></div>
+                    <div class="meter-fill" id="meter-fill"></div>
+                    <div class="meter-floor" id="meter-floor" hidden></div>
+                  </div>
+                  <div class="meter-scale" aria-hidden="true"><span>Quiet</span><span>Talking</span><span>Loud</span></div>
+                </div>
+                <span id="room-msg">Kalam measures the room at the start of the mic test (below).</span>
+              </div>
+            </li>
+            <li class="check" id="chk-voice">
+              <span class="n" aria-hidden="true">2</span>
+              <span class="c-title">Student hears Kalam</span>
+              <button type="button" id="voice-btn" class="c-act btn btn-sm"><span class="ico i-speaker" aria-hidden="true"></span><span class="b-t">Play Kalam’s voice</span></button>
+              <div class="ck-body">
+                <span id="voice-msg">Play one sentence in Kalam’s voice, then ask the student.</span>
+                <div class="ask-row" id="voice-ask" hidden><span class="q">Did the student hear it clearly?</span><button type="button" id="voice-yes" class="btn btn-sm"><span class="ico i-tick" aria-hidden="true"></span>Yes, clearly</button><button type="button" id="voice-no" class="btn btn-sm btn-ghost">No</button></div>
+                
+              </div>
+            </li>
+            <li class="check" id="chk-mic">
+              <span class="n" aria-hidden="true">3</span>
+              <span class="c-title">Kalam hears the student</span>
+              <button type="button" id="mic-btn" class="c-act btn btn-sm" aria-pressed="false"><span class="ico i-mic" aria-hidden="true"></span><span class="b-t">Test mic</span></button>
+              <div class="ck-body">
+                <span id="mic-ask">Press Test mic and keep quiet for 2 seconds. Then ask the student to say their name.</span>
+                <p id="mic-heard" class="mic-heard" lang="hi" hidden></p>
+                <p id="mic-status" class="mic-status" role="status"></p>
+              </div>
+            </li>
+          </ol>
+        </div>
+      </section>
+
+      <!-- Options: the defaults are fine for most students -->
+      <details class="card options disclose" id="options">
+        <summary>
+          <span><span class="o-t">Exam options</span><span class="o-sum" id="options-sum">Defaults are fine</span></span>
+          <span class="ico i-chev chev" aria-hidden="true"></span>
+        </summary>
+        <div class="o-body">
+          <div class="o-group" id="key-timing">
+            <h3>One-key timing</h3>
+            <div class="row">
+              <div class="field">
+                <label for="hold">Hold to send <span class="opt">seconds</span></label>
+                <input id="hold" name="hold" type="number" min="0.6" max="1.5" step="0.1" value="1.0" inputmode="decimal">
+              </div>
+              <div class="field">
+                <label for="auto-send">Send for the student after silence</label>
+                <select id="auto-send" name="auto-send">
+                  <option value="0">Off</option>
+                  <option value="10">10 s</option>
+                  <option value="15" selected>15 s</option>
+                  <option value="20">20 s</option>
+                  <option value="30">30 s</option>
+                </select>
+              </div>
+            </div>
+          </div>
+          <div class="o-group">
+            <h3>Exam screen</h3>
+            <p class="hint">For low-vision students.</p>
+            <div class="row">
+              <div class="field">
+                <label for="theme">Colours</label>
+                <select id="theme" name="theme">
+                  <option value="yellow" selected>Yellow on black</option>
+                  <option value="white">White on black</option>
+                  <option value="light">Black on white</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="text-size">Text size</label>
+                <select id="text-size" name="text-size">
+                  <option value="36" selected>Large</option>
+                  <option value="48">Extra large</option>
+                  <option value="64">Huge</option>
+                </select>
+              </div>
+            </div>
+            <p id="screen-preview" class="screen-preview" data-theme="yellow" aria-hidden="true"><span class="pv-q" id="pv-q" lang="hi">सवाल 1</span><span class="pv-t" id="pv-t" lang="hi"></span></p>
+            <p class="pv-cap">Preview of question 1, smaller than real size</p>
+          </div>
+        </div>
+      </details>
+    </div>
+
+    <!-- Ready to start: sticky on desktop; on phones Start is a bottom bar -->
+    <aside class="ready" aria-labelledby="ready-title">
+      <section class="card ready-card" id="ready-card" data-ready="wait">
+        <div class="ready-head">
+          <p class="eyebrow">Ready to start</p>
+          <h2 class="big" id="ready-title"><span class="ico i-wait" id="ready-ico" aria-hidden="true"></span><span id="ready-word">Checking…</span></h2>
+        </div>
+        <div class="ready-body">
+          <ul class="checklist" aria-label="System status">
+            <li class="pill" id="pill-ear" data-tone="wait"><span class="dot" aria-hidden="true"></span><span class="txt">Checking the listening engine…</span><span class="sub" hidden></span></li>
+            <li class="pill" id="pill-voice" data-tone="wait"><span class="dot" aria-hidden="true"></span><span class="txt">Checking Kalam’s voice…</span><span class="sub" hidden></span></li>
+            <li class="pill" id="pill-mic" data-tone="todo"><span class="dot" aria-hidden="true"></span><span class="txt">Mic not checked yet</span><span class="sub" hidden></span></li>
+            <li class="pill" id="pill-save" data-tone="wait"><span class="dot" aria-hidden="true"></span><span class="txt">Checking where answers are saved…</span><span class="sub" hidden></span></li>
+            <li class="pill" id="pill-net" data-tone="wait"><span class="dot" aria-hidden="true"></span><span class="txt">Checking…</span><span class="sub" hidden></span></li>
+          </ul>
+
+          <div class="sum-block">
+            <p class="eyebrow sec-t">This exam</p>
+            <div class="sum-lines" id="exam-summary"></div>
+          </div>
+
+
+          <div class="start-dock">
+            <p class="dock-sum" id="dock-sum"></p>
+            <p id="ready-why" class="note" hidden></p>
+            <button id="start-btn" class="btn btn-accent btn-xl start start-btn" type="submit">Start exam <span class="ico i-arrow" aria-hidden="true"></span></button>
+            <p id="start-note" class="note" role="status"></p>
+            
+          </div>
+        </div>
+        <details class="sysdetails disclose">
+          <summary>System details <span class="ico i-chev chev" aria-hidden="true"></span></summary>
+          <p id="engine-info" class="engine-info"></p>
+        </details>
+      </section>
+
+      <section class="card recent" id="recent" aria-labelledby="recent-t" hidden>
+        <div class="recent-head"><h2 id="recent-t">Recent exams</h2><a href="sheets.html">All answer sheets</a></div>
+        <ul id="recent-list"></ul>
+      </section>
+      <p id="last-sheet" class="last-sheet" hidden></p>
+    </aside>
   </form>
-
-  <p id="last-sheet" class="last-sheet" hidden></p>
+  </div>
 </main>
 
 <!-- ============ 2. EXAM (36px yellow on black; transcripts are aria-live off) ============ -->
-<main id="exam" class="screen exam" hidden>
-  <div class="exam-top">
-    <div id="badge" class="badge" data-state="SETUP" aria-live="off">Setup</div>
+<main id="exam" class="screen exam" hidden role="application" tabindex="-1"
+      aria-label="Apni Kalam exam. Kalam speaks every step. Use Space: tap to pause, double tap to review, hold to send.">
+  <!-- Status bar: state (icon + Hindi + English + pattern), question rail, timer. -->
+  <header class="exam-top">
+    <div id="badge" class="badge" data-state="SETUP" aria-live="off"><span class="bh" lang="hi">तैयारी</span><span class="be" lang="en">Setup</span></div>
+    <div class="progress" aria-hidden="true">
+      <ol class="qrail" id="qrail"></ol>
+      <p class="rail-note" id="rail-note"></p>
+    </div>
     <div class="timer-wrap">
       <div id="timer" class="timer" aria-live="off">00:00</div>
       <div id="timer-note" class="timer-note" aria-live="off"></div>
     </div>
+    <div id="noise" class="noise" hidden><span lang="hi">कमरे में शोर है, माइक के पास बोलिए</span> · <span lang="en">Noisy room: speak close to the mic</span></div>
+  </header>
+  <div class="state-rule" aria-hidden="true"></div>
+
+  <!-- Reading column: the question card, then her saved lines (scrolls; the newest stays in view). -->
+  <div class="reading" id="reading">
+    <section class="question" aria-live="off">
+      <div id="qnum" class="qnum"></div>
+      <p id="qtext" class="qtext" lang="hi"></p>
+    </section>
+    <p class="ans-label" aria-hidden="true"><span lang="hi">आपका उत्तर</span><span class="en" lang="en">Your answer</span></p>
+    <ol id="saved" class="saved" aria-live="off" lang="hi"></ol>
   </div>
 
-  <div id="noise" class="noise" hidden><span lang="hi">कमरे में शोर है, माइक के पास बोलिए</span> · Noisy room: speak close to the mic</div>
+  <!-- The "Now" tray, docked above the key: the sentence waiting for "sahi hai", Kalam's words, or what to do. -->
+  <div class="now" id="now">
+    <p class="now-idle" aria-hidden="true"><span class="ring" id="now-ring"></span>
+      <span class="say for-listen"><span lang="hi">बोलिए, मैं सुन रहा हूँ</span><span class="en" lang="en">Speak. I am listening</span></span>
+      <span class="say for-think"><span lang="hi">आराम से सोचिए, घड़ी चल रही है</span><span class="en" lang="en">Take your time. The clock is running</span></span>
+      <span class="say for-calib"><span lang="hi">3 सेकंड सब चुप रहें</span><span class="en" lang="en">Everyone quiet for 3 seconds: measuring the room</span></span>
+      <span class="say for-work"><span lang="hi">सुना हुआ जाँच रहा हूँ…</span><span class="en" lang="en">Checking what I heard. Nothing is written yet</span></span></p>
+    <p id="pending" class="pending" aria-live="off" lang="hi" hidden></p>
+    <p id="saying" class="saying" aria-live="off" lang="hi" hidden></p>
+    <p id="heard" class="heard" aria-live="off" lang="hi" hidden></p>
+  </div>
 
-  <section class="question" aria-live="off">
-    <div id="qnum" class="qnum"></div>
-    <p id="qtext" class="qtext" lang="hi"></p>
-  </section>
+  <!-- Key mode: the one key as a big button (pointer down / up timing, same as Space). One <button>;
+       the three gesture cells are spans inside it and change with data-mode. -->
+  <button type="button" id="turn-btn" class="turn-btn" data-mode="off" hidden>
+    <span class="txt sr-only">रुकिए… · Wait…</span>
+    <span class="cell" data-g="tap" aria-hidden="true"><span class="g"><i></i><span>Tap</span></span><span class="v" lang="hi"></span><span class="v-en" lang="en"></span></span>
+    <span class="cell" data-g="dtap" aria-hidden="true"><span class="g"><i></i><span>2× Tap</span></span><span class="v" lang="hi"></span><span class="v-en" lang="en"></span></span>
+    <span class="cell" data-g="hold" aria-hidden="true"><span class="g"><i></i><span>Hold</span></span><span class="v" lang="hi"></span><span class="v-en" lang="en"></span><span class="fill"></span></span>
+    <span class="flash" aria-hidden="true" hidden></span>
+  </button>
 
-  <ol id="saved" class="saved" aria-live="off" lang="hi"></ol>
-  <p id="pending" class="pending" aria-live="off" lang="hi" hidden></p>
-  <p id="saying" class="saying" aria-live="off" lang="hi" hidden></p>
-  <p id="heard" class="heard" aria-live="off" lang="hi" hidden></p>
-
-  <!-- Key mode: the one key as a big button (pointer down / up timing, same as Space). -->
-  <button type="button" id="turn-btn" class="turn-btn" data-mode="off" hidden><span class="txt">Tap: pause · Double tap: review · Hold: send</span></button>
-
+  <!-- Invigilator strip (staff colours, never the exam theme). -->
   <footer class="exam-foot">
-    <span><kbd>Esc</kbd> invigilator pause</span>
-    <span id="key-hint"><kbd>Space</kbd> interrupt</span>
-    <span id="session-label" class="session-label"></span>
-    <button type="button" id="pause-btn" class="btn small">Pause</button>
+    <span class="who"><span class="ico i-user" aria-hidden="true"></span><b id="foot-student"></b><span class="muted" id="foot-roll" hidden></span></span>
+    <span class="sep" aria-hidden="true"></span>
+    <span class="who paper-name" id="foot-paper"></span>
+    <span class="sep" aria-hidden="true"></span>
+    <span id="session-label" class="session-label" data-tone="ok"></span>
+    <span class="micmini" id="micmini" aria-hidden="true" title="Mic level"><i></i><i></i><i></i><i></i><i></i></span>
+    <span class="spacer"></span>
+    <span id="foot-flash" class="foot-flash" role="status" hidden></span>
+    <span id="key-hint" class="key-hint"><kbd>Space</kbd> one key for the student</span>
+    <button type="button" id="pause-btn" class="pause-btn"><span class="ico i-lock" aria-hidden="true"></span><span class="pb-txt">Pause</span> <kbd>Esc</kbd></button>
   </footer>
 
-  <div id="paused" class="overlay" hidden>
-    <div class="overlay-box">
-      <p class="overlay-title" lang="hi">रुका है · PAUSED</p>
-      <p id="paused-msg">The timer is stopped and the mic is closed.</p>
-      <div class="overlay-actions">
-        <button type="button" id="resume-btn" class="start">Resume (Esc)</button>
-        <button type="button" id="end-btn" class="btn danger">End exam now</button>
+  <!-- Invigilator pause console: a real dialog (focus moves to Resume, Tab stays inside). -->
+  <div id="paused" class="overlay" role="dialog" aria-modal="true" aria-labelledby="paused-title" aria-describedby="paused-msg" hidden>
+    <div class="console overlay-box">
+      <div class="c-head">
+        <span class="c-ico" aria-hidden="true"><span class="ico i-lock"></span></span>
+        <p class="overlay-title" id="paused-title"><span lang="hi">रुका है</span><span class="en-t" lang="en">PAUSED</span></p>
+        <p id="paused-msg">The clock is stopped and the mic is closed.</p>
+      </div>
+      <dl class="facts" id="paused-facts"></dl>
+      <div class="c-body">
+        <p class="waiting" id="paused-waiting" hidden></p>
+        <ol class="steps-fix" id="paused-fix" hidden>
+          <li><span><b>Check the headset or mic cable</b> is plugged in firmly. If it is a USB mic, unplug it and plug it back in.</span></li>
+          <li><span>If the browser asks, choose <b>Allow</b> for the microphone.</span></li>
+          <li><span>Press <b>Resume</b>. Kalam says where she was and listens again.</span></li>
+        </ol>
+        <fieldset class="reasons" id="paused-reasons">
+          <legend class="lbl">Reason <span>optional, saved in the log</span></legend>
+          <label class="rchip"><input type="radio" name="pause-reason" value="break">Break</label>
+          <label class="rchip"><input type="radio" name="pause-reason" value="unwell">Student unwell</label>
+          <label class="rchip"><input type="radio" name="pause-reason" value="noise">Noise</label>
+          <label class="rchip"><input type="radio" name="pause-reason" value="technical">Technical</label>
+        </fieldset>
+        <div class="overlay-actions" id="paused-actions">
+          <button type="button" id="resume-btn" class="btn btn-accent btn-lg"><span class="ico i-play" aria-hidden="true"></span>Resume exam <span class="kbd-hint" lang="hi">परीक्षा जारी रखें</span></button>
+          <button type="button" id="end-btn" class="btn btn-danger btn-lg">End exam…</button>
+          <p class="resume-hint">Resume starts the clock again. <kbd>Esc</kbd> also resumes.</p>
+        </div>
+        <div class="end-confirm" id="end-confirm" role="group" aria-labelledby="end-title" hidden>
+          <h3 id="end-title">End the exam now?</h3>
+          <ul id="end-list"></ul>
+          <div class="overlay-actions">
+            <button type="button" id="end-yes" class="btn btn-danger-solid btn-lg">Yes, end exam and show the answer sheet</button>
+            <button type="button" id="end-no" class="btn btn-lg">Keep paused</button>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -155,12 +447,37 @@
 
 <!-- ============ 3. ANSWER SHEET (what the teacher grades; prints on white) ============ -->
 <main id="sheet" class="screen sheet-screen" hidden>
+  <header class="appbar no-print">
+    <div class="appbar-in">
+      <a class="brand" href="./" aria-label="Apni Kalam, अपनी कलम: home">
+        <svg class="mark" viewBox="0 0 40 40" aria-hidden="true"><rect class="seal" width="40" height="40" rx="11"/><path class="nib" d="M20 34.6 11.7 21.4c-1.3-2.1-.9-4.8.9-6.4l2.6-2.3V8.3c0-.7.5-1.2 1.2-1.2h7.2c.7 0 1.2.5 1.2 1.2v4.4l2.6 2.3c1.8 1.6 2.2 4.3.9 6.4Z"/><path class="slit" d="M20 22.6v10.6M15.2 12.6h9.6" stroke-width="1.6" stroke-linecap="round" fill="none"/><circle class="hole" cx="20" cy="19.3" r="2.8"/><path d="M7.9 15.4c-1.7 2.2-1.7 5.6 0 7.8M32.1 15.4c1.7 2.2 1.7 5.6 0 7.8" stroke="#F2A60C" stroke-width="1.9" stroke-linecap="round" fill="none"/></svg>
+        <span class="wordmark"><span class="en">Apni Kalam</span><span class="bar" aria-hidden="true"></span><span class="hi" lang="hi">अपनी कलम</span></span>
+      </a>
+      <nav class="tabs" aria-label="Pages">
+        <a class="tab" href="./?setup">Exam setup</a>
+        <a class="tab" href="teacher.html">Question papers</a>
+        <a class="tab" href="sheets.html" aria-current="page">Answer sheets</a>
+      </nav>
+      <div class="appbar-end"><span class="ico i-wifi-off" aria-hidden="true"></span>Runs offline on this laptop</div>
+    </div>
+  </header>
   <div class="sheet-tools no-print">
-    <button type="button" id="print-btn" class="start">Print or save as PDF</button>
-    <button type="button" id="new-btn" class="btn">New exam</button>
-    <span id="sheet-msg" class="sheet-msg" role="status"></span>
+    <section class="done-banner" id="sheet-done" data-tone="wait" aria-labelledby="db-t">
+      <span class="seal" aria-hidden="true"><span class="ico i-sheet"></span></span>
+      <div class="db-main">
+        <h2 class="db-t" id="db-t">Answer sheet</h2>
+        <p class="db-d"></p>
+      </div>
+      <div class="db-actions">
+        <button type="button" id="print-btn" class="btn btn-accent btn-lg"><span class="ico i-print" aria-hidden="true"></span>Print or save as PDF</button>
+        <button type="button" id="new-btn" class="btn btn-lg"><span class="ico i-user" aria-hidden="true"></span>Next student <span class="kbd-hint">same paper</span></button>
+        <span class="spacer"></span>
+        <a class="btn btn-ghost" href="sheets.html"><span class="ico i-sheet" aria-hidden="true"></span>All answer sheets</a>
+        <span id="sheet-msg" class="sheet-msg" role="status"></span>
+      </div>
+    </section>
   </div>
-  <article id="sheet-body" class="paper"></article>
+  <article id="sheet-body" class="paper doc" aria-label="Answer book"></article>
 </main>
 
 <noscript><p class="noscript">Apni Kalam needs JavaScript.</p></noscript>

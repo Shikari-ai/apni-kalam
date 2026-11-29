@@ -53,6 +53,7 @@ def sine(seconds=1.5, freq=440.0, amp=0.3, sr=SR):
 @pytest.fixture()
 def client(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "store", Store(tmp_path))
+    monkeypatch.setattr(main, "papers_store", main.Papers(main.WEB / "papers", tmp_path))
     return TestClient(main.app)      # no `with`: the model loaders do not start
 
 
@@ -342,7 +343,9 @@ def test_index_and_papers(client):
     papers = client.get("/api/papers").json()
     assert isinstance(papers, list)
     for p in papers:
-        assert set(p) == {"id", "title", "lang", "questions"} and all(isinstance(q, str) for q in p["questions"])
+        assert set(p) == {"id", "title", "lang", "questions", "marks", "total_marks", "max_marks", "minutes",
+                          "instructions", "source", "code", "updated"}
+        assert all(isinstance(q, str) for q in p["questions"]) and len(p["marks"]) == len(p["questions"])
     assert client.get("/api/nope").json() == {"error": "not_found"}
 
 
@@ -383,6 +386,15 @@ def test_session_flow(client):
     assert client.get("/api/sessions/nope").status_code == 404
     assert client.post("/api/sessions/nope/events", json={"type": "x"}).status_code == 404
     assert client.get("/api/sessions").json()[0]["id"] == sid
+
+
+def test_session_roll_number(client):
+    sid = client.post("/api/sessions", json={"student": "Asha", "roll": " 26140327 ", "paper_id": "x",
+                                             "minutes": 60, "extra": 20, "lang": "hi"}).json()["id"]
+    assert client.get(f"/api/sessions/{sid}").json()["session"]["roll"] == "26140327"
+    old = client.post("/api/sessions", json={"student": "Asha", "paper_id": "x"}).json()["id"]   # older pages: no roll
+    assert client.get(f"/api/sessions/{old}").json()["session"]["roll"] == ""
+    assert client.post("/api/sessions", json={"student": "A", "roll": "9" * 41}).status_code in (400, 422)
 
 
 # ---- STT smoke test with the real model ----------------------------------------
@@ -494,6 +506,31 @@ def test_strip_bulletin_cuts_lone_shunya_and_full_opening():
     assert kept[0]["text"] == "उत्तर शून्य है"
 
 
+# Regression (GPU e2e d_ noisy room, 2026-11-28): "…होते हैं समाप्त | प्रादेशिक समाचार आप
+# आकाशवाणी रांची से सुन रहे हैं" saved "…होते हैं समाप्त" after the newsreader cut.
+def test_strip_bulletin_cuts_lone_samapt_after_a_finished_sentence():
+    from server.asr import strip_bulletin
+
+    def seg(t):
+        return {"text": t, "words": [{"w": w, "p": 0.9, "start": 0, "end": 0} for w in t.split()]}
+
+    kept, cut = strip_bulletin([seg("मानव हृदय में चार कक्ष होते हैं समाप्त प्रादेशिक समाचार आप आकाशवाणी रांची से सुन रहे हैं")])
+    assert kept[0]["text"] == "मानव हृदय में चार कक्ष होते हैं"
+    assert cut == ["समाप्त प्रादेशिक समाचार आप आकाशवाणी रांची से सुन रहे हैं"]
+    # ... also when "समाप्त" ends the segment before the phrase, and after "हैं।" with a danda
+    kept, cut = strip_bulletin([seg("मानव हृदय में चार कक्ष होते हैं। समाप्त"), seg("प्रादेशिक समाचार आप आकाशवाणी रांची से")])
+    assert [s["text"] for s in kept] == ["मानव हृदय में चार कक्ष होते हैं।"] and cut[0].startswith("समाप्त")
+    # ... and when the model gave the lone "समाप्त" a segment of its own (the GPU e2e case)
+    kept, cut = strip_bulletin([seg("मानव हृदय में चार कक्ष होते हैं"), seg("समाप्त"), seg("प्रादेशिक समाचार आप आकाशवाणी रांची से")])
+    assert [s["text"] for s in kept] == ["मानव हृदय में चार कक्ष होते हैं"] and cut[0].startswith("समाप्त")
+    # Her own "समाप्त" stays: not after a finished sentence, or no newsreader phrase follows.
+    kept, cut = strip_bulletin([seg("प्रथम विश्व युद्ध 1918 में समाप्त प्रादेशिक समाचार आप आकाशवाणी रांची से")])
+    assert kept[0]["text"] == "प्रथम विश्व युद्ध 1918 में समाप्त" and cut[0].startswith("प्रादेशिक")
+    for real in ("कलम परीक्षा समाप्त", "दूसरा विश्व युद्ध 1945 में समाप्त हुआ", "मेरा उत्तर यहाँ है समाप्त"):
+        kept, cut = strip_bulletin([seg(real)])
+        assert kept[0]["text"] == real and cut == []
+
+
 # ---- server timing guard (docs/ONE_KEY_V2.md): synthetic tone + silence -----------
 
 def voice_clip(lead=0.45, voice=2.0, tail=3.0, noise=0.0005, seed=0):
@@ -578,6 +615,46 @@ def test_timing_guard_drops_a_squeezed_tail_after_her_voice():
     assert asr.drop_late_words([timed(*(hers + early))], x)[1] == []
 
 
+def test_timing_guard_drops_the_squeezed_lead_in_of_an_invented_sentence():
+    # The GPU e2e case (h_, l_): "कलम एग्जाम खत्म" + "मुख्यमंत्री ने कहा कि प्रधानमंत्री" squeezed in
+    # just BEFORE her voice stopped, then the rest of the invented sentence after it. Timings
+    # as the model gave them, shifted so her voice stops at 2.45 s (limit 2.95 s).
+    x = voice_clip()
+    hers = [("कलम", 0.56, 1.36), ("एग्जाम", 1.36, 1.92), ("खत्म", 1.92, 2.28)]
+    lead = [("मुख्यमंत्री", 2.28, 2.32), ("ने", 2.32, 2.34), ("कहा", 2.34, 2.34), ("कि", 2.34, 2.34),
+            ("प्रधानमंत्री", 2.34, 2.72)]
+    late = [("नरेन्द्र", 3.1, 3.4), ("मोदी", 3.4, 3.6), ("के", 3.6, 3.7), ("नेतृत्व", 3.7, 4.0)]
+    segs, removed, _ = asr.drop_late_words([timed(*(hers + lead + late))], x)
+    assert segs[0]["text"] == "कलम एग्जाम खत्म" and [w["w"] for w in segs[0]["words"]] == ["कलम", "एग्जाम", "खत्म"]
+    assert removed == ["मुख्यमंत्री ने कहा कि प्रधानमंत्री", "नरेन्द्र मोदी के नेतृत्व"]
+    # across segments too
+    segs, removed, _ = asr.drop_late_words([timed(*hers), timed(*lead), timed(*late)], x)
+    assert [s["text"] for s in segs] == [timed(*hers)["text"]] and removed[0] == "मुख्यमंत्री ने कहा कि प्रधानमंत्री"
+
+    # Never on a clip without invented words: the same squeezed words, nothing late, all kept.
+    segs, removed, _ = asr.drop_late_words([timed(*(hers + lead))], x)
+    assert removed == [] and len(segs[0]["words"]) == 8
+    # One impossibly fast word is not enough.
+    one = [("प्रधानमंत्री", 2.28, 2.30), ("जी", 2.30, 2.5)]
+    segs, removed, _ = asr.drop_late_words([timed(*(hers + one + late))], x)
+    assert [w["w"] for w in segs[0]["words"]] == ["कलम", "एग्जाम", "खत्म", "प्रधानमंत्री", "जी"]
+    # Fast stamps well before her voice end (more than 0.5 s) are hers: kept.
+    early = [("कलम", 0.56, 1.0), ("मुख्यमंत्री", 1.0, 1.02), ("ने", 1.02, 1.02), ("कहा", 1.02, 1.6), ("कि", 1.6, 2.0),
+             ("उत्तर", 2.0, 2.4)]
+    segs, removed, _ = asr.drop_late_words([timed(*(early + late))], x)
+    assert [w["w"] for w in segs[0]["words"]] == [w for w, _, _ in early] and removed == ["नरेन्द्र मोदी के नेतृत्व"]
+    # Her words at a speaking pace right before the invented part stay (about 0.2 s a syllable).
+    paced = [("होते", 1.9, 2.25), ("हैं", 2.25, 2.45)]
+    segs, removed, _ = asr.drop_late_words([timed(*(hers[:2] + paced + late))], x)
+    assert [w["w"] for w in segs[0]["words"]] == ["कलम", "एग्जाम", "होते", "हैं"]
+
+
+def test_syllables():
+    # written aksharas (इस = इ + स = 2); real speech runs ~0.18 s per akshara, the bar is 0.03 s
+    assert [asr.syllables(w) for w in ("मुख्यमंत्री", "ने", "कहा", "खत्म", "प्रधानमंत्री", "इस", "food", "1945")] \
+        == [4, 1, 2, 2, 5, 2, 1, 1]
+
+
 def test_timing_guard_changes_nothing_when_nothing_is_late():
     x = voice_clip()
     segs_in = [timed(("पौधे", 0.5, 0.9), ("धूप", 0.9, 1.3)),
@@ -625,3 +702,189 @@ def test_stt_reports_late_words_removed(client, monkeypatch, invent):
     assert [w["w"] for w in body["words"]] == ["Plants", "make", "food."]
     assert body["late_words_removed"] == (["Thank you."] if invent else [])
     assert fake.heard[0] < 4 * SR       # the model got the trimmed clip, not the 6.45 s one
+
+
+def test_command_double_check_judges_her_speech_not_the_clip(client, monkeypatch):
+    # Key mode: a 1.5 s command arrives as a 4.4 s clip (quiet before, her key hold after).
+    # The command-vocabulary listen (alt_text) must still run: it is what recovers "Kalam"
+    # when noise swallowed it (e2e d_, 2026-11-28). A long answer still gets no second listen.
+    fake = FakeWhisper(invent=False)
+    monkeypatch.setattr(asr._state, "model", fake)
+    for attr in ("answer_model", "hindi_model"):
+        monkeypatch.setattr(asr._state, attr, None)
+    short = voice_clip(lead=0.9, voice=1.5, tail=4.0)                  # 6.4 s clip, 1.5 s voice
+    body = client.post("/api/stt?lang=en&mode=answer", content=wav_bytes(short)).json()
+    assert body["duration"] > asr.ALT_MAX_SECONDS and len(fake.heard) == 2 and body.get("alt_text"), body
+    fake.heard.clear()
+    # a real answer: 7 s of voice in two parts with a pause between them
+    long = np.concatenate([voice_clip(lead=0.5, voice=3.5, tail=1.0), voice_clip(lead=0.0, voice=3.5, tail=1.0, seed=1)])
+    body = client.post("/api/stt?lang=en&mode=answer", content=wav_bytes(long)).json()
+    assert len(fake.heard) == 1 and "alt_text" not in body, body
+
+
+# ---- teacher papers (server/papers.py, teacher.html) ----------------------------
+
+def test_teacher_paper_create_list_get_update_delete(client):
+    qs = [{"text": f"प्रश्न {i}: पौधे भोजन कैसे बनाते हैं?", "marks": (i % 3) + 1} for i in range(1, 19)]
+    r = client.post("/api/papers", json={"title": "Science Unit Test 2", "lang": "hi", "questions": qs,
+                                         "minutes": 90, "instructions": "सभी प्रश्न अनिवार्य हैं।"})
+    assert r.status_code == 200, r.text
+    pid = r.json()["id"]
+    assert pid.startswith("t-science-unit-test-2-")
+    papers = client.get("/api/papers").json()
+    assert papers[0]["id"] == pid and papers[0]["source"] == "teacher"        # newest teacher paper first
+    assert {p["source"] for p in papers[1:]} == {"sample"}                      # samples still listed
+    got = client.get(f"/api/papers/{pid}").json()
+    assert len(got["questions"]) == 18 and got["questions"][0].startswith("प्रश्न 1")
+    assert got["marks"] == [(i % 3) + 1 for i in range(1, 19)] and got["total_marks"] == sum((i % 3) + 1 for i in range(1, 19))
+    assert got["minutes"] == 90 and got["instructions"] == "सभी प्रश्न अनिवार्य हैं।"
+    # update: 3 questions, one without marks; empty rows are skipped
+    r = client.put(f"/api/papers/{pid}", json={"title": "Science Unit Test 2", "lang": "hi", "questions": [
+        {"text": "A", "marks": 5}, {"text": "  ", "marks": 2}, {"text": "B", "marks": None}, {"text": "C", "marks": "10"}]})
+    assert r.status_code == 200, r.text
+    got = client.get(f"/api/papers/{pid}").json()
+    assert got["questions"] == ["A", "B", "C"] and got["marks"] == [5, None, 10] and got["total_marks"] == 15
+    # a session keeps its own copy, marks included
+    sid = client.post("/api/sessions", json={"student": "Meena", "paper_id": pid, "minutes": 30, "extra": 0,
+                                              "lang": "hi"}).json()["id"]
+    assert client.get(f"/api/sessions/{sid}").json()["session"]["paper"]["marks"] == [5, None, 10]
+    assert client.delete(f"/api/papers/{pid}").json() == {"deleted": pid}
+    assert client.get(f"/api/papers/{pid}").status_code == 404
+    assert client.get(f"/api/sessions/{sid}").json()["session"]["paper"]["questions"] == ["A", "B", "C"]
+
+
+def test_teacher_paper_validation_and_samples_are_read_only(client):
+    ok = {"title": "T", "lang": "en", "questions": [{"text": "Q", "marks": 1}]}
+    for bad, code in (({**ok, "title": "  "}, "no_title"), ({**ok, "lang": "fr"}, "bad_lang"),
+                      ({**ok, "questions": []}, "no_questions"), ({**ok, "questions": [{"text": " "}]}, "no_questions"),
+                      ({**ok, "questions": [{"text": "Q", "marks": -1}]}, "bad_marks"),
+                      ({**ok, "questions": [{"text": "Q", "marks": 2.5}]}, "bad_marks"),
+                      ({**ok, "questions": [{"text": "Q", "marks": "five"}]}, "bad_marks"),
+                      ({**ok, "minutes": 0}, "bad_minutes"),
+                      ({**ok, "questions": [{"text": "Q"}] * 201}, "too_many_questions"),
+                      ({**ok, "questions": [{"text": "x" * 3001}]}, "question_too_long")):
+        r = client.post("/api/papers", json=bad)
+        assert r.status_code == 400 and r.json()["error"] == code, (code, r.text)
+    assert client.post("/api/papers", content=b"not json", headers={"Content-Type": "application/json"}).status_code == 422
+    # sample papers cannot be changed or deleted, and ids cannot escape the folder
+    assert client.delete("/api/papers/science-hi").status_code == 404
+    assert client.put("/api/papers/science-hi", json=ok).status_code == 404
+    assert client.delete("/api/papers/..%2F..%2Fx").status_code == 404
+    assert client.get("/api/papers/science-hi").json()["source"] == "sample"
+    # a question paper of 3 or of 30 questions: any length
+    for n in (3, 30):
+        pid = client.post("/api/papers", json={**ok, "questions": [{"text": f"Q{i}"} for i in range(n)]}).json()["id"]
+        assert len(client.get(f"/api/papers/{pid}").json()["questions"]) == n
+
+
+def test_question_marks_never_go_above_the_papers_max_marks(client):
+    # a tester saved 300 + 100 marks on a paper of 100 (2026-11-29): no row and no total above the max
+    base = {"title": "Max", "lang": "hi", "max_marks": 100}
+    for qs, code in (([300, 100], "question_over_max"), ([101], "question_over_max"), ([60, 50], "marks_over_max")):
+        r = client.post("/api/papers", json={**base, "questions": [{"text": f"Q{i}", "marks": m} for i, m in enumerate(qs)]})
+        assert r.status_code == 400 and r.json()["error"] == code, (qs, r.text)
+    ok = client.post("/api/papers", json={**base, "questions": [{"text": "Q1", "marks": 60}, {"text": "Q2", "marks": 40}]})
+    assert ok.status_code == 200, ok.text
+    pid = ok.json()["id"]
+    r = client.put(f"/api/papers/{pid}", json={**base, "questions": [{"text": "Q1", "marks": 60}, {"text": "Q2", "marks": 41}]})
+    assert r.status_code == 400 and r.json()["error"] == "marks_over_max"          # edits are checked too
+    short = client.post("/api/papers", json={**base, "questions": [{"text": "Q1", "marks": 30}, {"text": "Q2"}]})
+    assert short.status_code == 200                                                # fewer is fine (marks not typed in yet)
+
+
+def test_teacher_paper_max_marks_is_kept_apart_from_the_row_total(client):
+    # the paper says "Max. Marks: 40" but its rows add up to 21 (teacher.html shows 21 / 40)
+    ok = {"title": "Max test", "lang": "en", "questions": [{"text": "Q1", "marks": 10}, {"text": "Q2", "marks": 11}]}
+    pid = client.post("/api/papers", json={**ok, "max_marks": 40}).json()["id"]
+    got = client.get(f"/api/papers/{pid}").json()
+    assert got["max_marks"] == 40 and got["total_marks"] == 21
+    assert client.put(f"/api/papers/{pid}", json={**ok, "max_marks": None}).status_code == 200
+    assert client.get(f"/api/papers/{pid}").json()["max_marks"] is None          # optional
+    assert client.put(f"/api/papers/{pid}", json={**ok, "max_marks": "80"}).status_code == 200
+    assert client.get(f"/api/papers/{pid}").json()["max_marks"] == 80
+    for bad in (-1, 1001, 2.5, "lots"):
+        r = client.post("/api/papers", json={**ok, "max_marks": bad})
+        assert r.status_code == 400 and r.json()["error"] == "bad_max_marks", (bad, r.text)
+    assert client.get("/api/papers/science-hi").json()["max_marks"] is None     # samples: none stated
+
+
+def test_exam_code_opens_the_paper_for_the_whole_room(client):
+    # every paper gets a 6-digit exam code; the teacher gives it to the room, each student says it
+    ok = {"title": "Code test", "lang": "hi", "questions": [{"text": "Q1", "marks": 2}], "minutes": 45}
+    pid = client.post("/api/papers", json=ok).json()["id"]
+    code = client.get(f"/api/papers/{pid}").json()["code"]
+    assert len(code) == 6 and code.isdigit() and code[0] != "0"
+    assert client.get(f"/api/papers/by-code/{code}").json()["id"] == pid
+    assert client.get(f"/api/papers/by-code/{code[:3]} {code[3:]}").json()["id"] == pid      # spaces are fine
+    deva = "".join("०१२३४५६७८९"[int(c)] for c in code)
+    assert client.get(f"/api/papers/by-code/{deva}").json()["id"] == pid                      # Devanagari digits too
+    # the code survives edits (students in the room already have it); many students, one code
+    assert client.put(f"/api/papers/{pid}", json={**ok, "title": "Code test v2"}).status_code == 200
+    assert client.get(f"/api/papers/{pid}").json()["code"] == code
+    for _ in range(3):
+        assert client.get(f"/api/papers/by-code/{code}").json()["title"] == "Code test v2"
+    # codes are unique, never start with 0, and unknown codes say so
+    other = client.post("/api/papers", json={**ok, "title": "Another"}).json()["id"]
+    assert client.get(f"/api/papers/{other}").json()["code"] != code
+    for bad in ("000000", "12345", "1234567", "abcdef"):
+        r = client.get(f"/api/papers/by-code/{bad}")
+        assert r.status_code == 404 and r.json()["error"] == "no_paper_for_code", bad
+    # the sample papers have fixed codes; a session keeps the code with its copy of the paper
+    assert client.get("/api/papers/by-code/472913").json()["id"] == "science-hi"
+    assert client.get("/api/papers/by-code/482913").status_code == 404           # its old code (had an 8)
+    sid = client.post("/api/sessions", json={"student": "", "paper_id": pid, "minutes": 45, "extra": 15, "lang": "hi"}).json()["id"]
+    assert client.get(f"/api/sessions/{sid}").json()["session"]["paper"]["code"] == code
+    assert client.delete(f"/api/papers/{pid}").status_code == 200
+    assert client.get(f"/api/papers/by-code/{code}").status_code == 404
+
+
+def test_exam_codes_never_use_6_or_8(client):
+    # "छह" was heard as "चार" and "आठ" as "एक": codes leave both out, and the ear does not listen for them
+    from server import papers as P
+    codes = {main.papers_store._new_code(set()) for _ in range(400)}
+    assert all(len(c) == 6 and c[0] != "0" and not set(c) & {"6", "8"} for c in codes)
+    assert P.CODE_DIGITS == "".join(str(d) for d in asr.CODE_DIGITS)
+    assert all(P.sayable(p["code"]) for p in main.papers_store.samples())
+    # a paper saved with a 6 or 8 in its code gets a new one, once
+    pid = client.post("/api/papers", json={"title": "Six", "lang": "hi", "questions": [{"text": "Q"}]}).json()["id"]
+    f = main.papers_store.dir / f"{pid}.json"
+    raw = json.loads(f.read_text("utf-8"))
+    raw["code"] = "486913"
+    f.write_text(json.dumps(raw), "utf-8")
+    code = client.get(f"/api/papers/{pid}").json()["code"]
+    assert P.sayable(code) and client.get(f"/api/papers/{pid}").json()["code"] == code
+
+
+def test_old_teacher_paper_gets_an_exam_code_once(client):
+    pid = client.post("/api/papers", json={"title": "Old", "lang": "en", "questions": [{"text": "Q"}]}).json()["id"]
+    f = main.papers_store.dir / f"{pid}.json"
+    raw = json.loads(f.read_text("utf-8"))
+    raw.pop("code")                                    # as saved before exam codes existed
+    f.write_text(json.dumps(raw), "utf-8")
+    code = client.get(f"/api/papers/{pid}").json()["code"]
+    assert code and client.get(f"/api/papers/{pid}").json()["code"] == code      # stored, not re-rolled
+    assert json.loads(f.read_text("utf-8"))["updated"] == raw["updated"]          # not shown as an edit
+
+
+def test_command_double_check_keeps_one_sentence():
+    # heavy noise: the command-vocabulary listen looped (e2e d_, 2026-11-28)
+    assert asr.first_sentence("कलम, पिछला सवाल। कलम, पिछला सवाल। कलम, पि") == "कलम, पिछला सवाल।"
+    assert asr.first_sentence("Kalam, next question. Kalam, next") == "Kalam, next question."
+    assert asr.first_sentence("कलम, अगला सवाल") == "कलम, अगला सवाल"      # no end mark: all of it
+    assert asr.first_sentence("") == "" and asr.ALT_MAX_TOKENS == 32
+
+
+def test_student_mode_name_comes_from_her_voice(client):
+    # student mode: no typed name; the name she confirms in practice goes on her answer book
+    sid = client.post("/api/sessions", json={"student": "Student", "paper_id": "science-hi", "minutes": 60,
+                                              "extra": 20, "lang": "hi"}).json()["id"]
+    assert client.post(f"/api/sessions/{sid}/events", json={"type": "student_name", "data": {"name": "प्रिया  शर्मा"}}).status_code == 200
+    s = client.get(f"/api/sessions/{sid}").json()["session"]
+    assert s["student"] == "प्रिया शर्मा" and s["student_from"] == "voice"
+    assert any(e["type"] == "student_name" for e in client.get(f"/api/sessions/{sid}").json()["log"])
+    assert client.get("/api/sessions").json()[0]["student"] == "प्रिया शर्मा"
+    # a name the invigilator typed is never replaced
+    sid2 = client.post("/api/sessions", json={"student": "Meena Kumari", "paper_id": "science-hi", "minutes": 60,
+                                               "extra": 0, "lang": "hi"}).json()["id"]
+    client.post(f"/api/sessions/{sid2}/events", json={"type": "student_name", "data": {"name": "मीना"}})
+    assert client.get(f"/api/sessions/{sid2}").json()["session"]["student"] == "Meena Kumari"

@@ -16,6 +16,10 @@ Supersedes the gesture part of docs/ONE_KEY_SPEC.md. Everything not changed here
      then hi "Aage bolne ke liye Space dabaiye." / en "Tap Space to go on.",
   3. state stays think-paused; a single tap resumes and new speech appends to the same sentence.
   In CONFIRMING a double tap repeats the read-back of the pending sentence. Elsewhere it is ignored.
+- Hold while a sentence waits for "sahi hai" (CONFIRMING) or a yes/no question waits (CONFIRM_ACTION): **yes**, as
+  if she said "sahi hai" (logged `heard {reply: yes, via: key}`). The one reply a loud room cannot garble (at 5 dB
+  SNR "गलत है" came out as "अरुटे", "सही है" as "गलत। गलत।"). "galat" is still said aloud. In key mode an unclear
+  reply is re-asked with the hint: "सही है या गलत? सही हो तो स्पेस दबाकर रखिए।" Automatic mode has no key.
   Voice equivalents stay ("Kalam, padh ke sunao" reads the answer; "Kalam, kitna time bacha").
 - **Long press** (held for holdMs, default 1000 ms, adjustable 0.6-1.5 s) = **send** (unchanged), BUT:
 
@@ -40,7 +44,14 @@ Supersedes the gesture part of docs/ONE_KEY_SPEC.md. Everything not changed here
   rebuild the text from the kept words and report `late_words_removed: [text]` in the /api/stt response (and log it).
   Never drop words that start before her voice stopped. Applies to answer mode (replies/commands are short and
   already tightly gated, but applying it there too is fine if safe).
-- Keeps the newsreader-phrase cutter as a second layer.
+- Squeezed tail: a trailing run of 3+ words that all start after her voice stopped, crammed in at < 80 ms a word.
+- Squeezed lead-in (only in a clip where the rules above already found invented words): the invented sentence often
+  starts just BEFORE her voice stopped, its first words stamped impossibly fast ("कलम एग्जाम खत्म | मुख्यमंत्री
+  (4 syllables in 0.04 s) ने कहा कि प्रधानमंत्री | नरेन्द्र मोदी के नेतृत्व में…"). From the first word near her voice
+  end (within 0.5 s) spoken at < 30 ms a syllable to the end is cut, when at least two words of that run are that
+  fast. No real word measured on our exam audio was ever under 30 ms a syllable (real speech is ~180 ms).
+- Keeps the newsreader-phrase cutter as a second layer. A lone "शून्य" right before a newsreader phrase is cut with
+  it, and so is a lone "समाप्त" there when it follows a finished sentence ("…होते हैं | समाप्त | प्रादेशिक समाचार…").
 
 ## Tests
 - Unit (node): tap vs double vs hold classification and timing (400 ms window); review speaks saved lines + progress

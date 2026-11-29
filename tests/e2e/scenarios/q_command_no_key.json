@@ -1,0 +1,17 @@
+{
+  "id": "q_command_no_key",
+  "title": "Key mode, English paper: a command said on its own goes at once, Space never pressed for it ('Kalam, next' then waiting, a tester's case, 2026-11-29)",
+  "setup": {"student": "Harsh", "paper": "english", "minutes": 30, "extra": 10, "lang": "en", "turnMode": "key"},
+  "voice": "en",
+  "room": {"noise": null, "echo_db": -10, "echo_delay_ms": 50},
+  "steps": [
+    {"do": "practice", "name": "My name is Harsh", "command": "Kalam, help", "command_alts": ["Kalam, help me"], "expect_cmd": "help"},
+    {"do": "answer", "text": "Photosynthesis is how plants make food from sunlight"},
+    {"do": "command", "text": "Kalam, next question", "alts": ["Kalam, next question", "Kalam, next question"], "expect": "next", "send": "forget"},
+    {"do": "answer", "text": "Solid, liquid and gas"},
+    {"do": "command", "text": "next question", "alts": ["next question", "Kalam, next question"], "expect": "next", "send": "forget"},
+    {"do": "answer", "text": "Light travels faster than sound"},
+    {"do": "finish", "text": "Kalam, finish exam", "alts": ["Kalam, finish the exam"], "expect": "finish", "confirm": "yes"}
+  ],
+  "expect": {"lines_per_q": {"1": 1, "2": 1, "3": 1}, "finished_reason": "student"}
+}

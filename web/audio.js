@@ -40,6 +40,15 @@ export const VAD_DEFAULTS = Object.freeze({
   noisyDb: -35, // floor above this for noisyMs = noisy room
   noisyMs: 5000,
   silenceEveryMs: 500, // how often a 'silence' event is emitted while waiting
+  // The room got louder (a fan, a crowd outside) while an utterance runs: the floor is frozen
+  // during an utterance, so the noise itself kept it going until maxMs and swallowed her next
+  // replies (e2e d_, 2026-11-28: 15 -> 5 dB SNR gave one 30 s clip). An utterance this long whose
+  // quietest frames of the last louderWindowMs sit louderMarginDb above the keep line is in a
+  // louder room: the floor moves up to it. Nothing she said above the new start line -> the
+  // utterance was only the room, and is discarded (still armed).
+  louderAfterMs: 3000,
+  louderWindowMs: 2000,
+  louderMarginDb: 2,
 });
 
 // ---------------------------------------------------------------- small pure helpers
@@ -546,6 +555,22 @@ export function createVad(options = {}) {
     } else if (o.adaptive && !utt && ++sinceFloor >= recomputeEvery) {
       sinceFloor = 0;
       floorDb = clampFloor(percentile(hist, o.floorPercentile));
+    } else if (o.adaptive && utt && !utt.forced && ++sinceFloor >= recomputeEvery
+               && msOf(utt.samples) >= o.louderAfterMs) {
+      sinceFloor = 0;
+      const recent = percentile(hist.slice(-Math.max(1, Math.round(o.louderWindowMs / o.frameMs))), o.floorPercentile);
+      if (recent > floorDb + o.keepMarginDb + o.louderMarginDb) {
+        floorDb = clampFloor(recent);
+        hist = hist.slice(-Math.max(1, Math.round(o.louderWindowMs / o.frameMs)));   // the quieter past is gone
+        const discarded = utt.peakDb < floorDb + o.startMarginDb;
+        events.push({ type: 'louder', floorDb, discarded });
+        if (discarded) {   // only the room: forget it, keep waiting for her
+          utt = null;
+          preroll = [];
+          prerollSamples = 0;
+          resetSilence(0);
+        }
+      }
     }
     trackNoisy(fms, events);
 
@@ -554,7 +579,14 @@ export function createVad(options = {}) {
     if (utt) {
       add(frame, db, keep);
       if (!utt.forced && utt.quietMs >= armed.endMs) finish('silence', events);
-      else if (msOf(utt.samples) >= armed.maxMs) finish('max', events);
+      else if (msOf(utt.samples) >= armed.maxMs) {
+        finish('max', events);
+        if (o.adaptive) {   // an utterance that never ended: the room may be louder now (only ever raised here)
+          const w = Math.max(1, Math.round(o.louderWindowMs / o.frameMs));
+          const recent = percentile(hist.slice(-w), o.floorPercentile);
+          if (recent > floorDb) { floorDb = clampFloor(recent); hist = hist.slice(-w); }
+        }
+      }
     } else if (armed && db >= start) {
       begin(false);
       add(frame, db, keep);
@@ -669,6 +701,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export function createAudio(options = {}) {
   const opts = { tailMs: 300, levelEveryMs: 40, tickEveryMs: 700, volume: 1, ...options };
   const vad = createVad(options.vad || {});
+  // The chosen microphone and speaker (MediaDeviceInfo.deviceId; '' = the system default).
+  // A headset mic sits at her mouth and Kalam's voice in her ears cannot echo back into it.
+  let inputId = options.inputDeviceId || '';
+  let outputId = options.outputDeviceId || '';
 
   // ---- events
   const handlers = new Map();
@@ -853,6 +889,7 @@ export function createAudio(options = {}) {
       master = ctx.createGain();
       master.gain.value = opts.volume;
       master.connect(ctx.destination);
+      if (outputId) applyOutput();
     }
     if (ctx.state === 'suspended') {
       try { await Promise.race([ctx.resume(), sleep(1500)]); } catch { /* reported below */ }
@@ -869,6 +906,45 @@ export function createAudio(options = {}) {
       }
     }
     return ctx;
+  }
+
+  // Kalam's voice and the beeps go to the chosen speaker (Chrome 110+: AudioContext.setSinkId).
+  async function applyOutput() {
+    if (!ctx || typeof ctx.setSinkId !== 'function') return false;
+    try { await ctx.setSinkId(outputId || ''); return true; } catch (e) {
+      emit('device', { kind: 'output', fallback: true, message: e.message || String(e) });
+      try { await ctx.setSinkId(''); } catch { /* the default it is */ }
+      return false;
+    }
+  }
+
+  /** Use this speaker from now on ('' = system default). Resolves false if the browser cannot. */
+  async function setOutput(id) {
+    outputId = id || '';
+    return ctx ? applyOutput() : typeof (globalThis.AudioContext && globalThis.AudioContext.prototype.setSinkId) === 'function';
+  }
+
+  /** Use this microphone from now on ('' = system default); an open mic is switched at once. */
+  async function setInput(id) {
+    const next = id || '';
+    if (next === inputId && mic) return mic.info;
+    inputId = next;
+    if (!mic && !micPromise) return null;
+    try { await micPromise; } catch { /* reopened below */ }
+    dropMic();
+    return init();
+  }
+
+  // Stop the microphone only (the playback context stays): a device switch, or it was unplugged.
+  function dropMic() {
+    if (mic) {
+      try { mic.node.port && mic.node.port.postMessage({ type: 'stop' }); } catch { /* gone */ }
+      try { mic.source.disconnect(); mic.node.disconnect(); mic.sink.disconnect(); } catch { /* gone */ }
+      if (mic.ownStream) mic.stream.getTracks().forEach((t) => t.stop());
+      if (mic.cap !== ctx) mic.cap.close().catch(() => {});
+      mic = null;
+    }
+    micPromise = null;
   }
 
   /** Call from a click handler (e.g. Start): lets audio play without further clicks. */
@@ -904,10 +980,15 @@ export function createAudio(options = {}) {
         throw codeError(globalThis.isSecureContext === false ? 'insecure' : 'mic_unsupported',
           'No microphone access here (needs https or localhost)');
       }
+      const base = { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 };
+      const ask = (id) => md.getUserMedia({ audio: id ? { ...base, deviceId: { exact: id } } : base });
       try {
-        s = await md.getUserMedia({
-          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
-        });
+        try { s = await ask(inputId); } catch (e) {
+          // The chosen mic is gone (headset unplugged, Bluetooth off): the system default instead.
+          if (!inputId || !(e.name === 'NotFoundError' || e.name === 'OverconstrainedError')) throw e;
+          emit('device', { kind: 'input', fallback: true, wanted: inputId, message: e.message || String(e) });
+          s = await ask('');
+        }
       } catch (e) {
         const code = e.name === 'NotAllowedError' || e.name === 'SecurityError' ? 'mic_denied'
           : e.name === 'NotFoundError' || e.name === 'OverconstrainedError' ? 'mic_missing' : 'mic_error';
@@ -953,9 +1034,18 @@ export function createAudio(options = {}) {
     if (cap !== c && cap.state === 'suspended') await cap.resume().catch(() => {});
 
     const track = s.getAudioTracks()[0];
-    if (track) track.addEventListener('ended', () => emit('error', codeError('mic_lost', 'The microphone stopped')));
-    mic = { stream: s, source, node, sink, cap, kind, ownStream: !stream };
-    return { kind, inputRate: cap.sampleRate, label: (track && track.label) || '' };
+    const settings = (track && track.getSettings && track.getSettings()) || {};
+    const info = { kind, inputRate: cap.sampleRate, label: (track && track.label) || '', deviceId: settings.deviceId || '', groupId: settings.groupId || '' };
+    if (track) {
+      track.addEventListener('ended', () => {
+        // Unplugged mid-exam: forget this stream, so the next listen() opens a mic again.
+        if (mic && mic.stream === s) dropMic();
+        emit('error', codeError('mic_lost', 'The microphone stopped'));
+      });
+    }
+    mic = { stream: s, source, node, sink, cap, kind, ownStream: !stream, info };
+    emit('device', { kind: 'input', label: info.label, deviceId: info.deviceId, groupId: info.groupId });
+    return info;
   }
 
   // ---- listening
@@ -1382,14 +1472,7 @@ export function createAudio(options = {}) {
     vad.disarm();
     dropTurn();
     clearTimeout(reopenTimer);
-    if (mic) {
-      try { mic.node.port && mic.node.port.postMessage({ type: 'stop' }); } catch { /* gone */ }
-      try { mic.source.disconnect(); mic.node.disconnect(); mic.sink.disconnect(); } catch { /* gone */ }
-      if (mic.ownStream) mic.stream.getTracks().forEach((t) => t.stop());
-      if (mic.cap !== ctx) mic.cap.close().catch(() => {});
-      mic = null;
-    }
-    micPromise = null;
+    dropMic();
     if (ctx && ctx.close) ctx.close().catch(() => {});
     ctx = null;
     master = null;
@@ -1398,12 +1481,14 @@ export function createAudio(options = {}) {
   return {
     init, unlock, calibrate, listen, mute, startNow, endNow, feed,
     pauseTurn, resumeTurn, sendTurn, dropSegment, discardTurn, holdTone, markTurn,
-    playWav, beep, startTicking, stopTicking, stopPlayback, hold, enqueue, setVolume, close,
+    playWav, beep, startTicking, stopTicking, stopPlayback, hold, enqueue, setVolume, close, setInput, setOutput,
     on, encodeWav,
     vad,
     get state() {
       return {
         micReady: !!mic, micKind: mic ? mic.kind : null, context: ctx ? ctx.state : 'none',
+        micLabel: mic ? mic.info.label : '', micDeviceId: mic ? mic.info.deviceId : '', micGroupId: mic ? mic.info.groupId : '',
+        inputId, outputId,
         armed: vad.armed, mode: vad.mode, speaking: vad.speaking, gated: isGated(), playing: !!current,
         queued: queue.length, floorDb: vad.floorDb, noisy: vad.noisy, micOpen,
         // key mode: the open sentence, or null

@@ -1,0 +1,67 @@
+{
+ "id": "n_noisy_key_confirm",
+ "title": "Key mode, loud room (babble + pink noise at 5 dB SNR from the start): she confirms every read-back by holding Space; commands still by voice",
+ "setup": {
+  "student": "Meena",
+  "paper": "science-hi",
+  "minutes": 30,
+  "extra": 0,
+  "lang": "hi",
+  "turnMode": "key"
+ },
+ "voice": "hi",
+ "room": {
+  "noise": {
+   "bed": "mix",
+   "snr_db": 5
+  },
+  "echo_db": -10,
+  "echo_delay_ms": 50
+ },
+ "steps": [
+  {
+   "do": "practice",
+   "name": "मेरा नाम मीना है",
+   "command": "कलम, कितना टाइम बचा",
+   "command_alts": [
+    "कलम, मदद"
+   ],
+   "expect_cmd": "time"
+  },
+  {
+   "do": "answer",
+   "text": "प्रकाश संश्लेषण में पौधे सूरज की रोशनी से अपना खाना बनाते हैं"
+  },
+  {
+   "do": "command",
+   "text": "कलम, अगला सवाल",
+   "alts": [
+    "कलम, नेक्स्ट सवाल",
+    "कलम, सवाल दो"
+   ],
+   "expect": "next"
+  },
+  {
+   "do": "answer",
+   "text": "मानव हृदय में चार कक्ष होते हैं"
+  },
+  {
+   "do": "finish",
+   "text": "कलम, एग्ज़ाम ख़त्म",
+   "alts": [
+    "कलम, एग्ज़ाम ख़त्म करो",
+    "कलम, परीक्षा समाप्त"
+   ],
+   "expect": "finish",
+   "confirm": "yes"
+  }
+ ],
+ "expect": {
+  "lines_per_q": {
+   "1": 1,
+   "2": 1
+  },
+  "finished_reason": "student"
+ },
+ "confirm_by": "key"
+}

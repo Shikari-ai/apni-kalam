@@ -471,6 +471,7 @@ class Student:
                 "speed": float(speed if speed is not None else self.speed), "key": None, "state": s.get("state"), "q": s.get("q"),
                 "log_from": len(self.log), "stt_from": len(self.stt_entries()), "ev_from": len(self.events), "parts": [],
                 "pauses": [], "sentence": True}
+        turn["log0"] = len(self.log)        # where this sentence starts in the app log
         if expect:
             turn["expect"] = expect
         self.utts.append(turn)
@@ -506,6 +507,9 @@ class Student:
             rec = self.forget_to_send(turn)
             turn["forgot"] = rec
             turn["sent_at"] = rec.get("sent_at")
+        elif via == "voice" and kind == "command" and self.wait_log(turn["log0"], ("turn_sent",), 4):
+            turn["sent_at"] = now_ms()          # a command on its own goes by itself (2026-11-29): no "likho"
+            turn["send_via"] = "voice_auto"
         elif via == "voice":
             rec = self.voice_control("send", why=intent)
             turn["voice_send"] = rec
@@ -666,6 +670,12 @@ class Student:
             last = getattr(self, "_last_reply", None)
             attempt = last[2] + 1 if last and last[0] == ctx and last[1] == yes else 0
         self._last_reply = (ctx, yes, attempt)
+        # Noisy room in key mode: she confirms by holding Space (core.js onKeyHold), the one reply
+        # the noise cannot garble. "galat" is still spoken. Scenario option "confirm_by": "key".
+        if yes and self.key_mode and self.sc.get("confirm_by") == "key":
+            k = self.press(self.hold_press_ms, "hold")
+            k["why"] = "yes by key" + (": " + why if why else "")
+            return k
         voice = voice or self.voice
         lst = self.phrases["yes" if yes else "no"] if voice == self.voice else PHRASES[voice]["yes" if yes else "no"]
         text = lst[attempt % len(lst)]
@@ -883,7 +893,8 @@ class Student:
                 alt = texts[res["tries"]]
                 if res["tries"]:
                     self.retries += 1
-                u = self.speak_sentence(alt["text"], "command", voice=alt.get("voice"), intent="command:" + expect, expect=expect)
+                u = self.speak_sentence(alt["text"], "command", voice=alt.get("voice"), intent="command:" + expect, expect=expect,
+                                        step={"send": st["send"]} if st.get("send") else None)   # "forget": no key, no "likho"
                 res["tries"] += 1
                 mine.append(u)
                 res["heard"].append((u.get("stt") or {}).get("text"))
@@ -1015,6 +1026,8 @@ def set_room(page, noise, echo):
 
 
 def fill_setup(page, setup: dict):
+    # Advanced options may sit in a collapsed <details>: open every one so each field can be filled.
+    page.evaluate("() => document.querySelectorAll('#setup details').forEach((d) => { d.open = true; })")
     page.fill("#student", setup.get("student", "Student"))
     page.select_option("#paper", setup["paper"])
     page.fill("#minutes", str(setup.get("minutes", 30)))
@@ -1044,9 +1057,12 @@ def invigilator_end(page, stu: Student | None, why: str):
         page.keyboard.press("Escape")
         page.wait_for_selector("#end-btn", state="visible", timeout=5000)
         page.click("#end-btn")
+        # The pause dialog asks a second time ("Yes, end exam and show the answer sheet").
+        page.wait_for_selector("#end-yes", state="visible", timeout=5000)
+        page.click("#end-yes")
     except Exception:
         try:
-            page.evaluate("() => { const b = document.getElementById('end-btn'); b && b.click(); }")
+            page.evaluate("() => { for (const id of ['end-btn', 'end-yes']) { const b = document.getElementById(id); b && b.click(); } }")
         except Exception:
             pass
 
@@ -1205,6 +1221,7 @@ def compute_metrics(stu: Student, sheet: dict) -> dict:
     m["max_clips"] = [e["data"].get("text") or "(dropped)" for _, e in stt_all if e["data"].get("end") == "max"]
     plays = [e for e in ev if e["type"] == "app_play" and e.get("text")]
     m["app_speech"] = {"count": len(plays), "seconds": round(sum((e.get("dur") or 0) for e in plays) / 1000, 1)}
+    m["app_said"] = [e["text"] for e in plays]          # every line the app spoke, in order
     # echo hits: anything the ear heard that is the app's own prompt. Only prompts spoken
     # BEFORE the audio was captured can leak into it (for a key-mode sentence: up to its send).
     saved_clips = {l.get("clip_id") for l in (sheet.get("server_lines") or stu.snap.get("lines") or [])}
@@ -1448,6 +1465,15 @@ def main() -> int:
             page.on("pageerror", lambda e: page_errors.append(str(e)[:500]))
             page.on("dialog", lambda d: d.accept())
 
+            # A teacher-made paper (teacher.html): made through the real API before the page loads,
+            # so it is in the paper list like any paper a teacher saved.
+            if (sc.get("setup") or {}).get("create_paper"):
+                req = urllib.request.Request(f"{args.base}/api/papers", method="POST",
+                                             data=json.dumps(sc["setup"]["create_paper"], ensure_ascii=False).encode("utf-8"),
+                                             headers={"Content-Type": "application/json"})
+                with urllib.request.urlopen(req, timeout=20) as resp:
+                    sc["setup"]["paper"] = json.load(resp)["id"]
+                result["paper_created"] = sc["setup"]["paper"]
             params = sc.get("url_params", "debug=1")
             page.goto(f"{args.base}/?{params}")
             page.wait_for_function("() => window.kalamDebug && window.__student && document.querySelectorAll('#paper option').length > 1", timeout=30000)
@@ -1524,6 +1550,12 @@ def main() -> int:
             if not (out / "exam.png").exists():
                 page.screenshot(path=str(out / "exam.png"))
             sheet = sheet_checks(page, sid, args.base, out, sc.get("expect", {}).get("lines_per_q", {}))
+            if result.get("paper_created"):        # leave no test paper in the teacher's list
+                try:
+                    urllib.request.urlopen(urllib.request.Request(
+                        f"{args.base}/api/papers/{result['paper_created']}", method="DELETE"), timeout=10).read()
+                except Exception as e:
+                    result["paper_cleanup_error"] = str(e)[:200]
             stu.poll()
             result["sheet"] = sheet
             result["session_id"] = sid
@@ -1591,6 +1623,9 @@ def verdict(sc: dict, r: dict) -> tuple[bool, list[str]]:
             why.append("clicking a line did not play her sentence and her reply")
         if sh.get("chain_ok") is False:
             why.append("server hash chain check failed")
+    for needle in ex.get("app_said") or []:          # lines she must have heard (e.g. a question's marks)
+        if not any(needle in t for t in (r.get("metrics") or {}).get("app_said") or []):
+            why.append(f"the app never said {needle!r}")
     if ex.get("finished_reason") and r.get("finished_reason") != ex["finished_reason"]:
         why.append(f"finished by {r.get('finished_reason')}, expected {ex['finished_reason']}")
     for st in r.get("steps") or []:

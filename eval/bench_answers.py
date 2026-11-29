@@ -86,8 +86,13 @@ def main():
                 secs.append(time.perf_counter() - t0)
                 counts.append(textnorm.compare(v["text"], hyp))
             r = textnorm.rates(counts)
+            by = {}
+            for lang in ("hi", "en"):
+                idx = [i for i, (v, _a, _q) in enumerate(clips) if ("en" if v["voice"].startswith("en") else "hi") == lang]
+                rl = textnorm.rates([counts[i] for i in idx])
+                by[lang] = {"n": len(idx), "wer_folded": rl["wer_folded"], "wer_strict": rl["wer_strict"]}
             row = {"threads": th, "beam": beam, "hint": hint, "wer_folded": r["wer_folded"], "wer_strict": r["wer_strict"],
-                   "median_s": round(statistics.median(secs), 2), "max_s": round(max(secs), 2)}
+                   "median_s": round(statistics.median(secs), 2), "max_s": round(max(secs), 2), "by_lang": by}
             rows.append(row)
             print(json.dumps(row), flush=True)
         del model

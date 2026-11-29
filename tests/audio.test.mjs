@@ -184,7 +184,11 @@ test('an utterance is capped at 30 s', () => {
   const vad = createVad();
   vad.setFloor(-55);
   vad.arm();
-  const ev = run(vad, tone(31000, -25));
+  // speech-like: words with short gaps at the room level (a perfectly steady 31 s tone is the
+  // room, not her: the louder-room check drops it)
+  const words = [];
+  for (let i = 0; i < 100; i++) words.push(tone(220, -25), noise(100, -55, i));
+  const ev = run(vad, cat(...words));
   const ends = ofType(ev, 'end');
   assert.equal(ends.length, 1);
   assert.equal(ends[0].reason, 'max');
@@ -972,6 +976,9 @@ test('backoff, normalizeResult and status pills', () => {
   assert.equal(n.dropped, false);
   assert.equal(n.no_speech_prob, 0);
   assert.deepEqual(normalizeResult(null).words, []);
+  // Regression (2026-11-28): the command double-check reaches the app (it was dropped here).
+  assert.equal(normalizeResult({ text: 'अगला सवाल', alt_text: 'कलम, अगला सवाल।' }).alt_text, 'कलम, अगला सवाल।');
+  assert.equal('alt_text' in normalizeResult({ text: 'x' }), false);
 
   const base = { checked: true, server: true, stt: { kind: 'server', ready: true }, tts: { kind: 'server', engine: 'piper', hindi: 'ready', english: 'fallback' } };
   assert.deepEqual(statusPills(base, 'hi').map((p) => p.text), ['Offline ear: ready', 'Voice: Hindi ready', 'Internet: not needed']);
@@ -1092,4 +1099,125 @@ test('server TTS plays through the audio queue, caches, and falls back on 503', 
   assert.equal(tts.kind, 'server');
   globalThis.fetch = realFetch;
   stopHealthPolling();
+});
+
+// Regression (GPU e2e d_, 2026-11-28): the room got 10 dB louder while the app listened for her
+// reply; the floor was frozen during the "utterance" the noise had started, so it ran 30 s and
+// swallowed her "सही है" twice.
+test('VAD: the room gets louder while she is silent: the noise is dropped, her reply is heard', () => {
+  const vad = createVad();
+  vad.calibrate(500);
+  run(vad, noise(600, -55));
+  vad.arm({ mode: 'reply', maxMs: 8000 });
+  const ev = run(vad, cat(noise(500, -55, 2), noise(5000, -30, 3), tone(800, -15), noise(2000, -30, 4)));
+  const louder = ofType(ev, 'louder');
+  assert.equal(louder.length, 1);
+  assert.equal(louder[0].discarded, true, 'nothing she said: the noise utterance is dropped');
+  near(louder[0].floorDb, -30, 2, 'floor moved up to the louder room');
+  const ends = ofType(ev, 'end');
+  assert.equal(ends.length, 1, 'exactly one utterance: her reply');
+  assert.equal(ends[0].reason, 'silence');
+  near(ends[0].speechMs, 800, 60, 'her reply, not the room');
+});
+
+test('VAD: the room gets louder while she speaks: her utterance is kept and still ends', () => {
+  const vad = createVad();
+  vad.calibrate(500);
+  run(vad, noise(600, -55));
+  vad.arm({ mode: 'answer' });
+  const ev = run(vad, cat(noise(400, -55, 2), tone(1000, -15), noise(6000, -30, 3)));
+  const louder = ofType(ev, 'louder');
+  assert.equal(louder.length, 1);
+  assert.equal(louder[0].discarded, false, 'she spoke above the new room: kept');
+  const ends = ofType(ev, 'end');
+  assert.equal(ends.length, 1);
+  assert.equal(ends[0].reason, 'silence', 'ends on quiet, not at the 30 s cap');
+  assert.ok(ends[0].totalMs < 6500, `ended within seconds, got ${ends[0].totalMs} ms`);
+});
+
+test('VAD: a long answer in a steady room is never cut by the louder-room check', () => {
+  const vad = createVad();
+  vad.calibrate(500);
+  run(vad, noise(600, -55));
+  vad.arm({ mode: 'answer' });
+  const words = [];
+  for (let i = 0; i < 30; i++) words.push(tone(220, -25, 250 + (i % 5) * 20), noise(110, -55, 10 + i));  // ~10 s of speech
+  const ev = run(vad, cat(...words, noise(2000, -55, 99)));
+  assert.equal(ofType(ev, 'louder').length, 0);
+  const ends = ofType(ev, 'end');
+  assert.equal(ends.length, 1);
+  assert.equal(ends[0].reason, 'silence');
+  near(ends[0].speechMs, 30 * 330 - 110, 80, 'the whole answer in one utterance');
+});
+
+test('VAD: an utterance that hits its cap re-measures the room at once', () => {
+  const vad = createVad();
+  vad.calibrate(500);
+  run(vad, noise(600, -55));
+  vad.arm({ mode: 'reply', maxMs: 2000 });
+  // She speaks on and on in a room that got louder (gaps at -40 dB): runs to the 2 s cap.
+  const ev = run(vad, cat(noise(100, -55, 2), ...Array.from({ length: 16 }, (_, i) => (i % 2 ? noise(200, -40, i) : tone(200, -22)))));
+  const ends = ofType(ev, 'end');
+  assert.equal(ends.length, 1);
+  assert.equal(ends[0].reason, 'max');
+  assert.ok(vad.floorDb > -45, `floor re-measured after the cap, got ${vad.floorDb}`);
+});
+
+// ---------------------------------------------------------------------------
+// Microphone / speaker choice (a headset is best): exact device, fallback, switch, unplug
+// ---------------------------------------------------------------------------
+test('createAudio: opens the chosen mic, falls back to the default, switches, recovers from unplug', async () => {
+  class Track { constructor(id) { this.id = id; this.label = id === '' ? 'Default - Microphone Array' : `Headset ${id}`; this.stopped = false; this.ls = []; }
+    getSettings() { return { deviceId: this.id || 'default', groupId: 'g-' + this.id }; }
+    addEventListener(t, fn) { if (t === 'ended') this.ls.push(fn); } stop() { this.stopped = true; } end() { this.ls.forEach((f) => f()); } }
+  const asked = [];
+  const tracks = [];
+  const present = new Set(['', 'usb-2']);            // 'headset-1' is not plugged in
+  const md = { getUserMedia: async (c) => {
+    const id = c.audio.deviceId?.exact ?? '';
+    asked.push(id);
+    if (!present.has(id)) { const e = new Error('no such device'); e.name = 'OverconstrainedError'; throw e; }
+    const t = new Track(id); tracks.push(t);
+    return { getAudioTracks: () => [t], getTracks: () => [t] };
+  } };
+  const oldNav = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', { value: { mediaDevices: md }, configurable: true, writable: true });
+  class MicCtx extends FakeCtx {
+    constructor() { super(); this.audioWorklet = { addModule: async () => { throw new Error('no worklet in node'); } }; this.sinks = []; }
+    createMediaStreamSource() { return new FakeNode(); }
+    createScriptProcessor() { return new FakeNode(); }
+    async setSinkId(id) { this.sinks.push(id); }
+  }
+  let ctxMade = null;
+  const events = [];
+  const errors = [];
+  try {
+    const audio = createAudio({ createContext: () => (ctxMade = new MicCtx()), inputDeviceId: 'headset-1', outputDeviceId: 'spk-9', onError: (e) => errors.push(e.code) });
+    audio.on('device', (d) => events.push(d));
+    const info = await audio.init();
+    assert.deepEqual(asked, ['headset-1', ''], 'the missing headset, then the system default');
+    assert.ok(events.some((d) => d.kind === 'input' && d.fallback), 'the fallback is reported');
+    assert.equal(info.label, 'Default - Microphone Array');
+    assert.deepEqual(ctxMade.sinks, ['spk-9'], "Kalam's voice goes to the chosen speaker");
+
+    // switching while open: the old stream stops, the new device is asked for exactly
+    const info2 = await audio.setInput('usb-2');
+    assert.equal(asked.at(-1), 'usb-2');
+    assert.ok(tracks[0].stopped, 'the old mic is released');
+    assert.equal(info2.label, 'Headset usb-2');
+    assert.equal(audio.state.micLabel, 'Headset usb-2');
+
+    // unplugged mid-exam: mic_lost, and the next init opens a mic again (the default if it is gone)
+    present.delete('usb-2');
+    tracks.at(-1).end();
+    assert.ok(errors.includes('mic_lost'));
+    assert.equal(audio.state.micReady, false);
+    const info3 = await audio.init();
+    assert.equal(info3.label, 'Default - Microphone Array');
+    await audio.setOutput('');
+    assert.equal(ctxMade.sinks.at(-1), '', 'back to the default speaker');
+    audio.close();
+  } finally {
+    if (oldNav) Object.defineProperty(globalThis, 'navigator', oldNav); else delete globalThis.navigator;
+  }
 });

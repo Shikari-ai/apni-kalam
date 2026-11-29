@@ -1,0 +1,23 @@
+[
+ {
+  "threads": 4,
+  "beam": 5,
+  "hint": "question",
+  "wer_folded": 0.084,
+  "wer_strict": 0.145,
+  "median_s": 0.44,
+  "max_s": 0.74,
+  "by_lang": {
+   "hi": {
+    "n": 21,
+    "wer_folded": 0.098,
+    "wer_strict": 0.182
+   },
+   "en": {
+    "n": 5,
+    "wer_folded": 0.043,
+    "wer_strict": 0.043
+   }
+  }
+ }
+]

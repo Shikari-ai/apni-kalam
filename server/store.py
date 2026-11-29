@@ -128,11 +128,11 @@ class Store:
         return self._dir(sid) is not None
 
     def create_session(self, student: str, paper_id: str, minutes: int, extra: int,
-                       lang: str, paper: dict | None = None) -> dict:
+                       lang: str, paper: dict | None = None, roll: str = "") -> dict:
         now = time.time()
         sid = datetime.now().strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(3)
         session = {
-            "id": sid, "student": student, "paper_id": paper_id, "minutes": minutes,
+            "id": sid, "student": student, "roll": (roll or "").strip()[:40], "paper_id": paper_id, "minutes": minutes,
             "extra": extra, "lang": lang, "paper": paper,
             "created": datetime.fromtimestamp(now, timezone.utc).isoformat(timespec="seconds"),
             "created_ts": int(now * 1000),
@@ -142,6 +142,23 @@ class Store:
         _write_atomic(d / "session.json", json.dumps(session, ensure_ascii=False, indent=1).encode("utf-8"))
         self.append_event(sid, "session", session)   # binds the record into the chain
         return session
+
+    def name_from_voice(self, sid: str, name) -> bool:
+        """Student mode: the name she said (and confirmed) in practice goes on her answer book,
+        but only when nobody typed one at setup. The event itself is in the log either way."""
+        d = self._dir(sid)
+        name = " ".join(str(name or "").split())[:200]
+        if d is None or not name:
+            return False
+        with self._lock:
+            f = d / "session.json"
+            session = json.loads(f.read_text("utf-8"))
+            if (session.get("student") or "").strip() not in ("", "Student"):
+                return False
+            session["student"] = name
+            session["student_from"] = "voice"
+            _write_atomic(f, json.dumps(session, ensure_ascii=False, indent=1).encode("utf-8"))
+        return True
 
     def get_session(self, sid: str) -> dict | None:
         d = self._dir(sid)

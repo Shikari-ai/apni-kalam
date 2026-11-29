@@ -1,0 +1,1346 @@
+[
+ {
+  "file": "piper_hi_f_0_000.wav",
+  "voice": "piper_hi_f",
+  "label": "0",
+  "word": "शून्य",
+  "speed": 0.85
+ },
+ {
+  "file": "piper_hi_f_1_001.wav",
+  "voice": "piper_hi_f",
+  "label": "1",
+  "word": "एक",
+  "speed": 0.85
+ },
+ {
+  "file": "piper_hi_f_2_002.wav",
+  "voice": "piper_hi_f",
+  "label": "2",
+  "word": "दो",
+  "speed": 0.85
+ },
+ {
+  "file": "piper_hi_f_3_003.wav",
+  "voice": "piper_hi_f",
+  "label": "3",
+  "word": "तीन",
+  "speed": 0.85
+ },
+ {
+  "file": "piper_hi_f_4_004.wav",
+  "voice": "piper_hi_f",
+  "label": "4",
+  "word": "चार",
+  "speed": 0.85
+ },
+ {
+  "file": "piper_hi_f_5_005.wav",
+  "voice": "piper_hi_f",
+  "label": "5",
+  "word": "पाँच",
+  "speed": 0.85
+ },
+ {
+  "file": "piper_hi_f_6_006.wav",
+  "voice": "piper_hi_f",
+  "label": "6",
+  "word": "छह",
+  "speed": 0.85
+ },
+ {
+  "file": "piper_hi_f_7_007.wav",
+  "voice": "piper_hi_f",
+  "label": "7",
+  "word": "सात",
+  "speed": 0.85
+ },
+ {
+  "file": "piper_hi_f_8_008.wav",
+  "voice": "piper_hi_f",
+  "label": "8",
+  "word": "आठ",
+  "speed": 0.85
+ },
+ {
+  "file": "piper_hi_f_9_009.wav",
+  "voice": "piper_hi_f",
+  "label": "9",
+  "word": "नौ",
+  "speed": 0.85
+ },
+ {
+  "file": "piper_hi_f_undo_010.wav",
+  "voice": "piper_hi_f",
+  "label": "undo",
+  "word": "गलत",
+  "speed": 0.85
+ },
+ {
+  "file": "piper_hi_f_0_011.wav",
+  "voice": "piper_hi_f",
+  "label": "0",
+  "word": "शून्य",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_hi_f_1_012.wav",
+  "voice": "piper_hi_f",
+  "label": "1",
+  "word": "एक",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_hi_f_2_013.wav",
+  "voice": "piper_hi_f",
+  "label": "2",
+  "word": "दो",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_hi_f_3_014.wav",
+  "voice": "piper_hi_f",
+  "label": "3",
+  "word": "तीन",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_hi_f_4_015.wav",
+  "voice": "piper_hi_f",
+  "label": "4",
+  "word": "चार",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_hi_f_5_016.wav",
+  "voice": "piper_hi_f",
+  "label": "5",
+  "word": "पाँच",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_hi_f_6_017.wav",
+  "voice": "piper_hi_f",
+  "label": "6",
+  "word": "छह",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_hi_f_7_018.wav",
+  "voice": "piper_hi_f",
+  "label": "7",
+  "word": "सात",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_hi_f_8_019.wav",
+  "voice": "piper_hi_f",
+  "label": "8",
+  "word": "आठ",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_hi_f_9_020.wav",
+  "voice": "piper_hi_f",
+  "label": "9",
+  "word": "नौ",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_hi_f_undo_021.wav",
+  "voice": "piper_hi_f",
+  "label": "undo",
+  "word": "गलत",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_hi_f_0_022.wav",
+  "voice": "piper_hi_f",
+  "label": "0",
+  "word": "शून्य",
+  "speed": 1.2
+ },
+ {
+  "file": "piper_hi_f_1_023.wav",
+  "voice": "piper_hi_f",
+  "label": "1",
+  "word": "एक",
+  "speed": 1.2
+ },
+ {
+  "file": "piper_hi_f_2_024.wav",
+  "voice": "piper_hi_f",
+  "label": "2",
+  "word": "दो",
+  "speed": 1.2
+ },
+ {
+  "file": "piper_hi_f_3_025.wav",
+  "voice": "piper_hi_f",
+  "label": "3",
+  "word": "तीन",
+  "speed": 1.2
+ },
+ {
+  "file": "piper_hi_f_4_026.wav",
+  "voice": "piper_hi_f",
+  "label": "4",
+  "word": "चार",
+  "speed": 1.2
+ },
+ {
+  "file": "piper_hi_f_5_027.wav",
+  "voice": "piper_hi_f",
+  "label": "5",
+  "word": "पाँच",
+  "speed": 1.2
+ },
+ {
+  "file": "piper_hi_f_6_028.wav",
+  "voice": "piper_hi_f",
+  "label": "6",
+  "word": "छह",
+  "speed": 1.2
+ },
+ {
+  "file": "piper_hi_f_7_029.wav",
+  "voice": "piper_hi_f",
+  "label": "7",
+  "word": "सात",
+  "speed": 1.2
+ },
+ {
+  "file": "piper_hi_f_8_030.wav",
+  "voice": "piper_hi_f",
+  "label": "8",
+  "word": "आठ",
+  "speed": 1.2
+ },
+ {
+  "file": "piper_hi_f_9_031.wav",
+  "voice": "piper_hi_f",
+  "label": "9",
+  "word": "नौ",
+  "speed": 1.2
+ },
+ {
+  "file": "piper_hi_f_undo_032.wav",
+  "voice": "piper_hi_f",
+  "label": "undo",
+  "word": "गलत",
+  "speed": 1.2
+ },
+ {
+  "file": "piper_hi_f_0_033.wav",
+  "voice": "piper_hi_f",
+  "label": "0",
+  "word": "ज़ीरो",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_hi_f_1_034.wav",
+  "voice": "piper_hi_f",
+  "label": "1",
+  "word": "वन",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_hi_f_2_035.wav",
+  "voice": "piper_hi_f",
+  "label": "2",
+  "word": "टू",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_hi_f_3_036.wav",
+  "voice": "piper_hi_f",
+  "label": "3",
+  "word": "थ्री",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_hi_f_4_037.wav",
+  "voice": "piper_hi_f",
+  "label": "4",
+  "word": "फ़ोर",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_hi_f_5_038.wav",
+  "voice": "piper_hi_f",
+  "label": "5",
+  "word": "फ़ाइव",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_hi_f_6_039.wav",
+  "voice": "piper_hi_f",
+  "label": "6",
+  "word": "सिक्स",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_hi_f_7_040.wav",
+  "voice": "piper_hi_f",
+  "label": "7",
+  "word": "सेवन",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_hi_f_8_041.wav",
+  "voice": "piper_hi_f",
+  "label": "8",
+  "word": "एट",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_hi_f_9_042.wav",
+  "voice": "piper_hi_f",
+  "label": "9",
+  "word": "नाइन",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_hi_m_0_043.wav",
+  "voice": "piper_hi_m",
+  "label": "0",
+  "word": "शून्य",
+  "speed": 0.85
+ },
+ {
+  "file": "piper_hi_m_1_044.wav",
+  "voice": "piper_hi_m",
+  "label": "1",
+  "word": "एक",
+  "speed": 0.85
+ },
+ {
+  "file": "piper_hi_m_2_045.wav",
+  "voice": "piper_hi_m",
+  "label": "2",
+  "word": "दो",
+  "speed": 0.85
+ },
+ {
+  "file": "piper_hi_m_3_046.wav",
+  "voice": "piper_hi_m",
+  "label": "3",
+  "word": "तीन",
+  "speed": 0.85
+ },
+ {
+  "file": "piper_hi_m_4_047.wav",
+  "voice": "piper_hi_m",
+  "label": "4",
+  "word": "चार",
+  "speed": 0.85
+ },
+ {
+  "file": "piper_hi_m_5_048.wav",
+  "voice": "piper_hi_m",
+  "label": "5",
+  "word": "पाँच",
+  "speed": 0.85
+ },
+ {
+  "file": "piper_hi_m_6_049.wav",
+  "voice": "piper_hi_m",
+  "label": "6",
+  "word": "छह",
+  "speed": 0.85
+ },
+ {
+  "file": "piper_hi_m_7_050.wav",
+  "voice": "piper_hi_m",
+  "label": "7",
+  "word": "सात",
+  "speed": 0.85
+ },
+ {
+  "file": "piper_hi_m_8_051.wav",
+  "voice": "piper_hi_m",
+  "label": "8",
+  "word": "आठ",
+  "speed": 0.85
+ },
+ {
+  "file": "piper_hi_m_9_052.wav",
+  "voice": "piper_hi_m",
+  "label": "9",
+  "word": "नौ",
+  "speed": 0.85
+ },
+ {
+  "file": "piper_hi_m_undo_053.wav",
+  "voice": "piper_hi_m",
+  "label": "undo",
+  "word": "गलत",
+  "speed": 0.85
+ },
+ {
+  "file": "piper_hi_m_0_054.wav",
+  "voice": "piper_hi_m",
+  "label": "0",
+  "word": "शून्य",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_hi_m_1_055.wav",
+  "voice": "piper_hi_m",
+  "label": "1",
+  "word": "एक",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_hi_m_2_056.wav",
+  "voice": "piper_hi_m",
+  "label": "2",
+  "word": "दो",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_hi_m_3_057.wav",
+  "voice": "piper_hi_m",
+  "label": "3",
+  "word": "तीन",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_hi_m_4_058.wav",
+  "voice": "piper_hi_m",
+  "label": "4",
+  "word": "चार",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_hi_m_5_059.wav",
+  "voice": "piper_hi_m",
+  "label": "5",
+  "word": "पाँच",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_hi_m_6_060.wav",
+  "voice": "piper_hi_m",
+  "label": "6",
+  "word": "छह",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_hi_m_7_061.wav",
+  "voice": "piper_hi_m",
+  "label": "7",
+  "word": "सात",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_hi_m_8_062.wav",
+  "voice": "piper_hi_m",
+  "label": "8",
+  "word": "आठ",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_hi_m_9_063.wav",
+  "voice": "piper_hi_m",
+  "label": "9",
+  "word": "नौ",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_hi_m_undo_064.wav",
+  "voice": "piper_hi_m",
+  "label": "undo",
+  "word": "गलत",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_hi_m_0_065.wav",
+  "voice": "piper_hi_m",
+  "label": "0",
+  "word": "शून्य",
+  "speed": 1.2
+ },
+ {
+  "file": "piper_hi_m_1_066.wav",
+  "voice": "piper_hi_m",
+  "label": "1",
+  "word": "एक",
+  "speed": 1.2
+ },
+ {
+  "file": "piper_hi_m_2_067.wav",
+  "voice": "piper_hi_m",
+  "label": "2",
+  "word": "दो",
+  "speed": 1.2
+ },
+ {
+  "file": "piper_hi_m_3_068.wav",
+  "voice": "piper_hi_m",
+  "label": "3",
+  "word": "तीन",
+  "speed": 1.2
+ },
+ {
+  "file": "piper_hi_m_4_069.wav",
+  "voice": "piper_hi_m",
+  "label": "4",
+  "word": "चार",
+  "speed": 1.2
+ },
+ {
+  "file": "piper_hi_m_5_070.wav",
+  "voice": "piper_hi_m",
+  "label": "5",
+  "word": "पाँच",
+  "speed": 1.2
+ },
+ {
+  "file": "piper_hi_m_6_071.wav",
+  "voice": "piper_hi_m",
+  "label": "6",
+  "word": "छह",
+  "speed": 1.2
+ },
+ {
+  "file": "piper_hi_m_7_072.wav",
+  "voice": "piper_hi_m",
+  "label": "7",
+  "word": "सात",
+  "speed": 1.2
+ },
+ {
+  "file": "piper_hi_m_8_073.wav",
+  "voice": "piper_hi_m",
+  "label": "8",
+  "word": "आठ",
+  "speed": 1.2
+ },
+ {
+  "file": "piper_hi_m_9_074.wav",
+  "voice": "piper_hi_m",
+  "label": "9",
+  "word": "नौ",
+  "speed": 1.2
+ },
+ {
+  "file": "piper_hi_m_undo_075.wav",
+  "voice": "piper_hi_m",
+  "label": "undo",
+  "word": "गलत",
+  "speed": 1.2
+ },
+ {
+  "file": "piper_hi_m_0_076.wav",
+  "voice": "piper_hi_m",
+  "label": "0",
+  "word": "ज़ीरो",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_hi_m_1_077.wav",
+  "voice": "piper_hi_m",
+  "label": "1",
+  "word": "वन",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_hi_m_2_078.wav",
+  "voice": "piper_hi_m",
+  "label": "2",
+  "word": "टू",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_hi_m_3_079.wav",
+  "voice": "piper_hi_m",
+  "label": "3",
+  "word": "थ्री",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_hi_m_4_080.wav",
+  "voice": "piper_hi_m",
+  "label": "4",
+  "word": "फ़ोर",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_hi_m_5_081.wav",
+  "voice": "piper_hi_m",
+  "label": "5",
+  "word": "फ़ाइव",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_hi_m_6_082.wav",
+  "voice": "piper_hi_m",
+  "label": "6",
+  "word": "सिक्स",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_hi_m_7_083.wav",
+  "voice": "piper_hi_m",
+  "label": "7",
+  "word": "सेवन",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_hi_m_8_084.wav",
+  "voice": "piper_hi_m",
+  "label": "8",
+  "word": "एट",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_hi_m_9_085.wav",
+  "voice": "piper_hi_m",
+  "label": "9",
+  "word": "नाइन",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_en_f_0_086.wav",
+  "voice": "piper_en_f",
+  "label": "0",
+  "word": "zero",
+  "speed": 0.85
+ },
+ {
+  "file": "piper_en_f_1_087.wav",
+  "voice": "piper_en_f",
+  "label": "1",
+  "word": "one",
+  "speed": 0.85
+ },
+ {
+  "file": "piper_en_f_2_088.wav",
+  "voice": "piper_en_f",
+  "label": "2",
+  "word": "two",
+  "speed": 0.85
+ },
+ {
+  "file": "piper_en_f_3_089.wav",
+  "voice": "piper_en_f",
+  "label": "3",
+  "word": "three",
+  "speed": 0.85
+ },
+ {
+  "file": "piper_en_f_4_090.wav",
+  "voice": "piper_en_f",
+  "label": "4",
+  "word": "four",
+  "speed": 0.85
+ },
+ {
+  "file": "piper_en_f_5_091.wav",
+  "voice": "piper_en_f",
+  "label": "5",
+  "word": "five",
+  "speed": 0.85
+ },
+ {
+  "file": "piper_en_f_6_092.wav",
+  "voice": "piper_en_f",
+  "label": "6",
+  "word": "six",
+  "speed": 0.85
+ },
+ {
+  "file": "piper_en_f_7_093.wav",
+  "voice": "piper_en_f",
+  "label": "7",
+  "word": "seven",
+  "speed": 0.85
+ },
+ {
+  "file": "piper_en_f_8_094.wav",
+  "voice": "piper_en_f",
+  "label": "8",
+  "word": "eight",
+  "speed": 0.85
+ },
+ {
+  "file": "piper_en_f_9_095.wav",
+  "voice": "piper_en_f",
+  "label": "9",
+  "word": "nine",
+  "speed": 0.85
+ },
+ {
+  "file": "piper_en_f_0_096.wav",
+  "voice": "piper_en_f",
+  "label": "0",
+  "word": "zero",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_en_f_1_097.wav",
+  "voice": "piper_en_f",
+  "label": "1",
+  "word": "one",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_en_f_2_098.wav",
+  "voice": "piper_en_f",
+  "label": "2",
+  "word": "two",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_en_f_3_099.wav",
+  "voice": "piper_en_f",
+  "label": "3",
+  "word": "three",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_en_f_4_100.wav",
+  "voice": "piper_en_f",
+  "label": "4",
+  "word": "four",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_en_f_5_101.wav",
+  "voice": "piper_en_f",
+  "label": "5",
+  "word": "five",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_en_f_6_102.wav",
+  "voice": "piper_en_f",
+  "label": "6",
+  "word": "six",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_en_f_7_103.wav",
+  "voice": "piper_en_f",
+  "label": "7",
+  "word": "seven",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_en_f_8_104.wav",
+  "voice": "piper_en_f",
+  "label": "8",
+  "word": "eight",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_en_f_9_105.wav",
+  "voice": "piper_en_f",
+  "label": "9",
+  "word": "nine",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_en_f_0_106.wav",
+  "voice": "piper_en_f",
+  "label": "0",
+  "word": "zero",
+  "speed": 1.2
+ },
+ {
+  "file": "piper_en_f_1_107.wav",
+  "voice": "piper_en_f",
+  "label": "1",
+  "word": "one",
+  "speed": 1.2
+ },
+ {
+  "file": "piper_en_f_2_108.wav",
+  "voice": "piper_en_f",
+  "label": "2",
+  "word": "two",
+  "speed": 1.2
+ },
+ {
+  "file": "piper_en_f_3_109.wav",
+  "voice": "piper_en_f",
+  "label": "3",
+  "word": "three",
+  "speed": 1.2
+ },
+ {
+  "file": "piper_en_f_4_110.wav",
+  "voice": "piper_en_f",
+  "label": "4",
+  "word": "four",
+  "speed": 1.2
+ },
+ {
+  "file": "piper_en_f_5_111.wav",
+  "voice": "piper_en_f",
+  "label": "5",
+  "word": "five",
+  "speed": 1.2
+ },
+ {
+  "file": "piper_en_f_6_112.wav",
+  "voice": "piper_en_f",
+  "label": "6",
+  "word": "six",
+  "speed": 1.2
+ },
+ {
+  "file": "piper_en_f_7_113.wav",
+  "voice": "piper_en_f",
+  "label": "7",
+  "word": "seven",
+  "speed": 1.2
+ },
+ {
+  "file": "piper_en_f_8_114.wav",
+  "voice": "piper_en_f",
+  "label": "8",
+  "word": "eight",
+  "speed": 1.2
+ },
+ {
+  "file": "piper_en_f_9_115.wav",
+  "voice": "piper_en_f",
+  "label": "9",
+  "word": "nine",
+  "speed": 1.2
+ },
+ {
+  "file": "piper_en_f_undo_116.wav",
+  "voice": "piper_en_f",
+  "label": "undo",
+  "word": "wrong",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_en_m_0_117.wav",
+  "voice": "piper_en_m",
+  "label": "0",
+  "word": "zero",
+  "speed": 0.85
+ },
+ {
+  "file": "piper_en_m_1_118.wav",
+  "voice": "piper_en_m",
+  "label": "1",
+  "word": "one",
+  "speed": 0.85
+ },
+ {
+  "file": "piper_en_m_2_119.wav",
+  "voice": "piper_en_m",
+  "label": "2",
+  "word": "two",
+  "speed": 0.85
+ },
+ {
+  "file": "piper_en_m_3_120.wav",
+  "voice": "piper_en_m",
+  "label": "3",
+  "word": "three",
+  "speed": 0.85
+ },
+ {
+  "file": "piper_en_m_4_121.wav",
+  "voice": "piper_en_m",
+  "label": "4",
+  "word": "four",
+  "speed": 0.85
+ },
+ {
+  "file": "piper_en_m_5_122.wav",
+  "voice": "piper_en_m",
+  "label": "5",
+  "word": "five",
+  "speed": 0.85
+ },
+ {
+  "file": "piper_en_m_6_123.wav",
+  "voice": "piper_en_m",
+  "label": "6",
+  "word": "six",
+  "speed": 0.85
+ },
+ {
+  "file": "piper_en_m_7_124.wav",
+  "voice": "piper_en_m",
+  "label": "7",
+  "word": "seven",
+  "speed": 0.85
+ },
+ {
+  "file": "piper_en_m_8_125.wav",
+  "voice": "piper_en_m",
+  "label": "8",
+  "word": "eight",
+  "speed": 0.85
+ },
+ {
+  "file": "piper_en_m_9_126.wav",
+  "voice": "piper_en_m",
+  "label": "9",
+  "word": "nine",
+  "speed": 0.85
+ },
+ {
+  "file": "piper_en_m_0_127.wav",
+  "voice": "piper_en_m",
+  "label": "0",
+  "word": "zero",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_en_m_1_128.wav",
+  "voice": "piper_en_m",
+  "label": "1",
+  "word": "one",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_en_m_2_129.wav",
+  "voice": "piper_en_m",
+  "label": "2",
+  "word": "two",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_en_m_3_130.wav",
+  "voice": "piper_en_m",
+  "label": "3",
+  "word": "three",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_en_m_4_131.wav",
+  "voice": "piper_en_m",
+  "label": "4",
+  "word": "four",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_en_m_5_132.wav",
+  "voice": "piper_en_m",
+  "label": "5",
+  "word": "five",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_en_m_6_133.wav",
+  "voice": "piper_en_m",
+  "label": "6",
+  "word": "six",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_en_m_7_134.wav",
+  "voice": "piper_en_m",
+  "label": "7",
+  "word": "seven",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_en_m_8_135.wav",
+  "voice": "piper_en_m",
+  "label": "8",
+  "word": "eight",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_en_m_9_136.wav",
+  "voice": "piper_en_m",
+  "label": "9",
+  "word": "nine",
+  "speed": 1.0
+ },
+ {
+  "file": "piper_en_m_0_137.wav",
+  "voice": "piper_en_m",
+  "label": "0",
+  "word": "zero",
+  "speed": 1.2
+ },
+ {
+  "file": "piper_en_m_1_138.wav",
+  "voice": "piper_en_m",
+  "label": "1",
+  "word": "one",
+  "speed": 1.2
+ },
+ {
+  "file": "piper_en_m_2_139.wav",
+  "voice": "piper_en_m",
+  "label": "2",
+  "word": "two",
+  "speed": 1.2
+ },
+ {
+  "file": "piper_en_m_3_140.wav",
+  "voice": "piper_en_m",
+  "label": "3",
+  "word": "three",
+  "speed": 1.2
+ },
+ {
+  "file": "piper_en_m_4_141.wav",
+  "voice": "piper_en_m",
+  "label": "4",
+  "word": "four",
+  "speed": 1.2
+ },
+ {
+  "file": "piper_en_m_5_142.wav",
+  "voice": "piper_en_m",
+  "label": "5",
+  "word": "five",
+  "speed": 1.2
+ },
+ {
+  "file": "piper_en_m_6_143.wav",
+  "voice": "piper_en_m",
+  "label": "6",
+  "word": "six",
+  "speed": 1.2
+ },
+ {
+  "file": "piper_en_m_7_144.wav",
+  "voice": "piper_en_m",
+  "label": "7",
+  "word": "seven",
+  "speed": 1.2
+ },
+ {
+  "file": "piper_en_m_8_145.wav",
+  "voice": "piper_en_m",
+  "label": "8",
+  "word": "eight",
+  "speed": 1.2
+ },
+ {
+  "file": "piper_en_m_9_146.wav",
+  "voice": "piper_en_m",
+  "label": "9",
+  "word": "nine",
+  "speed": 1.2
+ },
+ {
+  "file": "piper_en_m_undo_147.wav",
+  "voice": "piper_en_m",
+  "label": "undo",
+  "word": "wrong",
+  "speed": 1.0
+ },
+ {
+  "file": "win_heera_0_148.wav",
+  "voice": "win_heera",
+  "label": "0",
+  "word": "en:0",
+  "speed": 1.0
+ },
+ {
+  "file": "win_heera_0_149.wav",
+  "voice": "win_heera",
+  "label": "0",
+  "word": "hi:0",
+  "speed": 1.0
+ },
+ {
+  "file": "win_heera_1_150.wav",
+  "voice": "win_heera",
+  "label": "1",
+  "word": "en:1",
+  "speed": 1.0
+ },
+ {
+  "file": "win_heera_1_151.wav",
+  "voice": "win_heera",
+  "label": "1",
+  "word": "hi:1",
+  "speed": 1.0
+ },
+ {
+  "file": "win_heera_2_152.wav",
+  "voice": "win_heera",
+  "label": "2",
+  "word": "en:2",
+  "speed": 1.0
+ },
+ {
+  "file": "win_heera_2_153.wav",
+  "voice": "win_heera",
+  "label": "2",
+  "word": "hi:2",
+  "speed": 1.0
+ },
+ {
+  "file": "win_heera_3_154.wav",
+  "voice": "win_heera",
+  "label": "3",
+  "word": "en:3",
+  "speed": 1.0
+ },
+ {
+  "file": "win_heera_3_155.wav",
+  "voice": "win_heera",
+  "label": "3",
+  "word": "hi:3",
+  "speed": 1.0
+ },
+ {
+  "file": "win_heera_4_156.wav",
+  "voice": "win_heera",
+  "label": "4",
+  "word": "en:4",
+  "speed": 1.0
+ },
+ {
+  "file": "win_heera_4_157.wav",
+  "voice": "win_heera",
+  "label": "4",
+  "word": "hi:4",
+  "speed": 1.0
+ },
+ {
+  "file": "win_heera_5_158.wav",
+  "voice": "win_heera",
+  "label": "5",
+  "word": "en:5",
+  "speed": 1.0
+ },
+ {
+  "file": "win_heera_5_159.wav",
+  "voice": "win_heera",
+  "label": "5",
+  "word": "hi:5",
+  "speed": 1.0
+ },
+ {
+  "file": "win_heera_6_160.wav",
+  "voice": "win_heera",
+  "label": "6",
+  "word": "en:6",
+  "speed": 1.0
+ },
+ {
+  "file": "win_heera_6_161.wav",
+  "voice": "win_heera",
+  "label": "6",
+  "word": "hi:6",
+  "speed": 1.0
+ },
+ {
+  "file": "win_heera_7_162.wav",
+  "voice": "win_heera",
+  "label": "7",
+  "word": "en:7",
+  "speed": 1.0
+ },
+ {
+  "file": "win_heera_7_163.wav",
+  "voice": "win_heera",
+  "label": "7",
+  "word": "hi:7",
+  "speed": 1.0
+ },
+ {
+  "file": "win_heera_8_164.wav",
+  "voice": "win_heera",
+  "label": "8",
+  "word": "en:8",
+  "speed": 1.0
+ },
+ {
+  "file": "win_heera_8_165.wav",
+  "voice": "win_heera",
+  "label": "8",
+  "word": "hi:8",
+  "speed": 1.0
+ },
+ {
+  "file": "win_heera_9_166.wav",
+  "voice": "win_heera",
+  "label": "9",
+  "word": "en:9",
+  "speed": 1.0
+ },
+ {
+  "file": "win_heera_9_167.wav",
+  "voice": "win_heera",
+  "label": "9",
+  "word": "hi:9",
+  "speed": 1.0
+ },
+ {
+  "file": "win_heera_undo_168.wav",
+  "voice": "win_heera",
+  "label": "undo",
+  "word": "en:undo",
+  "speed": 1.0
+ },
+ {
+  "file": "win_heera_undo_169.wav",
+  "voice": "win_heera",
+  "label": "undo",
+  "word": "hi:undo",
+  "speed": 1.0
+ },
+ {
+  "file": "win_ravi_0_170.wav",
+  "voice": "win_ravi",
+  "label": "0",
+  "word": "en:0",
+  "speed": 1.0
+ },
+ {
+  "file": "win_ravi_0_171.wav",
+  "voice": "win_ravi",
+  "label": "0",
+  "word": "hi:0",
+  "speed": 1.0
+ },
+ {
+  "file": "win_ravi_1_172.wav",
+  "voice": "win_ravi",
+  "label": "1",
+  "word": "en:1",
+  "speed": 1.0
+ },
+ {
+  "file": "win_ravi_1_173.wav",
+  "voice": "win_ravi",
+  "label": "1",
+  "word": "hi:1",
+  "speed": 1.0
+ },
+ {
+  "file": "win_ravi_2_174.wav",
+  "voice": "win_ravi",
+  "label": "2",
+  "word": "en:2",
+  "speed": 1.0
+ },
+ {
+  "file": "win_ravi_2_175.wav",
+  "voice": "win_ravi",
+  "label": "2",
+  "word": "hi:2",
+  "speed": 1.0
+ },
+ {
+  "file": "win_ravi_3_176.wav",
+  "voice": "win_ravi",
+  "label": "3",
+  "word": "en:3",
+  "speed": 1.0
+ },
+ {
+  "file": "win_ravi_3_177.wav",
+  "voice": "win_ravi",
+  "label": "3",
+  "word": "hi:3",
+  "speed": 1.0
+ },
+ {
+  "file": "win_ravi_4_178.wav",
+  "voice": "win_ravi",
+  "label": "4",
+  "word": "en:4",
+  "speed": 1.0
+ },
+ {
+  "file": "win_ravi_4_179.wav",
+  "voice": "win_ravi",
+  "label": "4",
+  "word": "hi:4",
+  "speed": 1.0
+ },
+ {
+  "file": "win_ravi_5_180.wav",
+  "voice": "win_ravi",
+  "label": "5",
+  "word": "en:5",
+  "speed": 1.0
+ },
+ {
+  "file": "win_ravi_5_181.wav",
+  "voice": "win_ravi",
+  "label": "5",
+  "word": "hi:5",
+  "speed": 1.0
+ },
+ {
+  "file": "win_ravi_6_182.wav",
+  "voice": "win_ravi",
+  "label": "6",
+  "word": "en:6",
+  "speed": 1.0
+ },
+ {
+  "file": "win_ravi_6_183.wav",
+  "voice": "win_ravi",
+  "label": "6",
+  "word": "hi:6",
+  "speed": 1.0
+ },
+ {
+  "file": "win_ravi_7_184.wav",
+  "voice": "win_ravi",
+  "label": "7",
+  "word": "en:7",
+  "speed": 1.0
+ },
+ {
+  "file": "win_ravi_7_185.wav",
+  "voice": "win_ravi",
+  "label": "7",
+  "word": "hi:7",
+  "speed": 1.0
+ },
+ {
+  "file": "win_ravi_8_186.wav",
+  "voice": "win_ravi",
+  "label": "8",
+  "word": "en:8",
+  "speed": 1.0
+ },
+ {
+  "file": "win_ravi_8_187.wav",
+  "voice": "win_ravi",
+  "label": "8",
+  "word": "hi:8",
+  "speed": 1.0
+ },
+ {
+  "file": "win_ravi_9_188.wav",
+  "voice": "win_ravi",
+  "label": "9",
+  "word": "en:9",
+  "speed": 1.0
+ },
+ {
+  "file": "win_ravi_9_189.wav",
+  "voice": "win_ravi",
+  "label": "9",
+  "word": "hi:9",
+  "speed": 1.0
+ },
+ {
+  "file": "win_ravi_undo_190.wav",
+  "voice": "win_ravi",
+  "label": "undo",
+  "word": "en:undo",
+  "speed": 1.0
+ },
+ {
+  "file": "win_ravi_undo_191.wav",
+  "voice": "win_ravi",
+  "label": "undo",
+  "word": "hi:undo",
+  "speed": 1.0
+ }
+]

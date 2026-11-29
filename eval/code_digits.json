@@ -1,0 +1,5216 @@
+[
+ {
+  "lang": "hi",
+  "voice": "hi",
+  "speed": 0.85,
+  "digit": 0,
+  "word": "शून्य",
+  "text": "शून्य",
+  "ms": 1421,
+  "dropped": null,
+  "picked": 0,
+  "p": 0.841,
+  "top": [
+   [
+    "0",
+    0.841
+   ],
+   [
+    "2",
+    0.133
+   ],
+   [
+    "1",
+    0.012
+   ]
+  ],
+  "parsed": [
+   0
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi",
+  "speed": 0.85,
+  "digit": 1,
+  "word": "एक",
+  "text": "एक",
+  "ms": 1309,
+  "dropped": null,
+  "picked": 1,
+  "p": 0.969,
+  "top": [
+   [
+    "1",
+    0.969
+   ],
+   [
+    "8",
+    0.011
+   ],
+   [
+    "2",
+    0.009
+   ]
+  ],
+  "parsed": [
+   1
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi",
+  "speed": 0.85,
+  "digit": 2,
+  "word": "दो",
+  "text": "दो",
+  "ms": 1316,
+  "dropped": null,
+  "picked": 2,
+  "p": 0.931,
+  "top": [
+   [
+    "2",
+    0.931
+   ],
+   [
+    "3",
+    0.062
+   ],
+   [
+    "1",
+    0.003
+   ]
+  ],
+  "parsed": [
+   2
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi",
+  "speed": 0.85,
+  "digit": 3,
+  "word": "तीन",
+  "text": "तीन",
+  "ms": 1270,
+  "dropped": null,
+  "picked": 3,
+  "p": 0.998,
+  "top": [
+   [
+    "3",
+    0.998
+   ],
+   [
+    "2",
+    0.001
+   ],
+   [
+    "1",
+    0.0
+   ]
+  ],
+  "parsed": [
+   3
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi",
+  "speed": 0.85,
+  "digit": 4,
+  "word": "चार",
+  "text": "चार",
+  "ms": 1296,
+  "dropped": null,
+  "picked": 4,
+  "p": 0.968,
+  "top": [
+   [
+    "4",
+    0.968
+   ],
+   [
+    "7",
+    0.022
+   ],
+   [
+    "0",
+    0.003
+   ]
+  ],
+  "parsed": [
+   4
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi",
+  "speed": 0.85,
+  "digit": 5,
+  "word": "पाँच",
+  "text": "पाँच",
+  "ms": 1280,
+  "dropped": null,
+  "picked": 5,
+  "p": 0.996,
+  "top": [
+   [
+    "5",
+    0.996
+   ],
+   [
+    "7",
+    0.003
+   ],
+   [
+    "2",
+    0.0
+   ]
+  ],
+  "parsed": [
+   5
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi",
+  "speed": 0.85,
+  "digit": 6,
+  "word": "छह",
+  "text": "चार",
+  "ms": 1289,
+  "dropped": null,
+  "picked": 4,
+  "p": 0.921,
+  "top": [
+   [
+    "4",
+    0.921
+   ],
+   [
+    "6",
+    0.026
+   ],
+   [
+    "2",
+    0.02
+   ]
+  ],
+  "parsed": [
+   4
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi",
+  "speed": 0.85,
+  "digit": 7,
+  "word": "सात",
+  "text": "सात",
+  "ms": 1270,
+  "dropped": null,
+  "picked": 7,
+  "p": 0.785,
+  "top": [
+   [
+    "7",
+    0.785
+   ],
+   [
+    "4",
+    0.108
+   ],
+   [
+    "5",
+    0.043
+   ]
+  ],
+  "parsed": [
+   7
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi",
+  "speed": 0.85,
+  "digit": 8,
+  "word": "आठ",
+  "text": "आठ",
+  "ms": 1291,
+  "dropped": null,
+  "picked": 8,
+  "p": 0.526,
+  "top": [
+   [
+    "8",
+    0.526
+   ],
+   [
+    "1",
+    0.167
+   ],
+   [
+    "2",
+    0.068
+   ]
+  ],
+  "parsed": [
+   8
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi",
+  "speed": 0.85,
+  "digit": 9,
+  "word": "नौ",
+  "text": "नौ",
+  "ms": 1297,
+  "dropped": null,
+  "picked": 9,
+  "p": 0.881,
+  "top": [
+   [
+    "9",
+    0.881
+   ],
+   [
+    "2",
+    0.101
+   ],
+   [
+    "1",
+    0.008
+   ]
+  ],
+  "parsed": [
+   9
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi",
+  "speed": 1.0,
+  "digit": 0,
+  "word": "शून्य",
+  "text": "शून्य",
+  "ms": 1293,
+  "dropped": null,
+  "picked": 0,
+  "p": 0.736,
+  "top": [
+   [
+    "0",
+    0.736
+   ],
+   [
+    "2",
+    0.251
+   ],
+   [
+    "1",
+    0.007
+   ]
+  ],
+  "parsed": [
+   0
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi",
+  "speed": 1.0,
+  "digit": 1,
+  "word": "एक",
+  "text": "एक",
+  "ms": 1273,
+  "dropped": null,
+  "picked": 1,
+  "p": 0.902,
+  "top": [
+   [
+    "1",
+    0.902
+   ],
+   [
+    "8",
+    0.023
+   ],
+   [
+    "2",
+    0.022
+   ]
+  ],
+  "parsed": [
+   1
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi",
+  "speed": 1.0,
+  "digit": 2,
+  "word": "दो",
+  "text": "दो",
+  "ms": 1306,
+  "dropped": null,
+  "picked": 2,
+  "p": 0.775,
+  "top": [
+   [
+    "2",
+    0.775
+   ],
+   [
+    "3",
+    0.213
+   ],
+   [
+    "0",
+    0.005
+   ]
+  ],
+  "parsed": [
+   2
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi",
+  "speed": 1.0,
+  "digit": 3,
+  "word": "तीन",
+  "text": "तीन",
+  "ms": 1294,
+  "dropped": null,
+  "picked": 3,
+  "p": 0.993,
+  "top": [
+   [
+    "3",
+    0.993
+   ],
+   [
+    "2",
+    0.004
+   ],
+   [
+    "4",
+    0.001
+   ]
+  ],
+  "parsed": [
+   3
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi",
+  "speed": 1.0,
+  "digit": 4,
+  "word": "चार",
+  "text": "चार",
+  "ms": 1304,
+  "dropped": null,
+  "picked": 4,
+  "p": 0.993,
+  "top": [
+   [
+    "4",
+    0.993
+   ],
+   [
+    "6",
+    0.003
+   ],
+   [
+    "2",
+    0.002
+   ]
+  ],
+  "parsed": [
+   4
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi",
+  "speed": 1.0,
+  "digit": 5,
+  "word": "पाँच",
+  "text": "पाँच",
+  "ms": 1301,
+  "dropped": null,
+  "picked": 5,
+  "p": 0.625,
+  "top": [
+   [
+    "5",
+    0.625
+   ],
+   [
+    "2",
+    0.178
+   ],
+   [
+    "7",
+    0.075
+   ]
+  ],
+  "parsed": [
+   5
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi",
+  "speed": 1.0,
+  "digit": 6,
+  "word": "छह",
+  "text": "चार",
+  "ms": 1281,
+  "dropped": null,
+  "picked": 4,
+  "p": 0.545,
+  "top": [
+   [
+    "4",
+    0.545
+   ],
+   [
+    "0",
+    0.127
+   ],
+   [
+    "6",
+    0.099
+   ]
+  ],
+  "parsed": [
+   4
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi",
+  "speed": 1.0,
+  "digit": 7,
+  "word": "सात",
+  "text": "",
+  "ms": 1288,
+  "dropped": "unclear_digit",
+  "picked": null,
+  "p": 0.411,
+  "top": [
+   [
+    "7",
+    0.411
+   ],
+   [
+    "1",
+    0.258
+   ],
+   [
+    "4",
+    0.121
+   ]
+  ],
+  "parsed": []
+ },
+ {
+  "lang": "hi",
+  "voice": "hi",
+  "speed": 1.0,
+  "digit": 8,
+  "word": "आठ",
+  "text": "आठ",
+  "ms": 1300,
+  "dropped": null,
+  "picked": 8,
+  "p": 0.547,
+  "top": [
+   [
+    "8",
+    0.547
+   ],
+   [
+    "7",
+    0.257
+   ],
+   [
+    "5",
+    0.066
+   ]
+  ],
+  "parsed": [
+   8
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi",
+  "speed": 1.0,
+  "digit": 9,
+  "word": "नौ",
+  "text": "नौ",
+  "ms": 1298,
+  "dropped": null,
+  "picked": 9,
+  "p": 0.755,
+  "top": [
+   [
+    "9",
+    0.755
+   ],
+   [
+    "2",
+    0.209
+   ],
+   [
+    "1",
+    0.018
+   ]
+  ],
+  "parsed": [
+   9
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi",
+  "speed": 1.2,
+  "digit": 0,
+  "word": "शून्य",
+  "text": "शून्य",
+  "ms": 1298,
+  "dropped": null,
+  "picked": 0,
+  "p": 0.887,
+  "top": [
+   [
+    "0",
+    0.887
+   ],
+   [
+    "2",
+    0.092
+   ],
+   [
+    "1",
+    0.007
+   ]
+  ],
+  "parsed": [
+   0
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi",
+  "speed": 1.2,
+  "digit": 1,
+  "word": "एक",
+  "text": "एक",
+  "ms": 1284,
+  "dropped": null,
+  "picked": 1,
+  "p": 0.822,
+  "top": [
+   [
+    "1",
+    0.822
+   ],
+   [
+    "8",
+    0.151
+   ],
+   [
+    "2",
+    0.018
+   ]
+  ],
+  "parsed": [
+   1
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi",
+  "speed": 1.2,
+  "digit": 2,
+  "word": "दो",
+  "text": "दो",
+  "ms": 1297,
+  "dropped": null,
+  "picked": 2,
+  "p": 0.875,
+  "top": [
+   [
+    "2",
+    0.875
+   ],
+   [
+    "3",
+    0.118
+   ],
+   [
+    "0",
+    0.003
+   ]
+  ],
+  "parsed": [
+   2
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi",
+  "speed": 1.2,
+  "digit": 3,
+  "word": "तीन",
+  "text": "तीन",
+  "ms": 1293,
+  "dropped": null,
+  "picked": 3,
+  "p": 0.997,
+  "top": [
+   [
+    "3",
+    0.997
+   ],
+   [
+    "2",
+    0.001
+   ],
+   [
+    "4",
+    0.0
+   ]
+  ],
+  "parsed": [
+   3
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi",
+  "speed": 1.2,
+  "digit": 4,
+  "word": "चार",
+  "text": "चार",
+  "ms": 1300,
+  "dropped": null,
+  "picked": 4,
+  "p": 0.867,
+  "top": [
+   [
+    "4",
+    0.867
+   ],
+   [
+    "1",
+    0.048
+   ],
+   [
+    "7",
+    0.04
+   ]
+  ],
+  "parsed": [
+   4
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi",
+  "speed": 1.2,
+  "digit": 5,
+  "word": "पाँच",
+  "text": "पाँच",
+  "ms": 1282,
+  "dropped": null,
+  "picked": 5,
+  "p": 0.988,
+  "top": [
+   [
+    "5",
+    0.988
+   ],
+   [
+    "2",
+    0.006
+   ],
+   [
+    "8",
+    0.003
+   ]
+  ],
+  "parsed": [
+   5
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi",
+  "speed": 1.2,
+  "digit": 6,
+  "word": "छह",
+  "text": "छह",
+  "ms": 1270,
+  "dropped": null,
+  "picked": 6,
+  "p": 0.638,
+  "top": [
+   [
+    "6",
+    0.638
+   ],
+   [
+    "1",
+    0.193
+   ],
+   [
+    "2",
+    0.078
+   ]
+  ],
+  "parsed": [
+   6
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi",
+  "speed": 1.2,
+  "digit": 7,
+  "word": "सात",
+  "text": "सात",
+  "ms": 1282,
+  "dropped": null,
+  "picked": 7,
+  "p": 0.746,
+  "top": [
+   [
+    "7",
+    0.746
+   ],
+   [
+    "1",
+    0.128
+   ],
+   [
+    "2",
+    0.053
+   ]
+  ],
+  "parsed": [
+   7
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi",
+  "speed": 1.2,
+  "digit": 8,
+  "word": "आठ",
+  "text": "",
+  "ms": 1305,
+  "dropped": "unclear_digit",
+  "picked": null,
+  "p": 0.365,
+  "top": [
+   [
+    "8",
+    0.365
+   ],
+   [
+    "1",
+    0.289
+   ],
+   [
+    "7",
+    0.188
+   ]
+  ],
+  "parsed": []
+ },
+ {
+  "lang": "hi",
+  "voice": "hi",
+  "speed": 1.2,
+  "digit": 9,
+  "word": "नौ",
+  "text": "नौ",
+  "ms": 1281,
+  "dropped": null,
+  "picked": 9,
+  "p": 0.747,
+  "top": [
+   [
+    "9",
+    0.747
+   ],
+   [
+    "2",
+    0.231
+   ],
+   [
+    "1",
+    0.015
+   ]
+  ],
+  "parsed": [
+   9
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi_IN-pratham-medium",
+  "speed": 0.85,
+  "digit": 0,
+  "word": "शून्य",
+  "text": "शून्य",
+  "ms": 1508,
+  "dropped": null,
+  "picked": 0,
+  "p": 0.708,
+  "top": [
+   [
+    "0",
+    0.708
+   ],
+   [
+    "2",
+    0.202
+   ],
+   [
+    "1",
+    0.057
+   ]
+  ],
+  "parsed": [
+   0
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi_IN-pratham-medium",
+  "speed": 0.85,
+  "digit": 1,
+  "word": "एक",
+  "text": "एक",
+  "ms": 1294,
+  "dropped": null,
+  "picked": 1,
+  "p": 0.96,
+  "top": [
+   [
+    "1",
+    0.96
+   ],
+   [
+    "8",
+    0.025
+   ],
+   [
+    "2",
+    0.01
+   ]
+  ],
+  "parsed": [
+   1
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi_IN-pratham-medium",
+  "speed": 0.85,
+  "digit": 2,
+  "word": "दो",
+  "text": "दो",
+  "ms": 1289,
+  "dropped": null,
+  "picked": 2,
+  "p": 0.987,
+  "top": [
+   [
+    "2",
+    0.987
+   ],
+   [
+    "1",
+    0.01
+   ],
+   [
+    "6",
+    0.001
+   ]
+  ],
+  "parsed": [
+   2
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi_IN-pratham-medium",
+  "speed": 0.85,
+  "digit": 3,
+  "word": "तीन",
+  "text": "तीन",
+  "ms": 1301,
+  "dropped": null,
+  "picked": 3,
+  "p": 0.796,
+  "top": [
+   [
+    "3",
+    0.796
+   ],
+   [
+    "1",
+    0.147
+   ],
+   [
+    "2",
+    0.044
+   ]
+  ],
+  "parsed": [
+   3
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi_IN-pratham-medium",
+  "speed": 0.85,
+  "digit": 4,
+  "word": "चार",
+  "text": "चार",
+  "ms": 1284,
+  "dropped": null,
+  "picked": 4,
+  "p": 0.999,
+  "top": [
+   [
+    "4",
+    0.999
+   ],
+   [
+    "2",
+    0.0
+   ],
+   [
+    "6",
+    0.0
+   ]
+  ],
+  "parsed": [
+   4
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi_IN-pratham-medium",
+  "speed": 0.85,
+  "digit": 5,
+  "word": "पाँच",
+  "text": "पाँच",
+  "ms": 1298,
+  "dropped": null,
+  "picked": 5,
+  "p": 0.996,
+  "top": [
+   [
+    "5",
+    0.996
+   ],
+   [
+    "4",
+    0.001
+   ],
+   [
+    "2",
+    0.001
+   ]
+  ],
+  "parsed": [
+   5
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi_IN-pratham-medium",
+  "speed": 0.85,
+  "digit": 6,
+  "word": "छह",
+  "text": "चार",
+  "ms": 1282,
+  "dropped": null,
+  "picked": 4,
+  "p": 0.882,
+  "top": [
+   [
+    "4",
+    0.882
+   ],
+   [
+    "6",
+    0.09
+   ],
+   [
+    "1",
+    0.011
+   ]
+  ],
+  "parsed": [
+   4
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi_IN-pratham-medium",
+  "speed": 0.85,
+  "digit": 7,
+  "word": "सात",
+  "text": "सात",
+  "ms": 1301,
+  "dropped": null,
+  "picked": 7,
+  "p": 0.983,
+  "top": [
+   [
+    "7",
+    0.983
+   ],
+   [
+    "1",
+    0.009
+   ],
+   [
+    "4",
+    0.002
+   ]
+  ],
+  "parsed": [
+   7
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi_IN-pratham-medium",
+  "speed": 0.85,
+  "digit": 8,
+  "word": "आठ",
+  "text": "एक",
+  "ms": 1293,
+  "dropped": null,
+  "picked": 1,
+  "p": 0.649,
+  "top": [
+   [
+    "1",
+    0.649
+   ],
+   [
+    "2",
+    0.288
+   ],
+   [
+    "4",
+    0.023
+   ]
+  ],
+  "parsed": [
+   1
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi_IN-pratham-medium",
+  "speed": 0.85,
+  "digit": 9,
+  "word": "नौ",
+  "text": "नौ",
+  "ms": 1293,
+  "dropped": null,
+  "picked": 9,
+  "p": 0.613,
+  "top": [
+   [
+    "9",
+    0.613
+   ],
+   [
+    "1",
+    0.152
+   ],
+   [
+    "2",
+    0.15
+   ]
+  ],
+  "parsed": [
+   9
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi_IN-pratham-medium",
+  "speed": 1.0,
+  "digit": 0,
+  "word": "शून्य",
+  "text": "शून्य",
+  "ms": 1303,
+  "dropped": null,
+  "picked": 0,
+  "p": 0.724,
+  "top": [
+   [
+    "0",
+    0.724
+   ],
+   [
+    "2",
+    0.222
+   ],
+   [
+    "1",
+    0.028
+   ]
+  ],
+  "parsed": [
+   0
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi_IN-pratham-medium",
+  "speed": 1.0,
+  "digit": 1,
+  "word": "एक",
+  "text": "एक",
+  "ms": 1301,
+  "dropped": null,
+  "picked": 1,
+  "p": 0.902,
+  "top": [
+   [
+    "1",
+    0.902
+   ],
+   [
+    "8",
+    0.079
+   ],
+   [
+    "2",
+    0.014
+   ]
+  ],
+  "parsed": [
+   1
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi_IN-pratham-medium",
+  "speed": 1.0,
+  "digit": 2,
+  "word": "दो",
+  "text": "दो",
+  "ms": 1287,
+  "dropped": null,
+  "picked": 2,
+  "p": 0.968,
+  "top": [
+   [
+    "2",
+    0.968
+   ],
+   [
+    "1",
+    0.022
+   ],
+   [
+    "4",
+    0.004
+   ]
+  ],
+  "parsed": [
+   2
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi_IN-pratham-medium",
+  "speed": 1.0,
+  "digit": 3,
+  "word": "तीन",
+  "text": "दो",
+  "ms": 1318,
+  "dropped": null,
+  "picked": 2,
+  "p": 0.596,
+  "top": [
+   [
+    "2",
+    0.596
+   ],
+   [
+    "3",
+    0.108
+   ],
+   [
+    "1",
+    0.089
+   ]
+  ],
+  "parsed": [
+   2
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi_IN-pratham-medium",
+  "speed": 1.0,
+  "digit": 4,
+  "word": "चार",
+  "text": "चार",
+  "ms": 1302,
+  "dropped": null,
+  "picked": 4,
+  "p": 1.0,
+  "top": [
+   [
+    "4",
+    1.0
+   ],
+   [
+    "2",
+    0.0
+   ],
+   [
+    "6",
+    0.0
+   ]
+  ],
+  "parsed": [
+   4
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi_IN-pratham-medium",
+  "speed": 1.0,
+  "digit": 5,
+  "word": "पाँच",
+  "text": "पाँच",
+  "ms": 1297,
+  "dropped": null,
+  "picked": 5,
+  "p": 0.827,
+  "top": [
+   [
+    "5",
+    0.827
+   ],
+   [
+    "2",
+    0.056
+   ],
+   [
+    "1",
+    0.055
+   ]
+  ],
+  "parsed": [
+   5
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi_IN-pratham-medium",
+  "speed": 1.0,
+  "digit": 6,
+  "word": "छह",
+  "text": "छह",
+  "ms": 1298,
+  "dropped": null,
+  "picked": 6,
+  "p": 0.625,
+  "top": [
+   [
+    "6",
+    0.625
+   ],
+   [
+    "4",
+    0.291
+   ],
+   [
+    "1",
+    0.04
+   ]
+  ],
+  "parsed": [
+   6
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi_IN-pratham-medium",
+  "speed": 1.0,
+  "digit": 7,
+  "word": "सात",
+  "text": "सात",
+  "ms": 1332,
+  "dropped": null,
+  "picked": 7,
+  "p": 0.984,
+  "top": [
+   [
+    "7",
+    0.984
+   ],
+   [
+    "1",
+    0.007
+   ],
+   [
+    "2",
+    0.002
+   ]
+  ],
+  "parsed": [
+   7
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi_IN-pratham-medium",
+  "speed": 1.0,
+  "digit": 8,
+  "word": "आठ",
+  "text": "एक",
+  "ms": 1289,
+  "dropped": null,
+  "picked": 1,
+  "p": 0.861,
+  "top": [
+   [
+    "1",
+    0.861
+   ],
+   [
+    "2",
+    0.056
+   ],
+   [
+    "8",
+    0.042
+   ]
+  ],
+  "parsed": [
+   1
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi_IN-pratham-medium",
+  "speed": 1.0,
+  "digit": 9,
+  "word": "नौ",
+  "text": "",
+  "ms": 1299,
+  "dropped": "unclear_digit",
+  "picked": null,
+  "p": 0.42,
+  "top": [
+   [
+    "9",
+    0.42
+   ],
+   [
+    "1",
+    0.279
+   ],
+   [
+    "2",
+    0.194
+   ]
+  ],
+  "parsed": []
+ },
+ {
+  "lang": "hi",
+  "voice": "hi_IN-pratham-medium",
+  "speed": 1.2,
+  "digit": 0,
+  "word": "शून्य",
+  "text": "शून्य",
+  "ms": 1308,
+  "dropped": null,
+  "picked": 0,
+  "p": 0.701,
+  "top": [
+   [
+    "0",
+    0.701
+   ],
+   [
+    "2",
+    0.253
+   ],
+   [
+    "1",
+    0.027
+   ]
+  ],
+  "parsed": [
+   0
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi_IN-pratham-medium",
+  "speed": 1.2,
+  "digit": 1,
+  "word": "एक",
+  "text": "एक",
+  "ms": 1297,
+  "dropped": null,
+  "picked": 1,
+  "p": 0.724,
+  "top": [
+   [
+    "1",
+    0.724
+   ],
+   [
+    "8",
+    0.275
+   ],
+   [
+    "2",
+    0.001
+   ]
+  ],
+  "parsed": [
+   1
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi_IN-pratham-medium",
+  "speed": 1.2,
+  "digit": 2,
+  "word": "दो",
+  "text": "दो",
+  "ms": 1301,
+  "dropped": null,
+  "picked": 2,
+  "p": 0.989,
+  "top": [
+   [
+    "2",
+    0.989
+   ],
+   [
+    "1",
+    0.009
+   ],
+   [
+    "9",
+    0.001
+   ]
+  ],
+  "parsed": [
+   2
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi_IN-pratham-medium",
+  "speed": 1.2,
+  "digit": 3,
+  "word": "तीन",
+  "text": "तीन",
+  "ms": 1305,
+  "dropped": null,
+  "picked": 3,
+  "p": 0.994,
+  "top": [
+   [
+    "3",
+    0.994
+   ],
+   [
+    "2",
+    0.002
+   ],
+   [
+    "1",
+    0.002
+   ]
+  ],
+  "parsed": [
+   3
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi_IN-pratham-medium",
+  "speed": 1.2,
+  "digit": 4,
+  "word": "चार",
+  "text": "चार",
+  "ms": 1283,
+  "dropped": null,
+  "picked": 4,
+  "p": 0.999,
+  "top": [
+   [
+    "4",
+    0.999
+   ],
+   [
+    "1",
+    0.0
+   ],
+   [
+    "2",
+    0.0
+   ]
+  ],
+  "parsed": [
+   4
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi_IN-pratham-medium",
+  "speed": 1.2,
+  "digit": 5,
+  "word": "पाँच",
+  "text": "पाँच",
+  "ms": 1322,
+  "dropped": null,
+  "picked": 5,
+  "p": 0.906,
+  "top": [
+   [
+    "5",
+    0.906
+   ],
+   [
+    "2",
+    0.056
+   ],
+   [
+    "1",
+    0.013
+   ]
+  ],
+  "parsed": [
+   5
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi_IN-pratham-medium",
+  "speed": 1.2,
+  "digit": 6,
+  "word": "छह",
+  "text": "छह",
+  "ms": 1296,
+  "dropped": null,
+  "picked": 6,
+  "p": 0.641,
+  "top": [
+   [
+    "6",
+    0.641
+   ],
+   [
+    "2",
+    0.173
+   ],
+   [
+    "1",
+    0.141
+   ]
+  ],
+  "parsed": [
+   6
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi_IN-pratham-medium",
+  "speed": 1.2,
+  "digit": 7,
+  "word": "सात",
+  "text": "सात",
+  "ms": 1299,
+  "dropped": null,
+  "picked": 7,
+  "p": 0.985,
+  "top": [
+   [
+    "7",
+    0.985
+   ],
+   [
+    "1",
+    0.008
+   ],
+   [
+    "2",
+    0.002
+   ]
+  ],
+  "parsed": [
+   7
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi_IN-pratham-medium",
+  "speed": 1.2,
+  "digit": 8,
+  "word": "आठ",
+  "text": "आठ",
+  "ms": 1308,
+  "dropped": null,
+  "picked": 8,
+  "p": 0.565,
+  "top": [
+   [
+    "8",
+    0.565
+   ],
+   [
+    "1",
+    0.299
+   ],
+   [
+    "7",
+    0.056
+   ]
+  ],
+  "parsed": [
+   8
+  ]
+ },
+ {
+  "lang": "hi",
+  "voice": "hi_IN-pratham-medium",
+  "speed": 1.2,
+  "digit": 9,
+  "word": "नौ",
+  "text": "नौ",
+  "ms": 1307,
+  "dropped": null,
+  "picked": 9,
+  "p": 0.819,
+  "top": [
+   [
+    "9",
+    0.819
+   ],
+   [
+    "2",
+    0.139
+   ],
+   [
+    "1",
+    0.02
+   ]
+  ],
+  "parsed": [
+   9
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en",
+  "speed": 0.85,
+  "digit": 0,
+  "word": "zero",
+  "text": "zero",
+  "ms": 604,
+  "dropped": null,
+  "picked": 0,
+  "p": 0.989,
+  "top": [
+   [
+    "0",
+    0.989
+   ],
+   [
+    "2",
+    0.008
+   ],
+   [
+    "1",
+    0.001
+   ]
+  ],
+  "parsed": [
+   0
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en",
+  "speed": 0.85,
+  "digit": 1,
+  "word": "one",
+  "text": "one",
+  "ms": 572,
+  "dropped": null,
+  "picked": 1,
+  "p": 0.97,
+  "top": [
+   [
+    "1",
+    0.97
+   ],
+   [
+    "2",
+    0.028
+   ],
+   [
+    "9",
+    0.001
+   ]
+  ],
+  "parsed": [
+   1
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en",
+  "speed": 0.85,
+  "digit": 2,
+  "word": "two",
+  "text": "two",
+  "ms": 570,
+  "dropped": null,
+  "picked": 2,
+  "p": 0.997,
+  "top": [
+   [
+    "2",
+    0.997
+   ],
+   [
+    "1",
+    0.001
+   ],
+   [
+    "3",
+    0.001
+   ]
+  ],
+  "parsed": [
+   2
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en",
+  "speed": 0.85,
+  "digit": 3,
+  "word": "three",
+  "text": "three",
+  "ms": 597,
+  "dropped": null,
+  "picked": 3,
+  "p": 0.99,
+  "top": [
+   [
+    "3",
+    0.99
+   ],
+   [
+    "2",
+    0.006
+   ],
+   [
+    "4",
+    0.001
+   ]
+  ],
+  "parsed": [
+   3
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en",
+  "speed": 0.85,
+  "digit": 4,
+  "word": "four",
+  "text": "four",
+  "ms": 579,
+  "dropped": null,
+  "picked": 4,
+  "p": 0.985,
+  "top": [
+   [
+    "4",
+    0.985
+   ],
+   [
+    "2",
+    0.012
+   ],
+   [
+    "3",
+    0.001
+   ]
+  ],
+  "parsed": [
+   4
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en",
+  "speed": 0.85,
+  "digit": 5,
+  "word": "five",
+  "text": "five",
+  "ms": 588,
+  "dropped": null,
+  "picked": 5,
+  "p": 0.968,
+  "top": [
+   [
+    "5",
+    0.968
+   ],
+   [
+    "2",
+    0.022
+   ],
+   [
+    "4",
+    0.006
+   ]
+  ],
+  "parsed": [
+   5
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en",
+  "speed": 0.85,
+  "digit": 6,
+  "word": "six",
+  "text": "six",
+  "ms": 586,
+  "dropped": null,
+  "picked": 6,
+  "p": 0.939,
+  "top": [
+   [
+    "6",
+    0.939
+   ],
+   [
+    "1",
+    0.028
+   ],
+   [
+    "2",
+    0.02
+   ]
+  ],
+  "parsed": [
+   6
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en",
+  "speed": 0.85,
+  "digit": 7,
+  "word": "seven",
+  "text": "seven",
+  "ms": 576,
+  "dropped": null,
+  "picked": 7,
+  "p": 0.983,
+  "top": [
+   [
+    "7",
+    0.983
+   ],
+   [
+    "2",
+    0.01
+   ],
+   [
+    "1",
+    0.002
+   ]
+  ],
+  "parsed": [
+   7
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en",
+  "speed": 0.85,
+  "digit": 8,
+  "word": "eight",
+  "text": "eight",
+  "ms": 568,
+  "dropped": null,
+  "picked": 8,
+  "p": 0.916,
+  "top": [
+   [
+    "8",
+    0.916
+   ],
+   [
+    "1",
+    0.068
+   ],
+   [
+    "2",
+    0.011
+   ]
+  ],
+  "parsed": [
+   8
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en",
+  "speed": 0.85,
+  "digit": 9,
+  "word": "nine",
+  "text": "nine",
+  "ms": 580,
+  "dropped": null,
+  "picked": 9,
+  "p": 0.962,
+  "top": [
+   [
+    "9",
+    0.962
+   ],
+   [
+    "2",
+    0.014
+   ],
+   [
+    "7",
+    0.006
+   ]
+  ],
+  "parsed": [
+   9
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en",
+  "speed": 1.0,
+  "digit": 0,
+  "word": "zero",
+  "text": "zero",
+  "ms": 595,
+  "dropped": null,
+  "picked": 0,
+  "p": 0.992,
+  "top": [
+   [
+    "0",
+    0.992
+   ],
+   [
+    "2",
+    0.006
+   ],
+   [
+    "1",
+    0.001
+   ]
+  ],
+  "parsed": [
+   0
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en",
+  "speed": 1.0,
+  "digit": 1,
+  "word": "one",
+  "text": "one",
+  "ms": 579,
+  "dropped": null,
+  "picked": 1,
+  "p": 0.965,
+  "top": [
+   [
+    "1",
+    0.965
+   ],
+   [
+    "2",
+    0.032
+   ],
+   [
+    "9",
+    0.001
+   ]
+  ],
+  "parsed": [
+   1
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en",
+  "speed": 1.0,
+  "digit": 2,
+  "word": "two",
+  "text": "two",
+  "ms": 581,
+  "dropped": null,
+  "picked": 2,
+  "p": 0.996,
+  "top": [
+   [
+    "2",
+    0.996
+   ],
+   [
+    "1",
+    0.002
+   ],
+   [
+    "8",
+    0.001
+   ]
+  ],
+  "parsed": [
+   2
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en",
+  "speed": 1.0,
+  "digit": 3,
+  "word": "three",
+  "text": "three",
+  "ms": 591,
+  "dropped": null,
+  "picked": 3,
+  "p": 0.86,
+  "top": [
+   [
+    "3",
+    0.86
+   ],
+   [
+    "2",
+    0.136
+   ],
+   [
+    "1",
+    0.002
+   ]
+  ],
+  "parsed": [
+   3
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en",
+  "speed": 1.0,
+  "digit": 4,
+  "word": "four",
+  "text": "four",
+  "ms": 584,
+  "dropped": null,
+  "picked": 4,
+  "p": 0.981,
+  "top": [
+   [
+    "4",
+    0.981
+   ],
+   [
+    "2",
+    0.015
+   ],
+   [
+    "1",
+    0.002
+   ]
+  ],
+  "parsed": [
+   4
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en",
+  "speed": 1.0,
+  "digit": 5,
+  "word": "five",
+  "text": "five",
+  "ms": 574,
+  "dropped": null,
+  "picked": 5,
+  "p": 0.969,
+  "top": [
+   [
+    "5",
+    0.969
+   ],
+   [
+    "2",
+    0.019
+   ],
+   [
+    "4",
+    0.005
+   ]
+  ],
+  "parsed": [
+   5
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en",
+  "speed": 1.0,
+  "digit": 6,
+  "word": "six",
+  "text": "six",
+  "ms": 585,
+  "dropped": null,
+  "picked": 6,
+  "p": 0.517,
+  "top": [
+   [
+    "6",
+    0.517
+   ],
+   [
+    "1",
+    0.46
+   ],
+   [
+    "2",
+    0.017
+   ]
+  ],
+  "parsed": [
+   6
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en",
+  "speed": 1.0,
+  "digit": 7,
+  "word": "seven",
+  "text": "seven",
+  "ms": 585,
+  "dropped": null,
+  "picked": 7,
+  "p": 0.985,
+  "top": [
+   [
+    "7",
+    0.985
+   ],
+   [
+    "2",
+    0.009
+   ],
+   [
+    "5",
+    0.002
+   ]
+  ],
+  "parsed": [
+   7
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en",
+  "speed": 1.0,
+  "digit": 8,
+  "word": "eight",
+  "text": "eight",
+  "ms": 570,
+  "dropped": null,
+  "picked": 8,
+  "p": 0.946,
+  "top": [
+   [
+    "8",
+    0.946
+   ],
+   [
+    "1",
+    0.045
+   ],
+   [
+    "2",
+    0.005
+   ]
+  ],
+  "parsed": [
+   8
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en",
+  "speed": 1.0,
+  "digit": 9,
+  "word": "nine",
+  "text": "nine",
+  "ms": 576,
+  "dropped": null,
+  "picked": 9,
+  "p": 0.981,
+  "top": [
+   [
+    "9",
+    0.981
+   ],
+   [
+    "2",
+    0.009
+   ],
+   [
+    "1",
+    0.004
+   ]
+  ],
+  "parsed": [
+   9
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en",
+  "speed": 1.2,
+  "digit": 0,
+  "word": "zero",
+  "text": "zero",
+  "ms": 597,
+  "dropped": null,
+  "picked": 0,
+  "p": 0.984,
+  "top": [
+   [
+    "0",
+    0.984
+   ],
+   [
+    "2",
+    0.013
+   ],
+   [
+    "1",
+    0.002
+   ]
+  ],
+  "parsed": [
+   0
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en",
+  "speed": 1.2,
+  "digit": 1,
+  "word": "one",
+  "text": "one",
+  "ms": 583,
+  "dropped": null,
+  "picked": 1,
+  "p": 0.97,
+  "top": [
+   [
+    "1",
+    0.97
+   ],
+   [
+    "2",
+    0.029
+   ],
+   [
+    "8",
+    0.0
+   ]
+  ],
+  "parsed": [
+   1
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en",
+  "speed": 1.2,
+  "digit": 2,
+  "word": "two",
+  "text": "two",
+  "ms": 585,
+  "dropped": null,
+  "picked": 2,
+  "p": 0.997,
+  "top": [
+   [
+    "2",
+    0.997
+   ],
+   [
+    "1",
+    0.001
+   ],
+   [
+    "8",
+    0.001
+   ]
+  ],
+  "parsed": [
+   2
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en",
+  "speed": 1.2,
+  "digit": 3,
+  "word": "three",
+  "text": "three",
+  "ms": 597,
+  "dropped": null,
+  "picked": 3,
+  "p": 0.745,
+  "top": [
+   [
+    "3",
+    0.745
+   ],
+   [
+    "2",
+    0.233
+   ],
+   [
+    "1",
+    0.014
+   ]
+  ],
+  "parsed": [
+   3
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en",
+  "speed": 1.2,
+  "digit": 4,
+  "word": "four",
+  "text": "four",
+  "ms": 578,
+  "dropped": null,
+  "picked": 4,
+  "p": 0.948,
+  "top": [
+   [
+    "4",
+    0.948
+   ],
+   [
+    "2",
+    0.045
+   ],
+   [
+    "1",
+    0.004
+   ]
+  ],
+  "parsed": [
+   4
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en",
+  "speed": 1.2,
+  "digit": 5,
+  "word": "five",
+  "text": "two",
+  "ms": 574,
+  "dropped": null,
+  "picked": 2,
+  "p": 0.58,
+  "top": [
+   [
+    "2",
+    0.58
+   ],
+   [
+    "5",
+    0.204
+   ],
+   [
+    "1",
+    0.173
+   ]
+  ],
+  "parsed": [
+   2
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en",
+  "speed": 1.2,
+  "digit": 6,
+  "word": "six",
+  "text": "six",
+  "ms": 580,
+  "dropped": null,
+  "picked": 6,
+  "p": 0.904,
+  "top": [
+   [
+    "6",
+    0.904
+   ],
+   [
+    "1",
+    0.074
+   ],
+   [
+    "2",
+    0.018
+   ]
+  ],
+  "parsed": [
+   6
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en",
+  "speed": 1.2,
+  "digit": 7,
+  "word": "seven",
+  "text": "seven",
+  "ms": 582,
+  "dropped": null,
+  "picked": 7,
+  "p": 0.982,
+  "top": [
+   [
+    "7",
+    0.982
+   ],
+   [
+    "2",
+    0.009
+   ],
+   [
+    "5",
+    0.003
+   ]
+  ],
+  "parsed": [
+   7
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en",
+  "speed": 1.2,
+  "digit": 8,
+  "word": "eight",
+  "text": "eight",
+  "ms": 572,
+  "dropped": null,
+  "picked": 8,
+  "p": 0.913,
+  "top": [
+   [
+    "8",
+    0.913
+   ],
+   [
+    "1",
+    0.071
+   ],
+   [
+    "2",
+    0.007
+   ]
+  ],
+  "parsed": [
+   8
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en",
+  "speed": 1.2,
+  "digit": 9,
+  "word": "nine",
+  "text": "nine",
+  "ms": 574,
+  "dropped": null,
+  "picked": 9,
+  "p": 0.969,
+  "top": [
+   [
+    "9",
+    0.969
+   ],
+   [
+    "2",
+    0.012
+   ],
+   [
+    "1",
+    0.006
+   ]
+  ],
+  "parsed": [
+   9
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 0.85,
+  "digit": 0,
+  "word": "zero",
+  "text": "zero",
+  "ms": 617,
+  "dropped": null,
+  "picked": 0,
+  "p": 0.995,
+  "top": [
+   [
+    "0",
+    0.995
+   ],
+   [
+    "2",
+    0.003
+   ],
+   [
+    "1",
+    0.001
+   ]
+  ],
+  "parsed": [
+   0
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 0.85,
+  "digit": 1,
+  "word": "one",
+  "text": "one",
+  "ms": 574,
+  "dropped": null,
+  "picked": 1,
+  "p": 0.991,
+  "top": [
+   [
+    "1",
+    0.991
+   ],
+   [
+    "2",
+    0.008
+   ],
+   [
+    "8",
+    0.0
+   ]
+  ],
+  "parsed": [
+   1
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 0.85,
+  "digit": 2,
+  "word": "two",
+  "text": "two",
+  "ms": 578,
+  "dropped": null,
+  "picked": 2,
+  "p": 0.994,
+  "top": [
+   [
+    "2",
+    0.994
+   ],
+   [
+    "1",
+    0.003
+   ],
+   [
+    "3",
+    0.001
+   ]
+  ],
+  "parsed": [
+   2
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 0.85,
+  "digit": 3,
+  "word": "three",
+  "text": "three",
+  "ms": 575,
+  "dropped": null,
+  "picked": 3,
+  "p": 0.956,
+  "top": [
+   [
+    "3",
+    0.956
+   ],
+   [
+    "1",
+    0.024
+   ],
+   [
+    "2",
+    0.014
+   ]
+  ],
+  "parsed": [
+   3
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 0.85,
+  "digit": 4,
+  "word": "four",
+  "text": "four",
+  "ms": 597,
+  "dropped": null,
+  "picked": 4,
+  "p": 0.949,
+  "top": [
+   [
+    "4",
+    0.949
+   ],
+   [
+    "2",
+    0.043
+   ],
+   [
+    "1",
+    0.004
+   ]
+  ],
+  "parsed": [
+   4
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 0.85,
+  "digit": 5,
+  "word": "five",
+  "text": "five",
+  "ms": 581,
+  "dropped": null,
+  "picked": 5,
+  "p": 0.96,
+  "top": [
+   [
+    "5",
+    0.96
+   ],
+   [
+    "2",
+    0.029
+   ],
+   [
+    "4",
+    0.004
+   ]
+  ],
+  "parsed": [
+   5
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 0.85,
+  "digit": 6,
+  "word": "six",
+  "text": "six",
+  "ms": 578,
+  "dropped": null,
+  "picked": 6,
+  "p": 0.963,
+  "top": [
+   [
+    "6",
+    0.963
+   ],
+   [
+    "1",
+    0.017
+   ],
+   [
+    "2",
+    0.014
+   ]
+  ],
+  "parsed": [
+   6
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 0.85,
+  "digit": 7,
+  "word": "seven",
+  "text": "seven",
+  "ms": 601,
+  "dropped": null,
+  "picked": 7,
+  "p": 0.983,
+  "top": [
+   [
+    "7",
+    0.983
+   ],
+   [
+    "2",
+    0.007
+   ],
+   [
+    "1",
+    0.003
+   ]
+  ],
+  "parsed": [
+   7
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 0.85,
+  "digit": 8,
+  "word": "eight",
+  "text": "one",
+  "ms": 573,
+  "dropped": null,
+  "picked": 1,
+  "p": 0.795,
+  "top": [
+   [
+    "1",
+    0.795
+   ],
+   [
+    "8",
+    0.119
+   ],
+   [
+    "2",
+    0.077
+   ]
+  ],
+  "parsed": [
+   1
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 0.85,
+  "digit": 9,
+  "word": "nine",
+  "text": "nine",
+  "ms": 575,
+  "dropped": null,
+  "picked": 9,
+  "p": 0.987,
+  "top": [
+   [
+    "9",
+    0.987
+   ],
+   [
+    "2",
+    0.004
+   ],
+   [
+    "1",
+    0.003
+   ]
+  ],
+  "parsed": [
+   9
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 1.0,
+  "digit": 0,
+  "word": "zero",
+  "text": "zero",
+  "ms": 604,
+  "dropped": null,
+  "picked": 0,
+  "p": 0.993,
+  "top": [
+   [
+    "0",
+    0.993
+   ],
+   [
+    "2",
+    0.005
+   ],
+   [
+    "1",
+    0.001
+   ]
+  ],
+  "parsed": [
+   0
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 1.0,
+  "digit": 1,
+  "word": "one",
+  "text": "one",
+  "ms": 578,
+  "dropped": null,
+  "picked": 1,
+  "p": 0.988,
+  "top": [
+   [
+    "1",
+    0.988
+   ],
+   [
+    "2",
+    0.011
+   ],
+   [
+    "8",
+    0.0
+   ]
+  ],
+  "parsed": [
+   1
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 1.0,
+  "digit": 2,
+  "word": "two",
+  "text": "two",
+  "ms": 578,
+  "dropped": null,
+  "picked": 2,
+  "p": 0.997,
+  "top": [
+   [
+    "2",
+    0.997
+   ],
+   [
+    "1",
+    0.001
+   ],
+   [
+    "3",
+    0.001
+   ]
+  ],
+  "parsed": [
+   2
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 1.0,
+  "digit": 3,
+  "word": "three",
+  "text": "three",
+  "ms": 588,
+  "dropped": null,
+  "picked": 3,
+  "p": 0.972,
+  "top": [
+   [
+    "3",
+    0.972
+   ],
+   [
+    "2",
+    0.012
+   ],
+   [
+    "1",
+    0.009
+   ]
+  ],
+  "parsed": [
+   3
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 1.0,
+  "digit": 4,
+  "word": "four",
+  "text": "four",
+  "ms": 578,
+  "dropped": null,
+  "picked": 4,
+  "p": 0.928,
+  "top": [
+   [
+    "4",
+    0.928
+   ],
+   [
+    "2",
+    0.06
+   ],
+   [
+    "1",
+    0.009
+   ]
+  ],
+  "parsed": [
+   4
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 1.0,
+  "digit": 5,
+  "word": "five",
+  "text": "five",
+  "ms": 579,
+  "dropped": null,
+  "picked": 5,
+  "p": 0.944,
+  "top": [
+   [
+    "5",
+    0.944
+   ],
+   [
+    "2",
+    0.036
+   ],
+   [
+    "1",
+    0.009
+   ]
+  ],
+  "parsed": [
+   5
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 1.0,
+  "digit": 6,
+  "word": "six",
+  "text": "six",
+  "ms": 590,
+  "dropped": null,
+  "picked": 6,
+  "p": 0.96,
+  "top": [
+   [
+    "6",
+    0.96
+   ],
+   [
+    "1",
+    0.028
+   ],
+   [
+    "2",
+    0.009
+   ]
+  ],
+  "parsed": [
+   6
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 1.0,
+  "digit": 7,
+  "word": "seven",
+  "text": "seven",
+  "ms": 633,
+  "dropped": null,
+  "picked": 7,
+  "p": 0.982,
+  "top": [
+   [
+    "7",
+    0.982
+   ],
+   [
+    "2",
+    0.005
+   ],
+   [
+    "1",
+    0.004
+   ]
+  ],
+  "parsed": [
+   7
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 1.0,
+  "digit": 8,
+  "word": "eight",
+  "text": "one",
+  "ms": 575,
+  "dropped": null,
+  "picked": 1,
+  "p": 0.86,
+  "top": [
+   [
+    "1",
+    0.86
+   ],
+   [
+    "8",
+    0.122
+   ],
+   [
+    "2",
+    0.009
+   ]
+  ],
+  "parsed": [
+   1
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 1.0,
+  "digit": 9,
+  "word": "nine",
+  "text": "nine",
+  "ms": 574,
+  "dropped": null,
+  "picked": 9,
+  "p": 0.985,
+  "top": [
+   [
+    "9",
+    0.985
+   ],
+   [
+    "1",
+    0.004
+   ],
+   [
+    "2",
+    0.004
+   ]
+  ],
+  "parsed": [
+   9
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 1.2,
+  "digit": 0,
+  "word": "zero",
+  "text": "zero",
+  "ms": 593,
+  "dropped": null,
+  "picked": 0,
+  "p": 0.988,
+  "top": [
+   [
+    "0",
+    0.988
+   ],
+   [
+    "2",
+    0.008
+   ],
+   [
+    "1",
+    0.003
+   ]
+  ],
+  "parsed": [
+   0
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 1.2,
+  "digit": 1,
+  "word": "one",
+  "text": "one",
+  "ms": 584,
+  "dropped": null,
+  "picked": 1,
+  "p": 0.99,
+  "top": [
+   [
+    "1",
+    0.99
+   ],
+   [
+    "2",
+    0.009
+   ],
+   [
+    "8",
+    0.001
+   ]
+  ],
+  "parsed": [
+   1
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 1.2,
+  "digit": 2,
+  "word": "two",
+  "text": "two",
+  "ms": 581,
+  "dropped": null,
+  "picked": 2,
+  "p": 0.995,
+  "top": [
+   [
+    "2",
+    0.995
+   ],
+   [
+    "1",
+    0.003
+   ],
+   [
+    "3",
+    0.001
+   ]
+  ],
+  "parsed": [
+   2
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 1.2,
+  "digit": 3,
+  "word": "three",
+  "text": "three",
+  "ms": 592,
+  "dropped": null,
+  "picked": 3,
+  "p": 0.966,
+  "top": [
+   [
+    "3",
+    0.966
+   ],
+   [
+    "2",
+    0.016
+   ],
+   [
+    "1",
+    0.012
+   ]
+  ],
+  "parsed": [
+   3
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 1.2,
+  "digit": 4,
+  "word": "four",
+  "text": "four",
+  "ms": 569,
+  "dropped": null,
+  "picked": 4,
+  "p": 0.808,
+  "top": [
+   [
+    "4",
+    0.808
+   ],
+   [
+    "2",
+    0.124
+   ],
+   [
+    "1",
+    0.06
+   ]
+  ],
+  "parsed": [
+   4
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 1.2,
+  "digit": 5,
+  "word": "five",
+  "text": "five",
+  "ms": 600,
+  "dropped": null,
+  "picked": 5,
+  "p": 0.987,
+  "top": [
+   [
+    "5",
+    0.987
+   ],
+   [
+    "2",
+    0.008
+   ],
+   [
+    "4",
+    0.002
+   ]
+  ],
+  "parsed": [
+   5
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 1.2,
+  "digit": 6,
+  "word": "six",
+  "text": "six",
+  "ms": 585,
+  "dropped": null,
+  "picked": 6,
+  "p": 0.963,
+  "top": [
+   [
+    "6",
+    0.963
+   ],
+   [
+    "1",
+    0.025
+   ],
+   [
+    "2",
+    0.009
+   ]
+  ],
+  "parsed": [
+   6
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 1.2,
+  "digit": 7,
+  "word": "seven",
+  "text": "seven",
+  "ms": 593,
+  "dropped": null,
+  "picked": 7,
+  "p": 0.961,
+  "top": [
+   [
+    "7",
+    0.961
+   ],
+   [
+    "2",
+    0.01
+   ],
+   [
+    "1",
+    0.009
+   ]
+  ],
+  "parsed": [
+   7
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 1.2,
+  "digit": 8,
+  "word": "eight",
+  "text": "eight",
+  "ms": 570,
+  "dropped": null,
+  "picked": 8,
+  "p": 0.804,
+  "top": [
+   [
+    "8",
+    0.804
+   ],
+   [
+    "1",
+    0.192
+   ],
+   [
+    "2",
+    0.003
+   ]
+  ],
+  "parsed": [
+   8
+  ]
+ },
+ {
+  "lang": "en",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 1.2,
+  "digit": 9,
+  "word": "nine",
+  "text": "nine",
+  "ms": 579,
+  "dropped": null,
+  "picked": 9,
+  "p": 0.982,
+  "top": [
+   [
+    "9",
+    0.982
+   ],
+   [
+    "2",
+    0.005
+   ],
+   [
+    "1",
+    0.004
+   ]
+  ],
+  "parsed": [
+   9
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en",
+  "speed": 0.85,
+  "digit": 0,
+  "word": "zero",
+  "text": "शून्य",
+  "ms": 1312,
+  "dropped": null,
+  "picked": 0,
+  "p": 0.991,
+  "top": [
+   [
+    "0",
+    0.991
+   ],
+   [
+    "2",
+    0.007
+   ],
+   [
+    "6",
+    0.001
+   ]
+  ],
+  "parsed": [
+   0
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en",
+  "speed": 0.85,
+  "digit": 1,
+  "word": "one",
+  "text": "एक",
+  "ms": 1298,
+  "dropped": null,
+  "picked": 1,
+  "p": 0.969,
+  "top": [
+   [
+    "1",
+    0.969
+   ],
+   [
+    "2",
+    0.03
+   ],
+   [
+    "8",
+    0.001
+   ]
+  ],
+  "parsed": [
+   1
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en",
+  "speed": 0.85,
+  "digit": 2,
+  "word": "two",
+  "text": "दो",
+  "ms": 1291,
+  "dropped": null,
+  "picked": 2,
+  "p": 0.997,
+  "top": [
+   [
+    "2",
+    0.997
+   ],
+   [
+    "1",
+    0.001
+   ],
+   [
+    "3",
+    0.001
+   ]
+  ],
+  "parsed": [
+   2
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en",
+  "speed": 0.85,
+  "digit": 3,
+  "word": "three",
+  "text": "तीन",
+  "ms": 1293,
+  "dropped": null,
+  "picked": 3,
+  "p": 0.99,
+  "top": [
+   [
+    "3",
+    0.99
+   ],
+   [
+    "2",
+    0.005
+   ],
+   [
+    "1",
+    0.002
+   ]
+  ],
+  "parsed": [
+   3
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en",
+  "speed": 0.85,
+  "digit": 4,
+  "word": "four",
+  "text": "चार",
+  "ms": 1277,
+  "dropped": null,
+  "picked": 4,
+  "p": 0.988,
+  "top": [
+   [
+    "4",
+    0.988
+   ],
+   [
+    "2",
+    0.01
+   ],
+   [
+    "1",
+    0.001
+   ]
+  ],
+  "parsed": [
+   4
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en",
+  "speed": 0.85,
+  "digit": 5,
+  "word": "five",
+  "text": "पाँच",
+  "ms": 1294,
+  "dropped": null,
+  "picked": 5,
+  "p": 0.977,
+  "top": [
+   [
+    "5",
+    0.977
+   ],
+   [
+    "2",
+    0.015
+   ],
+   [
+    "4",
+    0.003
+   ]
+  ],
+  "parsed": [
+   5
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en",
+  "speed": 0.85,
+  "digit": 6,
+  "word": "six",
+  "text": "छह",
+  "ms": 1300,
+  "dropped": null,
+  "picked": 6,
+  "p": 0.958,
+  "top": [
+   [
+    "6",
+    0.958
+   ],
+   [
+    "1",
+    0.028
+   ],
+   [
+    "2",
+    0.005
+   ]
+  ],
+  "parsed": [
+   6
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en",
+  "speed": 0.85,
+  "digit": 7,
+  "word": "seven",
+  "text": "सात",
+  "ms": 1294,
+  "dropped": null,
+  "picked": 7,
+  "p": 0.985,
+  "top": [
+   [
+    "7",
+    0.985
+   ],
+   [
+    "2",
+    0.008
+   ],
+   [
+    "5",
+    0.002
+   ]
+  ],
+  "parsed": [
+   7
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en",
+  "speed": 0.85,
+  "digit": 8,
+  "word": "eight",
+  "text": "आठ",
+  "ms": 1296,
+  "dropped": null,
+  "picked": 8,
+  "p": 0.929,
+  "top": [
+   [
+    "8",
+    0.929
+   ],
+   [
+    "1",
+    0.064
+   ],
+   [
+    "2",
+    0.004
+   ]
+  ],
+  "parsed": [
+   8
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en",
+  "speed": 0.85,
+  "digit": 9,
+  "word": "nine",
+  "text": "नौ",
+  "ms": 1312,
+  "dropped": null,
+  "picked": 9,
+  "p": 0.963,
+  "top": [
+   [
+    "9",
+    0.963
+   ],
+   [
+    "2",
+    0.02
+   ],
+   [
+    "1",
+    0.005
+   ]
+  ],
+  "parsed": [
+   9
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en",
+  "speed": 1.0,
+  "digit": 0,
+  "word": "zero",
+  "text": "शून्य",
+  "ms": 1303,
+  "dropped": null,
+  "picked": 0,
+  "p": 0.993,
+  "top": [
+   [
+    "0",
+    0.993
+   ],
+   [
+    "2",
+    0.005
+   ],
+   [
+    "1",
+    0.001
+   ]
+  ],
+  "parsed": [
+   0
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en",
+  "speed": 1.0,
+  "digit": 1,
+  "word": "one",
+  "text": "एक",
+  "ms": 1308,
+  "dropped": null,
+  "picked": 1,
+  "p": 0.973,
+  "top": [
+   [
+    "1",
+    0.973
+   ],
+   [
+    "2",
+    0.025
+   ],
+   [
+    "8",
+    0.001
+   ]
+  ],
+  "parsed": [
+   1
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en",
+  "speed": 1.0,
+  "digit": 2,
+  "word": "two",
+  "text": "दो",
+  "ms": 1297,
+  "dropped": null,
+  "picked": 2,
+  "p": 0.998,
+  "top": [
+   [
+    "2",
+    0.998
+   ],
+   [
+    "1",
+    0.001
+   ],
+   [
+    "3",
+    0.001
+   ]
+  ],
+  "parsed": [
+   2
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en",
+  "speed": 1.0,
+  "digit": 3,
+  "word": "three",
+  "text": "तीन",
+  "ms": 1298,
+  "dropped": null,
+  "picked": 3,
+  "p": 0.991,
+  "top": [
+   [
+    "3",
+    0.991
+   ],
+   [
+    "2",
+    0.004
+   ],
+   [
+    "1",
+    0.002
+   ]
+  ],
+  "parsed": [
+   3
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en",
+  "speed": 1.0,
+  "digit": 4,
+  "word": "four",
+  "text": "चार",
+  "ms": 1306,
+  "dropped": null,
+  "picked": 4,
+  "p": 0.984,
+  "top": [
+   [
+    "4",
+    0.984
+   ],
+   [
+    "2",
+    0.014
+   ],
+   [
+    "1",
+    0.001
+   ]
+  ],
+  "parsed": [
+   4
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en",
+  "speed": 1.0,
+  "digit": 5,
+  "word": "five",
+  "text": "पाँच",
+  "ms": 1297,
+  "dropped": null,
+  "picked": 5,
+  "p": 0.972,
+  "top": [
+   [
+    "5",
+    0.972
+   ],
+   [
+    "2",
+    0.017
+   ],
+   [
+    "4",
+    0.005
+   ]
+  ],
+  "parsed": [
+   5
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en",
+  "speed": 1.0,
+  "digit": 6,
+  "word": "six",
+  "text": "छह",
+  "ms": 1306,
+  "dropped": null,
+  "picked": 6,
+  "p": 0.934,
+  "top": [
+   [
+    "6",
+    0.934
+   ],
+   [
+    "1",
+    0.032
+   ],
+   [
+    "2",
+    0.027
+   ]
+  ],
+  "parsed": [
+   6
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en",
+  "speed": 1.0,
+  "digit": 7,
+  "word": "seven",
+  "text": "सात",
+  "ms": 1285,
+  "dropped": null,
+  "picked": 7,
+  "p": 0.979,
+  "top": [
+   [
+    "7",
+    0.979
+   ],
+   [
+    "2",
+    0.012
+   ],
+   [
+    "5",
+    0.003
+   ]
+  ],
+  "parsed": [
+   7
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en",
+  "speed": 1.0,
+  "digit": 8,
+  "word": "eight",
+  "text": "आठ",
+  "ms": 1295,
+  "dropped": null,
+  "picked": 8,
+  "p": 0.915,
+  "top": [
+   [
+    "8",
+    0.915
+   ],
+   [
+    "1",
+    0.071
+   ],
+   [
+    "2",
+    0.01
+   ]
+  ],
+  "parsed": [
+   8
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en",
+  "speed": 1.0,
+  "digit": 9,
+  "word": "nine",
+  "text": "नौ",
+  "ms": 1293,
+  "dropped": null,
+  "picked": 9,
+  "p": 0.972,
+  "top": [
+   [
+    "9",
+    0.972
+   ],
+   [
+    "2",
+    0.015
+   ],
+   [
+    "1",
+    0.004
+   ]
+  ],
+  "parsed": [
+   9
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en",
+  "speed": 1.2,
+  "digit": 0,
+  "word": "zero",
+  "text": "शून्य",
+  "ms": 1289,
+  "dropped": null,
+  "picked": 0,
+  "p": 0.992,
+  "top": [
+   [
+    "0",
+    0.992
+   ],
+   [
+    "2",
+    0.005
+   ],
+   [
+    "1",
+    0.001
+   ]
+  ],
+  "parsed": [
+   0
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en",
+  "speed": 1.2,
+  "digit": 1,
+  "word": "one",
+  "text": "एक",
+  "ms": 1299,
+  "dropped": null,
+  "picked": 1,
+  "p": 0.98,
+  "top": [
+   [
+    "1",
+    0.98
+   ],
+   [
+    "2",
+    0.018
+   ],
+   [
+    "8",
+    0.001
+   ]
+  ],
+  "parsed": [
+   1
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en",
+  "speed": 1.2,
+  "digit": 2,
+  "word": "two",
+  "text": "दो",
+  "ms": 1308,
+  "dropped": null,
+  "picked": 2,
+  "p": 0.997,
+  "top": [
+   [
+    "2",
+    0.997
+   ],
+   [
+    "1",
+    0.001
+   ],
+   [
+    "3",
+    0.0
+   ]
+  ],
+  "parsed": [
+   2
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en",
+  "speed": 1.2,
+  "digit": 3,
+  "word": "three",
+  "text": "तीन",
+  "ms": 1302,
+  "dropped": null,
+  "picked": 3,
+  "p": 0.983,
+  "top": [
+   [
+    "3",
+    0.983
+   ],
+   [
+    "2",
+    0.008
+   ],
+   [
+    "1",
+    0.004
+   ]
+  ],
+  "parsed": [
+   3
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en",
+  "speed": 1.2,
+  "digit": 4,
+  "word": "four",
+  "text": "चार",
+  "ms": 1298,
+  "dropped": null,
+  "picked": 4,
+  "p": 0.968,
+  "top": [
+   [
+    "4",
+    0.968
+   ],
+   [
+    "2",
+    0.027
+   ],
+   [
+    "1",
+    0.002
+   ]
+  ],
+  "parsed": [
+   4
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en",
+  "speed": 1.2,
+  "digit": 5,
+  "word": "five",
+  "text": "पाँच",
+  "ms": 1292,
+  "dropped": null,
+  "picked": 5,
+  "p": 0.983,
+  "top": [
+   [
+    "5",
+    0.983
+   ],
+   [
+    "2",
+    0.013
+   ],
+   [
+    "1",
+    0.002
+   ]
+  ],
+  "parsed": [
+   5
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en",
+  "speed": 1.2,
+  "digit": 6,
+  "word": "six",
+  "text": "छह",
+  "ms": 1291,
+  "dropped": null,
+  "picked": 6,
+  "p": 0.815,
+  "top": [
+   [
+    "6",
+    0.815
+   ],
+   [
+    "1",
+    0.152
+   ],
+   [
+    "2",
+    0.026
+   ]
+  ],
+  "parsed": [
+   6
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en",
+  "speed": 1.2,
+  "digit": 7,
+  "word": "seven",
+  "text": "सात",
+  "ms": 1306,
+  "dropped": null,
+  "picked": 7,
+  "p": 0.993,
+  "top": [
+   [
+    "7",
+    0.993
+   ],
+   [
+    "2",
+    0.002
+   ],
+   [
+    "5",
+    0.001
+   ]
+  ],
+  "parsed": [
+   7
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en",
+  "speed": 1.2,
+  "digit": 8,
+  "word": "eight",
+  "text": "आठ",
+  "ms": 1302,
+  "dropped": null,
+  "picked": 8,
+  "p": 0.88,
+  "top": [
+   [
+    "8",
+    0.88
+   ],
+   [
+    "1",
+    0.104
+   ],
+   [
+    "2",
+    0.01
+   ]
+  ],
+  "parsed": [
+   8
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en",
+  "speed": 1.2,
+  "digit": 9,
+  "word": "nine",
+  "text": "नौ",
+  "ms": 1309,
+  "dropped": null,
+  "picked": 9,
+  "p": 0.969,
+  "top": [
+   [
+    "9",
+    0.969
+   ],
+   [
+    "2",
+    0.019
+   ],
+   [
+    "1",
+    0.004
+   ]
+  ],
+  "parsed": [
+   9
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 0.85,
+  "digit": 0,
+  "word": "zero",
+  "text": "शून्य",
+  "ms": 1303,
+  "dropped": null,
+  "picked": 0,
+  "p": 0.993,
+  "top": [
+   [
+    "0",
+    0.993
+   ],
+   [
+    "2",
+    0.004
+   ],
+   [
+    "1",
+    0.001
+   ]
+  ],
+  "parsed": [
+   0
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 0.85,
+  "digit": 1,
+  "word": "one",
+  "text": "एक",
+  "ms": 1315,
+  "dropped": null,
+  "picked": 1,
+  "p": 0.989,
+  "top": [
+   [
+    "1",
+    0.989
+   ],
+   [
+    "2",
+    0.01
+   ],
+   [
+    "8",
+    0.001
+   ]
+  ],
+  "parsed": [
+   1
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 0.85,
+  "digit": 2,
+  "word": "two",
+  "text": "दो",
+  "ms": 1296,
+  "dropped": null,
+  "picked": 2,
+  "p": 0.996,
+  "top": [
+   [
+    "2",
+    0.996
+   ],
+   [
+    "1",
+    0.002
+   ],
+   [
+    "3",
+    0.001
+   ]
+  ],
+  "parsed": [
+   2
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 0.85,
+  "digit": 3,
+  "word": "three",
+  "text": "तीन",
+  "ms": 1292,
+  "dropped": null,
+  "picked": 3,
+  "p": 0.953,
+  "top": [
+   [
+    "3",
+    0.953
+   ],
+   [
+    "1",
+    0.022
+   ],
+   [
+    "2",
+    0.015
+   ]
+  ],
+  "parsed": [
+   3
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 0.85,
+  "digit": 4,
+  "word": "four",
+  "text": "चार",
+  "ms": 1307,
+  "dropped": null,
+  "picked": 4,
+  "p": 0.934,
+  "top": [
+   [
+    "4",
+    0.934
+   ],
+   [
+    "2",
+    0.056
+   ],
+   [
+    "1",
+    0.006
+   ]
+  ],
+  "parsed": [
+   4
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 0.85,
+  "digit": 5,
+  "word": "five",
+  "text": "पाँच",
+  "ms": 1286,
+  "dropped": null,
+  "picked": 5,
+  "p": 0.97,
+  "top": [
+   [
+    "5",
+    0.97
+   ],
+   [
+    "2",
+    0.019
+   ],
+   [
+    "1",
+    0.004
+   ]
+  ],
+  "parsed": [
+   5
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 0.85,
+  "digit": 6,
+  "word": "six",
+  "text": "छह",
+  "ms": 1290,
+  "dropped": null,
+  "picked": 6,
+  "p": 0.949,
+  "top": [
+   [
+    "6",
+    0.949
+   ],
+   [
+    "1",
+    0.033
+   ],
+   [
+    "2",
+    0.013
+   ]
+  ],
+  "parsed": [
+   6
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 0.85,
+  "digit": 7,
+  "word": "seven",
+  "text": "सात",
+  "ms": 1316,
+  "dropped": null,
+  "picked": 7,
+  "p": 0.989,
+  "top": [
+   [
+    "7",
+    0.989
+   ],
+   [
+    "2",
+    0.004
+   ],
+   [
+    "6",
+    0.001
+   ]
+  ],
+  "parsed": [
+   7
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 0.85,
+  "digit": 8,
+  "word": "eight",
+  "text": "आठ",
+  "ms": 1311,
+  "dropped": null,
+  "picked": 8,
+  "p": 0.922,
+  "top": [
+   [
+    "8",
+    0.922
+   ],
+   [
+    "1",
+    0.072
+   ],
+   [
+    "2",
+    0.002
+   ]
+  ],
+  "parsed": [
+   8
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 0.85,
+  "digit": 9,
+  "word": "nine",
+  "text": "नौ",
+  "ms": 1299,
+  "dropped": null,
+  "picked": 9,
+  "p": 0.989,
+  "top": [
+   [
+    "9",
+    0.989
+   ],
+   [
+    "1",
+    0.003
+   ],
+   [
+    "2",
+    0.003
+   ]
+  ],
+  "parsed": [
+   9
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 1.0,
+  "digit": 0,
+  "word": "zero",
+  "text": "शून्य",
+  "ms": 1339,
+  "dropped": null,
+  "picked": 0,
+  "p": 0.997,
+  "top": [
+   [
+    "0",
+    0.997
+   ],
+   [
+    "2",
+    0.002
+   ],
+   [
+    "1",
+    0.001
+   ]
+  ],
+  "parsed": [
+   0
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 1.0,
+  "digit": 1,
+  "word": "one",
+  "text": "एक",
+  "ms": 1291,
+  "dropped": null,
+  "picked": 1,
+  "p": 0.988,
+  "top": [
+   [
+    "1",
+    0.988
+   ],
+   [
+    "2",
+    0.01
+   ],
+   [
+    "8",
+    0.001
+   ]
+  ],
+  "parsed": [
+   1
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 1.0,
+  "digit": 2,
+  "word": "two",
+  "text": "दो",
+  "ms": 1320,
+  "dropped": null,
+  "picked": 2,
+  "p": 0.994,
+  "top": [
+   [
+    "2",
+    0.994
+   ],
+   [
+    "1",
+    0.002
+   ],
+   [
+    "3",
+    0.001
+   ]
+  ],
+  "parsed": [
+   2
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 1.0,
+  "digit": 3,
+  "word": "three",
+  "text": "तीन",
+  "ms": 1300,
+  "dropped": null,
+  "picked": 3,
+  "p": 0.971,
+  "top": [
+   [
+    "3",
+    0.971
+   ],
+   [
+    "1",
+    0.012
+   ],
+   [
+    "2",
+    0.01
+   ]
+  ],
+  "parsed": [
+   3
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 1.0,
+  "digit": 4,
+  "word": "four",
+  "text": "चार",
+  "ms": 1298,
+  "dropped": null,
+  "picked": 4,
+  "p": 0.927,
+  "top": [
+   [
+    "4",
+    0.927
+   ],
+   [
+    "2",
+    0.063
+   ],
+   [
+    "1",
+    0.006
+   ]
+  ],
+  "parsed": [
+   4
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 1.0,
+  "digit": 5,
+  "word": "five",
+  "text": "पाँच",
+  "ms": 1319,
+  "dropped": null,
+  "picked": 5,
+  "p": 0.955,
+  "top": [
+   [
+    "5",
+    0.955
+   ],
+   [
+    "2",
+    0.033
+   ],
+   [
+    "4",
+    0.004
+   ]
+  ],
+  "parsed": [
+   5
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 1.0,
+  "digit": 6,
+  "word": "six",
+  "text": "छह",
+  "ms": 1298,
+  "dropped": null,
+  "picked": 6,
+  "p": 0.981,
+  "top": [
+   [
+    "6",
+    0.981
+   ],
+   [
+    "1",
+    0.008
+   ],
+   [
+    "2",
+    0.007
+   ]
+  ],
+  "parsed": [
+   6
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 1.0,
+  "digit": 7,
+  "word": "seven",
+  "text": "सात",
+  "ms": 1301,
+  "dropped": null,
+  "picked": 7,
+  "p": 0.978,
+  "top": [
+   [
+    "7",
+    0.978
+   ],
+   [
+    "1",
+    0.006
+   ],
+   [
+    "2",
+    0.005
+   ]
+  ],
+  "parsed": [
+   7
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 1.0,
+  "digit": 8,
+  "word": "eight",
+  "text": "आठ",
+  "ms": 1311,
+  "dropped": null,
+  "picked": 8,
+  "p": 0.908,
+  "top": [
+   [
+    "8",
+    0.908
+   ],
+   [
+    "1",
+    0.084
+   ],
+   [
+    "2",
+    0.003
+   ]
+  ],
+  "parsed": [
+   8
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 1.0,
+  "digit": 9,
+  "word": "nine",
+  "text": "नौ",
+  "ms": 1324,
+  "dropped": null,
+  "picked": 9,
+  "p": 0.987,
+  "top": [
+   [
+    "9",
+    0.987
+   ],
+   [
+    "2",
+    0.003
+   ],
+   [
+    "1",
+    0.002
+   ]
+  ],
+  "parsed": [
+   9
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 1.2,
+  "digit": 0,
+  "word": "zero",
+  "text": "शून्य",
+  "ms": 1290,
+  "dropped": null,
+  "picked": 0,
+  "p": 0.997,
+  "top": [
+   [
+    "0",
+    0.997
+   ],
+   [
+    "2",
+    0.002
+   ],
+   [
+    "1",
+    0.0
+   ]
+  ],
+  "parsed": [
+   0
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 1.2,
+  "digit": 1,
+  "word": "one",
+  "text": "एक",
+  "ms": 1302,
+  "dropped": null,
+  "picked": 1,
+  "p": 0.986,
+  "top": [
+   [
+    "1",
+    0.986
+   ],
+   [
+    "2",
+    0.013
+   ],
+   [
+    "8",
+    0.001
+   ]
+  ],
+  "parsed": [
+   1
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 1.2,
+  "digit": 2,
+  "word": "two",
+  "text": "दो",
+  "ms": 1299,
+  "dropped": null,
+  "picked": 2,
+  "p": 0.992,
+  "top": [
+   [
+    "2",
+    0.992
+   ],
+   [
+    "1",
+    0.004
+   ],
+   [
+    "3",
+    0.001
+   ]
+  ],
+  "parsed": [
+   2
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 1.2,
+  "digit": 3,
+  "word": "three",
+  "text": "तीन",
+  "ms": 1304,
+  "dropped": null,
+  "picked": 3,
+  "p": 0.908,
+  "top": [
+   [
+    "3",
+    0.908
+   ],
+   [
+    "1",
+    0.049
+   ],
+   [
+    "2",
+    0.032
+   ]
+  ],
+  "parsed": [
+   3
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 1.2,
+  "digit": 4,
+  "word": "four",
+  "text": "चार",
+  "ms": 1301,
+  "dropped": null,
+  "picked": 4,
+  "p": 0.874,
+  "top": [
+   [
+    "4",
+    0.874
+   ],
+   [
+    "2",
+    0.1
+   ],
+   [
+    "1",
+    0.021
+   ]
+  ],
+  "parsed": [
+   4
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 1.2,
+  "digit": 5,
+  "word": "five",
+  "text": "पाँच",
+  "ms": 1281,
+  "dropped": null,
+  "picked": 5,
+  "p": 0.935,
+  "top": [
+   [
+    "5",
+    0.935
+   ],
+   [
+    "2",
+    0.049
+   ],
+   [
+    "1",
+    0.006
+   ]
+  ],
+  "parsed": [
+   5
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 1.2,
+  "digit": 6,
+  "word": "six",
+  "text": "छह",
+  "ms": 1315,
+  "dropped": null,
+  "picked": 6,
+  "p": 0.942,
+  "top": [
+   [
+    "6",
+    0.942
+   ],
+   [
+    "1",
+    0.029
+   ],
+   [
+    "2",
+    0.023
+   ]
+  ],
+  "parsed": [
+   6
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 1.2,
+  "digit": 7,
+  "word": "seven",
+  "text": "सात",
+  "ms": 1293,
+  "dropped": null,
+  "picked": 7,
+  "p": 0.986,
+  "top": [
+   [
+    "7",
+    0.986
+   ],
+   [
+    "2",
+    0.005
+   ],
+   [
+    "6",
+    0.002
+   ]
+  ],
+  "parsed": [
+   7
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 1.2,
+  "digit": 8,
+  "word": "eight",
+  "text": "एक",
+  "ms": 1296,
+  "dropped": null,
+  "picked": 1,
+  "p": 0.941,
+  "top": [
+   [
+    "1",
+    0.941
+   ],
+   [
+    "8",
+    0.032
+   ],
+   [
+    "2",
+    0.018
+   ]
+  ],
+  "parsed": [
+   1
+  ]
+ },
+ {
+  "lang": "hi+en-words",
+  "voice": "en_US-hfc_male-medium",
+  "speed": 1.2,
+  "digit": 9,
+  "word": "nine",
+  "text": "नौ",
+  "ms": 1291,
+  "dropped": null,
+  "picked": 9,
+  "p": 0.973,
+  "top": [
+   [
+    "9",
+    0.973
+   ],
+   [
+    "1",
+    0.006
+   ],
+   [
+    "2",
+    0.005
+   ]
+  ],
+  "parsed": [
+   9
+  ]
+ }
+]

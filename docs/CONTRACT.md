@@ -2,8 +2,7 @@
 
 Apni Kalam ("my own pen") is an offline voice exam scribe for blind / low-vision students and students who cannot write.
 The invigilator sets up and clicks Start once; after that the student does everything by voice with eyes closed.
-It writes her EXACT words. No LLM, no autocorrect, nothing added. Product spec in detail: `C:\Users\super\wispr-hackathon\activity02-final.md`.
-Merged build plan: `C:\Users\super\wispr-hackathon\round2-plan.md`. Hackathon rules: see the "Hard rules" below.
+It writes her EXACT words. No LLM, no autocorrect, nothing added. Hackathon rules: see the "Hard rules" below.
 
 ## Hard rules (Round 2, judges run this)
 - `docker compose up` (no .env, no keys, no flags) must build and serve the app on port **8790**, showing the main (setup) screen even while models are still loading.
@@ -16,7 +15,7 @@ Merged build plan: `C:\Users\super\wispr-hackathon\round2-plan.md`. Hackathon ru
 docker-compose.yml   Dockerfile   requirements.txt   .env.example   README.md   BUILD_LOG.md
 server/  main.py (FastAPI app, routes, static)   asr.py (faster-whisper)   tts.py (Piper + espeak-ng fallback)
          store.py (sessions, clips, hash-chained log)   fetch_models.py (build-time model download, never fails the build)
-web/     index.html  style.css  app.js (DOM + wiring)  core.js (pure state machine)  lang.js (lines + parsers)
+web/     index.html  teacher.html  sheets.html  css/ (tokens + one file per screen)  app.js (DOM + wiring)  core.js (pure state machine)  lang.js (lines + parsers)
          audio.js (capture/VAD/echo gate/playback/beeps)  engines.js (STT/TTS engines incl. browser fallback)
          pcm-worklet.js (AudioWorklet)  papers/*.json  fonts/
 tests/   core.test.mjs (node --test)   test_server.py (pytest)
@@ -27,10 +26,10 @@ models/  (gitignored) local model cache copied in for fast dev builds
 ## Server API (FastAPI, port 8790, all JSON unless noted)
 - `GET /` → `web/index.html`; static files under `/` from `web/` (e.g. `/app.js`, `/papers/science-hi.json`).
 - `GET /api/health` → `{ "ok": true, "asr": {"ready": bool, "model": str, "loading": bool, "error": str|null}, "tts": {"ready": bool, "engine": "piper"|"espeak"|"none", "voices": {"hi": str|null, "en": str|null}}, "version": "0.1.0" }`. Must answer instantly even while models load (load in a background thread at startup).
-- `POST /api/stt?lang=hi|en&mode=answer|reply|command&prompt=<optional text>` body = `audio/wav` (16 kHz mono PCM16, sent by the browser) →
+- `POST /api/stt?lang=hi|en&mode=answer|reply|command|digits|code&prompt=<optional text>` (`digits`: the exam code, one digit per press. No free transcription: turbo, plus the Hindi model on a GPU, score only the ten digit words and "गलत"/"wrong" with ctranslate2 `align`; the reply adds `digit` (0-9, "undo", or null when unclear), `digit_p`, `digit_word`, `digit_top`, `digit_scores`, `digit_ms`; `code`: the whole exam code in one go: `text` and `texts` {hi, en} are free transcripts with the digit words as the hint, `code` / `code_p` the best of the codes that exist on this laptop (closed-vocabulary align, its share among them) and `code_scores`; the app opens a paper only when a transcript's digits are a code, or within 2 edits of `code` with `code_p` >= 0.9, else it falls back to `digits` one press at a time) body = `audio/wav` (16 kHz mono PCM16, sent by the browser) →
   `{ "text": str, "words": [{"w": str, "p": float, "start": float, "end": float}], "lang": str, "duration": float, "ms": int, "dropped": bool, "drop_reason": str|null, "no_speech_prob": float, "avg_logprob": float }`.
   Rules: forced language; `vad_filter=True`; word timestamps + probabilities; mode `reply`/`command` → beam 1, mode `answer` → beam 5; drop (dropped=true, text="") when: audio RMS too low, no_speech_prob > 0.6 with low logprob, compression_ratio > 2.4, or text is a known Whisper silence hallucination (e.g. "Thank you.", "धन्यवाद", "Subtitles by", "ॐ", repeated chars). Never post-edit the words.
-  Invented words only (never hers) are cut before that and reported: `hallucination_removed` (newsreader lines of the Hindi model) and `late_words_removed` (always present, `[]` when nothing was cut; the timing guard of `docs/ONE_KEY_V2.md`: words starting > 0.5 s after her voice stopped, plus a trailing run of 3+ words that all start after her voice stopped crammed in at < 80 ms a word, as in "कलम एग्जाम खत्म प्रधानमंत्री नरेन्द्र मोदी इस महीने की..." found by the e2e run).
+  Invented words only (never hers) are cut before that and reported: `hallucination_removed` (newsreader lines of the Hindi model) and `late_words_removed` (always present, `[]` when nothing was cut; the timing guard of `docs/ONE_KEY_V2.md`: words starting > 0.5 s after her voice stopped, plus a trailing run of 3+ words that all start after her voice stopped crammed in at < 80 ms a word, as in "कलम एग्जाम खत्म प्रधानमंत्री नरेन्द्र मोदी इस महीने की..." found by the e2e run; and, in a clip that has invented words, their squeezed lead-in just before her voice stopped, < 30 ms a syllable, as in "कलम एग्जाम खत्म मुख्यमंत्री ने कहा कि प्रधानमंत्री").
   503 `{ "error": "asr_loading" }` while the model loads.
 - `POST /api/tts` body `{ "text": str, "lang": "hi"|"en"|"auto" }` → `audio/wav`. Split mixed text into runs: Devanagari runs → Hindi voice, Latin runs → English voice; concatenate into one WAV (same sample rate). Cache by sha1(text+lang) under /data/tts-cache. If Piper is missing use espeak-ng (`-v hi` / `-v en-us`). If neither, 503 `{ "error": "tts_unavailable" }` (browser then falls back to speechSynthesis).
 - `POST /api/sessions` body `{ "student": str, "paper_id": str, "minutes": int, "extra": int, "lang": "hi"|"en" }` → `{ "id": str }`.
@@ -38,7 +37,21 @@ models/  (gitignored) local model cache copied in for fast dev builds
 - `POST /api/sessions/{id}/events` body `{ "type": str, "data": object }` → `{ "seq": int, "hash": str }`. Appends to `/data/sessions/{id}/log.jsonl` as `{seq, ts, type, data, prev, hash}` with `hash = sha256(prev + canonical_json(seq, ts, type, data))`. Event types used by the web: `started, question, heard, line_saved, line_rejected, line_deleted, command, warning, paused, resumed, finished`, and for one-key turns `think_paused, think_resumed, turn_sent, turn_reminder`, and for one-key v2 `turn_review, turn_auto_sent` (data free-form; `line_saved` data = `{q, text, words, unsure:[idx], clip_id, reply_clip_id, t}` where t = seconds since exam start; `started` data includes `turn_mode, hold_ms, remind_ms, auto_send_ms`; `think_paused`/`think_resumed`/`turn_sent` data = `{via: 'key'|'voice'|'auto', q, t}` (+ `pauses` on `turn_sent`; `auto` only on `turn_sent`); `turn_reminder` data = `{reason: 'silence'|'full', ms?, q, t}`; `turn_review` data = `{via: 'key', kind: 'answer', q, lines, was_paused, t}` (double tap while answering) or `{via: 'key', kind: 'readback', q, t}` (double tap while confirming); `turn_auto_sent` data = `{silence_ms, q, t}`, logged when the guard actually sends, right before its `turn_sent {via:'auto'}`; the web's `stt` entry carries `cut_ms` = audio cut off the end of a key-mode sentence).
 - `GET /api/sessions/{id}` → `{ session, lines: [...line_saved minus deleted, per question], log: [...], head_hash, clips: {clip_id: sha256} }`.
 - `GET /api/sessions/{id}/clips/{clip_id}` → `audio/wav`.
-- `GET /api/papers` → list of `{id, title, lang, questions: [str]}` read from `web/papers/*.json`.
+- `GET /api/papers` → list of papers, teacher papers first (newest first), then the samples in `web/papers/*.json`:
+  `{id, title, lang, questions: [str], marks: [int|null] (same length), total_marks (sum of the rows), max_marks (int|null: the maximum the paper states, 0-1000), minutes, instructions, source: "sample"|"teacher", updated}`.
+  `questions` stays plain strings, so older papers, sessions and printouts read unchanged; marks run alongside.
+- `GET /api/papers/{id}` → one paper. `POST /api/papers` `{title, lang, questions: [{text, marks}], minutes?, max_marks?, instructions?}` → `{id}`;
+  `PUT /api/papers/{id}` (same body) and `DELETE /api/papers/{id}` for teacher papers only (samples are read-only, 404).
+- Every paper has a 6-digit exam `code` (no leading zero; teacher papers get one on create and keep it through edits; the
+  samples have fixed codes: science-hi 472913, english 315270, mixed-hinglish 540719; new codes use only 0-5, 7 and 9, never 6 or 8, the two digits most often misheard alone, and the ear listens for those eight only). `GET /api/papers/by-code/{code}`
+  → that paper (spaces and Devanagari digits allowed) or 404 `no_paper_for_code`. Student mode: Home → "I am a student" →
+  she says the code one digit per press (or types it) → the exam starts on that paper with its own time and language.
+- Event `student_name` `{name}` (logged when she confirms her name in practice) also sets the session's `student`
+  (and `student_from: "voice"`) when nobody typed a name at setup.
+  Errors (400): `no_title`, `bad_lang`, `no_questions`, `too_many_questions` (> 200), `question_too_long` (> 3000 chars),
+  `bad_marks` (whole numbers 0-1000), `bad_max_marks` (whole number 0-1000), `bad_minutes` (1-600). Stored in `DATA_DIR/papers/<id>.json` (the Docker volume).
+  Made on `teacher.html`: paste a whole paper (`web/paper.js` splits it: numbering, marks, header) or type it; the
+  student hears "सवाल 3, 18 में से, 5 अंक: …" and the answer sheet prints each question's marks and the total.
 
 ## Web (plain ES modules, no build step, no framework, no CDN)
 - `core.js` exports `createMachine(config)` returning `{ state, step(event) -> effects[] }`. PURE: no DOM, no audio, no fetch, no timers. Time comes in events.

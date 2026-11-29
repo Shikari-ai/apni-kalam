@@ -6,8 +6,7 @@ import { readFileSync } from 'node:fs';
 import { createMachine, STATES } from '../web/core.js';
 import {
   LINES, t, fmtTime, normalize, tokens, editDistance, isWakeWord,
-  parseReply, parseCommand, markUnsure, spokenWithMarks, TURN_COMMANDS,
-} from '../web/lang.js';
+  parseReply, parseCommand, markUnsure, spokenWithMarks, TURN_COMMANDS, commandFromAlt, commandOverGlitch, resolveCommand, digitsOfPress } from '../web/lang.js';
 
 const Q = ['Photosynthesis kya hai?', 'पानी का फ़ॉर्मूला क्या है?', 'Name two gases.'];
 const DEVANAGARI = /[ऀ-ॿ]/;
@@ -426,10 +425,10 @@ test('unclear ladder: two re-asks, the third gives up the line', () => {
   const h = boot();
   h.say('Paudhe hare hote hain');
   let fx = h.say('hmm');
-  assert.deepEqual(keys(fx), ['ask_reply']);
+  assert.deepEqual(keys(fx), ['ask_reply_key']);
   assert.ok(fx.some((e) => e.type === 'beep' && e.kind === 'error'));
   fx = h.say('kya');
-  assert.deepEqual(keys(fx), ['ask_reply']);
+  assert.deepEqual(keys(fx), ['ask_reply_key']);
   assert.equal(h.s.name, STATES.CONFIRMING);
   fx = h.say('umm');
   assert.deepEqual(keys(fx), ['gave_up']);
@@ -446,8 +445,8 @@ test('8 s of silence while confirming counts as unclear; thinking pauses never p
 
   h.say('Paudhe hare hote hain');
   assert.deepEqual(keys(h.silence(7000)), []);
-  assert.deepEqual(keys(h.silence(8000)), ['ask_reply']);
-  assert.deepEqual(keys(h.silence(8000)), ['ask_reply']);
+  assert.deepEqual(keys(h.silence(8000)), ['ask_reply_key']);
+  assert.deepEqual(keys(h.silence(8000)), ['ask_reply_key']);
   assert.deepEqual(keys(h.silence(8000)), ['gave_up']);
   assert.equal(h.s.pending, null);
 });
@@ -681,6 +680,43 @@ test('navigation: next/prev/goto/repeat, edges and existing lines', () => {
   assert.deepEqual(h.logs('question').map((e) => e.q), [1, 3, 1, 2]);
 });
 
+test('the tester loop (2026-11-29): after the first saved line Kalam says how to go on; bare "agla sawal" moves on', () => {
+  const h = boot();
+  h.say('Champak chicha');
+  let fx = h.say('sahi hai');
+  assert.deepEqual(keys(fx), ['saved_hint'], 'the first line of a question: how to go on');
+  assert.match(spoken(fx), /कलम, अगला सवाल/);
+  h.say('Doosri line');
+  fx = h.say('sahi hai');
+  assert.deepEqual(keys(fx), [], 'later lines: the beep only');
+  // what she said, without "Kalam": it moves on instead of being written into the answer
+  fx = h.say('अगला सवाल');
+  assert.equal(h.s.q, 2);
+  assert.ok(h.s.lines.every((l) => l.text !== 'अगला सवाल'), 'never written as answer text');
+  assert.deepEqual(keys(h.say('next question')), ['question']);
+  assert.equal(h.s.q, 3);
+  h.say('Last answer');
+  assert.deepEqual(keys(h.say('sahi hai')), ['saved_hint_last'], 'the last question: how to finish');
+  // inside a sentence the words stay hers
+  h.say('agla sawal mein photosynthesis aata hai');
+  assert.equal(h.s.name, STATES.CONFIRMING);
+  assert.match(h.s.pending.text, /agla sawal mein/);
+});
+
+test('resolveCommand rule 7: a misheard bare "agla sawal" moves on only when short and about a question', async () => {
+  const { resolveCommand } = await import('../web/lang.js');
+  assert.equal(resolveCommand('अब नौ सवाल', 'अगला सवाल').cmd?.cmd, 'next');
+  assert.equal(resolveCommand('अब नौ सवाल', 'कलम, अगला सवाल').cmd?.cmd, 'next');
+  assert.equal(resolveCommand('पिछ्ला सवाल', 'पिछला सवाल').cmd?.cmd, 'prev');
+  assert.equal(resolveCommand('मानव हृदय में चार कक्ष होते हैं', 'कलम, अगला सवाल').cmd, null, 'a real answer stays');
+  assert.equal(resolveCommand('चार कक्ष', 'कलम, अगला सवाल').cmd, null, 'no word for question: stays');
+  assert.equal(resolveCommand('अब नौ सवाल', 'कलम, मदद').cmd, null, 'only next / previous');
+  // what the server really heard for a synthetic "अगला सवाल" (2026-11-29)
+  assert.equal(resolveCommand('अब सवाल', 'अबला सवाल।').cmd?.cmd, 'next');
+  assert.equal(resolveCommand('अगला सवाल', 'अदला सवाल।').cmd?.cmd, 'next');
+  assert.equal(resolveCommand('दो सवाल', 'दो सवाल').cmd, null, '"two questions" is not a command');
+});
+
 test('where, read back with shayad, help, repeat', () => {
   const h = boot();
   h.say('Paudhe oxygen chhodte hain', [1]); h.say('sahi hai');
@@ -746,7 +782,7 @@ test('English exam: English lines, "maybe" marker, yes/no/wrong replies', () => 
   assert.equal(spoken(fx), 'I wrote: Plants need maybe sunlight. Is it right?');
   assert.deepEqual(keys(h.say('wrong')), ['rejected']);
   h.say('Plants need sunlight');
-  assert.deepEqual(keys(h.say('hmm')), ['ask_reply']);
+  assert.deepEqual(keys(h.say('hmm')), ['ask_reply_key']);
   assert.equal(spoken(h.say('Kalam, how much time left')), '30 minutes left. I wrote: Plants need sunlight. Is it right?');
   h.say('Yes, it is right.');
   assert.equal(h.s.lines[0].text, 'Plants need sunlight');
@@ -995,6 +1031,58 @@ test('key mode, auto-send off: silence never ends or sends; one reminder once sh
   assert.ok(!f.all.some((e) => e.type === 'capture'));
 });
 
+test('key mode: a command said on its own goes at once, no hold (a tester waited after "Kalam, next", 2026-11-29)', () => {
+  const h = boot();
+  h.say('Jupiter'); h.say('sahi hai');                                  // a saved line, a fresh sentence opens
+  let fx = h.send({ type: 'segment', text: 'Kalam, next question.', seg: 1, alone: true });
+  assert.deepEqual(caps(fx), ['send'], 'sent as a hold would, the command audio kept');
+  assert.equal(h.logs('turn_sent').at(-1).via, 'voice');
+  h.say('Kalam, next question.');                                       // its transcript
+  assert.equal(h.s.q, 2, 'on to question 2');
+  // a plain "agla sawal" on its own too
+  fx = h.send({ type: 'segment', text: 'अगला सवाल', seg: 1, alone: true });
+  assert.deepEqual(caps(fx), ['send']);
+  h.say('अगला सवाल');
+  assert.equal(h.s.q, 3);
+  // after some of her answer in the same sentence, a command waits for the hold, as before
+  const g = boot();
+  assert.deepEqual(g.step({ type: 'segment', text: 'Kalam, next question', seg: 2, alone: false }), []);
+  // her answer words never start a send
+  assert.deepEqual(g.step({ type: 'segment', text: 'Next question mein photosynthesis', seg: 1, alone: true }), []);
+});
+
+test('"Kalam, likho" while Kalam asks a yes/no question: the question again, not a wrong reply', () => {
+  const h = boot();
+  h.send({ type: 'segment', text: 'कलम, एग्ज़ाम ख़त्म', seg: 1, alone: true });
+  h.say('कलम, एग्ज़ाम ख़त्म');
+  assert.equal(h.s.name, STATES.CONFIRM_ACTION);
+  const fx = h.say('कलम, लिखो');
+  assert.equal(h.s.name, STATES.CONFIRM_ACTION, 'still asking');
+  assert.ok(!beeps(fx).includes('error'), 'not counted as an unclear reply');
+  h.say('हाँ');
+  assert.equal(h.s.name, STATES.FINISHED);
+});
+
+test('arrow keys: right / left move between questions; unsent words or a waiting line come first', () => {
+  const h = boot();
+  let fx = h.send({ type: 'key_nav', dir: 'next', heard: false });
+  assert.equal(h.s.q, 2, 'right arrow: next question');
+  assert.deepEqual(caps(fx), ['discard'], 'the empty sentence is dropped');
+  h.send({ type: 'key_nav', dir: 'prev', heard: false });
+  assert.equal(h.s.q, 1, 'left arrow: previous question');
+  fx = h.send({ type: 'key_nav', dir: 'next', heard: true });
+  assert.equal(h.s.q, 1, 'words she said but did not send: never thrown away');
+  assert.deepEqual(keys(fx), ['nav_send_first']);
+  h.send({ type: 'key_hold' }); h.say('Jupiter');
+  assert.equal(h.s.name, STATES.CONFIRMING);
+  assert.deepEqual(keys(h.send({ type: 'key_nav', dir: 'next' })), ['confirm_first'], 'a waiting line is answered first');
+  assert.equal(h.s.q, 1);
+  h.say('sahi hai');
+  h.send({ type: 'key_nav', dir: 'next', heard: false });
+  assert.equal(h.s.q, 2);
+  assert.equal(h.logs('command').at(-1).cmd, 'next');
+});
+
 test('voice: "Kalam, ruko" pauses, "Kalam, suno" resumes, "Kalam, likho" sends; the command audio is dropped', () => {
   const h = boot();
   assert.deepEqual(h.step({ type: 'segment', text: 'Paudhe hare hote hain', seg: 1 }), [], 'her answer stays in the sentence');
@@ -1038,7 +1126,7 @@ test('turn commands outside a key-mode answer mean what they always did', () => 
   h.say('Kalam, likho');
   assert.equal(h.s.lines.length, 1, '"Kalam, likho" while a line waits is still a yes');
   h.say('Paudhe hare hote hain');
-  assert.deepEqual(keys(h.say('Kalam, ruko')), ['ask_reply']);
+  assert.deepEqual(keys(h.say('Kalam, ruko')), ['ask_reply_key']);
   assert.deepEqual(keys(h.say('Kalam, likho mat')), ['rejected'], '"likho mat" = galat');
   // Auto mode: words after Kalam, as before ("Maine suna: ... Answer mein likhun?").
   const a = boot({ turnMode: 'auto' });
@@ -1439,4 +1527,207 @@ test('parseCommand: sound matching never turns ordinary words into dangerous com
   assert.equal(parseCommand('कमल का फूल'), null);
   assert.equal(parseCommand('close the door'), null);
   assert.equal(parseCommand('चार कक्ष होते हैं'), null);
+});
+
+// Regression (GPU e2e d_ noisy room, 2026-11-28): the command double-check (alt = the
+// command-vocabulary listen) must recover a damaged "Kalam", and never turn an answer into one.
+test('commandFromAlt: a damaged wake word still counts, her answers never become commands', () => {
+  const cmd = (text, alt) => commandFromAlt(text, alt)?.cmd ?? null;
+  // the wake word lost in noise, merged into the next word, garbled, or K-L-M-like
+  assert.equal(cmd('अगला सवाल', 'कलम, अगला सवाल'), 'next');
+  assert.equal(cmd('एग्जाम खत्म', 'कलम, एग्जाम खत्म'), 'finish');
+  assert.equal(cmd('कॉलम्बनेक्स सवाल', 'कलम, नेक्स्ट सवाल'), 'next');
+  assert.equal(cmd('Tell them, next question', 'Kalam, next question'), 'next');
+  assert.equal(cmd('Kanan, next question', 'Kalam, next question'), 'next');
+  assert.equal(cmd('कोलम लेक्स्ट सबाल', 'कलम, नेक्स्ट सवाल'), 'next');
+  assert.equal(cmd('Column, a glass of water.', 'Column, next question.'), 'next');
+  // her answers stay answers, even when the second listen "heard" a command
+  assert.equal(cmd('The next question is hard', 'Kalam, next question'), null);
+  assert.equal(cmd('अगला सवाल कठिन है', 'कलम, अगला सवाल'), null);
+  assert.equal(cmd('समय बचा है', 'कलम, कितना समय बचा है'), null);
+  assert.equal(cmd('कलमकारी एक कला है', 'कलम, अगला सवाल'), null);
+  assert.equal(cmd('क्लोरोफिल हरा होता है', 'कलम, फिर से बोलो'), null);
+  assert.equal(cmd('मानव हृदय में चार कक्ष होते हैं', 'कलम, अगला सवाल'), null);
+  // no command in the second listen, or an unknown one: nothing to act on
+  assert.equal(cmd('चार कक्ष', 'कलम, चार कक्ष'), null);
+  assert.equal(cmd('अगला सवाल', 'अगला सवाल'), null);
+  assert.equal(cmd('अगला सवाल', ''), null);
+});
+
+// Teacher papers (teacher.html) carry marks per question: the student hears them with the question.
+test('marks: each question is read with its marks; a question without marks reads as before', () => {
+  const h = boot({ questions: ['Q one?', 'Q two?', 'Q three?'], marks: [2, 5, null] });
+  assert.deepEqual(h.s.marks, [2, 5, null]);
+  let fx = h.say('Kalam, agla sawaal');
+  assert.match(spoken(fx), /सवाल 2, 3 में से, 5 अंक: Q two\?/);
+  fx = h.say('Kalam, agla sawaal');
+  assert.match(spoken(fx), /सवाल 3, 3 में से: Q three\?/);
+  assert.ok(!/अंक/.test(spoken(fx)));
+  const e = boot({ lang: 'en', questions: ['One?', 'Two?'], marks: [1, 4] });
+  assert.match(spoken(e.say('Kalam, next question')), /Question 2 of 2, 4 marks: Two\?/);
+  const one = boot({ lang: 'en', questions: undefined, paper: { questions: ['Only?'], marks: [1] } });
+  assert.match(spoken(one.say('Kalam, repeat question')), /Question 1 of 1, 1 mark: Only\?/);
+  // junk marks never reach the student
+  assert.deepEqual(boot({ questions: ['A', 'B', 'C'], marks: [-1, 2.5, '3'] }).s.marks, [null, null, null]);
+});
+
+// Noisy room (e2e d_, 2026-11-28): at 5 dB "गलत है"/"सही है" came out as "अरुटे", "अजड़ के".
+test('key mode: holding the key while a sentence waits is "sahi hai"; galat is still spoken', () => {
+  const h = boot({ turnMode: 'key' });
+  h.send({ type: 'key_hold' });                          // send her sentence
+  h.say('Plants make food.');
+  assert.equal(h.s.name, STATES.CONFIRMING);
+  const fx = h.send({ type: 'key_hold' });               // the read-back is right: hold
+  assert.deepEqual(h.s.lines.map((l) => l.text), ['Plants make food.']);
+  assert.equal(h.s.pending, null);
+  assert.ok(h.logs('heard').some((d) => d.via === 'key' && d.reply === 'yes'));
+  assert.ok(fx.some((e) => e.type === 'log' && e.event === 'line_saved'));
+  // a yes/no question (delete the last line?) is answered by a hold too
+  h.send({ type: 'key_hold' });
+  h.say('Kalam, last line hatao');
+  assert.equal(h.s.name, STATES.CONFIRM_ACTION);
+  h.send({ type: 'key_hold' });
+  assert.equal(h.s.lines.length, 0);
+  // galat is still spoken; an unclear reply in key mode tells her about the key
+  h.send({ type: 'key_hold' });
+  h.say('Second sentence.');
+  assert.deepEqual(keys(h.say('hmm')), ['ask_reply_key']);
+  h.say('galat');
+  assert.equal(h.s.lines.length, 0);
+  assert.match(t('ask_reply_key', 'hi'), /स्पेस दबाकर रखिए/);
+  // automatic mode has no key: a hold means nothing, and the plain re-ask is used
+  const a = boot({ turnMode: 'auto' });
+  a.say('Plants make food.');
+  assert.equal(a.s.name, STATES.CONFIRMING);
+  a.send({ type: 'key_hold' });
+  assert.equal(a.s.lines.length, 0);
+  assert.deepEqual(keys(a.say('hmm')), ['ask_reply']);
+});
+
+// GPU e2e d_ / n_ (2026-11-28, 5 dB): the two listens disagree on the words, or the Hindi
+// specialist turned the command into a newsreader line.
+test('commandFromAlt rule 5 and commandOverGlitch: same kind of command, or a newsreader glitch', () => {
+  const cmd = (text, alt) => commandFromAlt(text, alt)?.cmd ?? null;
+  assert.equal(cmd('अगला सवाल', 'कलम, पिछला सवाल।'), 'next', 'both navigation: the Hindi listen decides');
+  assert.equal(cmd('कितना टाइम बचा', 'कलम, कितना समय बचा।'), 'time');
+  assert.equal(cmd('अगला सवाल', 'कलम, एग्ज़ाम ख़त्म।'), null, 'navigation vs finish: never mixed');
+  assert.equal(cmd('दो पौधे', 'कलम, दो सवाल।'), null, 'not a command in the first listen');
+  const g = (text, alt) => commandOverGlitch(text, alt)?.cmd ?? null;
+  assert.equal(g('प्रधानमंत्री नरेन्द्र मोदी ने कहा है कि भारतीय जनता पार्टी के नेतृत्व वाली पार्टी', 'कलम, अगला सवाल।'), 'next');
+  assert.equal(g('प्रादेशिक समाचार आप आकाशवाणी से सुन रहे हैं', 'कलम, एग्ज़ाम ख़त्म।'), 'finish');
+  // her real answers stay hers
+  assert.equal(g('भारत के प्रधानमंत्री नरेन्द्र मोदी हैं', 'प्रधानमंत्री नरेन्द्र मोदी हैं।'), null, 'no Kalam in the command listen');
+  assert.equal(g('पौधे भोजन बनाते हैं', 'कलम, अगला सवाल।'), null, 'no newsreader text: rule 6 does not apply');
+  assert.equal(g('प्रधानमंत्री का चुनाव', 'कलम, प्रधानमंत्री का चुनाव।'), null, 'the command listen heard no command');
+  assert.equal(g('प्रधानमंत्री', 'कलम, अगला सवाल, फिर से पढ़ो और समय बताओ और लिखो।'), null, 'a long command listen is not a clean command');
+});
+
+// The whole decision for a short clip (GPU e2e d_ / n_, 2026-11-28): every noisy "next question"
+// we recorded, and real answers that must stay answers.
+test('resolveCommand: the first listen, or the double-check when the first was missing or vague', () => {
+  const r = (text, alt) => { const x = resolveCommand(text, alt); return [x.cmd?.cmd ?? null, x.text]; };
+  assert.deepEqual(r('कलम और ग्लास सवाल', 'कलम, अगला सवाल।'), ['next', 'कलम, अगला सवाल।'], 'vague repeat gives way to next');
+  assert.deepEqual(r('अगला सवाल', 'कलम, अगला सवाल।'), ['next', 'कलम, अगला सवाल।']);
+  assert.deepEqual(r('अगला सवाल', 'कलम, पिछला सवाल।'), ['next', 'कलम, अगला सवाल'], 'rule 5: the Hindi listen decides, and is logged');
+  assert.deepEqual(r('कलम, अगला सवाल', 'कलम, पिछला सवाल।'), ['next', 'कलम, अगला सवाल'], 'a clear first listen wins');
+  assert.deepEqual(r('कलम, सवाल फिर से बोलो', 'कलम, सवाल फिर से बोलो।'), ['repeat_question', 'कलम, सवाल फिर से बोलो']);
+  assert.deepEqual(r('कलम और ग्लास सवाल', 'कलम, कितना टाइम बचा।'), ['repeat_question', 'कलम और ग्लास सवाल'], 'vague repeat only gives way to a move');
+  assert.deepEqual(r('कलम, मेग्ज़ाओ', 'कलम, मेग्ज़ाओ।'), ['unknown', 'कलम, मेग्ज़ाओ'], 'both garbled: unknown, she is asked');
+  // answers stay answers
+  assert.deepEqual(r('मानव हृदय में चार कक्ष होते हैं', 'कलम, अगला सवाल।'), [null, 'मानव हृदय में चार कक्ष होते हैं']);
+  assert.deepEqual(r('पौधे भोजन बनाते हैं', ''), [null, 'पौधे भोजन बनाते हैं']);
+  assert.deepEqual(r('', ''), [null, '']);
+});
+
+// Teacher papers run to 28, 30 and more questions; Whisper writes "अट्ठारह" (GPU e2e o_, 2026-11-28).
+test('parseCommand: question numbers up to 50, with Whisper spellings and ordinals', () => {
+  const goto = (t) => { const c = parseCommand(t); return c?.cmd === 'goto' ? c.arg : c?.cmd ?? null; };
+  assert.equal(goto('कलम सवाल अट्ठारह'), 18);
+  assert.equal(goto('कलम सवाल नंबर अट्ठारह'), 18);
+  assert.equal(goto('कलम, अठारहवां सवाल'), 18);
+  assert.equal(goto('कलम, सवाल पच्चीस'), 25);
+  assert.equal(goto('कलम, सवाल अट्ठाईस'), 28);
+  assert.equal(goto('कलम, सवाल अठाईस'), 28);
+  assert.equal(goto('कलम सवाल तीस'), 30);
+  assert.equal(goto('कलम, सवाल पचास'), 50);
+  assert.equal(goto('कलम, 21वां सवाल'), 21);
+  assert.equal(goto('Kalam, question 28'), 28);
+  assert.equal(goto('कलम, सवाल दो'), 2);
+  // nothing changed for the old commands
+  assert.equal(goto('कलम, सवाल पढ़ दो'), 'repeat_question');
+  assert.equal(goto('कलम, दोबारा बोलो'), 'repeat');
+  assert.equal(goto('कलम, अगला सवाल'), 'next');
+  assert.equal(parseCommand('तीस साल पहले'), null, 'no Kalam: an answer');
+});
+
+test('marks: a 30-question paper, and jumping to question 28 reads its marks', () => {
+  const qs = Array.from({ length: 30 }, (_, i) => `Question ${i + 1}?`);
+  const marks = Array.from({ length: 30 }, (_, i) => (i % 5) + 1);
+  const h = boot({ questions: qs, marks });
+  assert.match(spoken(h.say('कलम, सवाल अट्ठाईस')), /सवाल 28, 30 में से, 3 अंक: Question 28\?/);
+});
+
+// ---------------------------------------------------------------------------
+// Exam code (student mode) and the paper said before practice
+// ---------------------------------------------------------------------------
+test('exam code digits: Hindi, English, Hinglish, numerals and common mishearings', async () => {
+  const { parseDigits, digitsSpoken } = await import('../web/lang.js');
+  const d = (s) => parseDigits(s).digits.join('');
+  assert.equal(d('चार'), '4');
+  assert.equal(d('चार।'), '4');
+  assert.equal(d('आठ'), '8');
+  assert.equal(d('दो'), '2');
+  assert.equal(d('नौ'), '9');
+  assert.equal(d('एक'), '1');
+  assert.equal(d('तीन'), '3');
+  assert.equal(d('पाँच'), '5');
+  assert.equal(d('पांच'), '5');
+  assert.equal(d('छह'), '6');
+  assert.equal(d('छः'), '6');
+  assert.equal(d('सात'), '7');
+  assert.equal(d('साथ'), '7', 'सात is often heard as साथ');
+  assert.equal(d('शून्य'), '0');
+  assert.equal(d('Four.'), '4');
+  assert.equal(d('char'), '4');
+  assert.equal(d('फोर'), '4');
+  assert.equal(d('4'), '4');
+  assert.equal(d('४'), '4');
+  assert.equal(d('चार आठ दो'), '482', 'several digits in one press are fine');
+  assert.equal(d('482913'), '482913');
+  assert.equal(d('४८२ ९१३'), '482913');
+  assert.equal(d('हम्म'), '', 'no digit: nothing');
+  assert.equal(parseDigits('गलत').undo, true);
+  assert.equal(parseDigits('galat').undo, true);
+  assert.equal(parseDigits('मिटाओ').undo, true);
+  assert.equal(parseDigits('चार').undo, false);
+  assert.equal(digitsSpoken([4, 8, 2, 9, 1, 3]), 'चार, आठ, दो, नौ, एक, तीन');
+  // codes never use 6 or 8, so a press heard as one of them is asked again, not typed in
+  assert.deepEqual(digitsOfPress('आठ').digits, []);
+  assert.deepEqual(digitsOfPress('छह', 2000).digits, []);
+  assert.deepEqual(digitsOfPress('चार सात', 2000).digits, [4, 7]);
+  assert.deepEqual(digitsOfPress('चार आठ', 2000).digits, [], 'one unsayable digit voids the press');
+  assert.equal(digitsSpoken([4, 8, 2], 'en'), 'four, eight, two');
+});
+
+test('the student hears which paper it is before practice; her confirmed name is logged', () => {
+  const h = exam({ minutes: 90, extra: 30, paperTitle: 'विज्ञान, कक्षा 10', marks: [2, 3, 5] });
+  h.send({ type: 'start' });
+  h.step({ type: 'tts_done' });
+  const fx = h.send({ type: 'calibrated', floorDb: -50 });
+  const said = fx.filter((e) => e.type === 'say' || e.type === 'say_text').map((e) => e.text).join(' ');
+  assert.match(said, /आज का प्रश्नपत्र: विज्ञान, कक्षा 10। 3 सवाल, कुल 10 अंक। समय 90 मिनट, और 30 मिनट अतिरिक्त।/);
+  assert.equal(h.s.name, STATES.PRACTICE);
+  h.say('प्रिया शर्मा');
+  h.say('सही है');
+  assert.deepEqual(h.logs('student_name'), [{ name: 'प्रिया शर्मा' }]);
+  // without a title (old callers) the start is unchanged
+  const h2 = exam({});
+  h2.send({ type: 'start' }); h2.step({ type: 'tts_done' });
+  const fx2 = h2.send({ type: 'calibrated', floorDb: -50 });
+  assert.ok(!fx2.some((e) => e.key === 'paper_intro'));
+  // English paper, no marks, no extra time
+  const h3 = exam({ lang: 'en', minutes: 45, extra: 0, paperTitle: 'Science' });
+  h3.send({ type: 'start' }); h3.step({ type: 'tts_done' });
+  const fx3 = h3.send({ type: 'calibrated', floorDb: -50 });
+  assert.match(fx3.map((e) => e.text || '').join(' '), /Today's paper: Science\. 3 questions\. Time: 45 minutes\./);
 });

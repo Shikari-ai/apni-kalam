@@ -38,7 +38,7 @@ import numpy as np
 log = logging.getLogger("kalam.asr")
 
 SAMPLE_RATE = 16000
-MODES = ("answer", "reply", "command")
+MODES = ("answer", "reply", "command", "digits", "code")   # digits: the exam code, one digit per press
 LANGS = ("hi", "en")
 BEAM = {"answer": 5, "reply": 1, "command": 1}   # short replies want speed; answers want accuracy
 
@@ -48,7 +48,9 @@ LOW_LOGPROB = -1.0
 MAX_COMPRESSION = 2.4
 MAX_PROMPT_CHARS = 400
 MIN_CR_CHARS = 30          # compression-ratio loop check only for segments longer than this
-ALT_MAX_SECONDS = 4.0      # answers this short also get a command-vocabulary pass (alt_text)
+ALT_MAX_TOKENS = 32        # the command-vocabulary pass: a command is one short sentence
+ALT_MAX_SECONDS = 6.0      # answers this short (speech after trim_silence) also get a command-vocabulary pass (alt_text);
+                           # 6 s: in a loud room the quiet can't be trimmed, a key-mode command measures 4.3-4.8 s
 
 # Vocabulary prompts for the two small-vocabulary modes (used when the caller sends none).
 VOCAB_PROMPT = {
@@ -69,6 +71,161 @@ VOCAB_PROMPT = {
 
 class BadAudio(ValueError):
     pass
+
+# ---- exam-code digits: pick one of a fixed list ------------------------------------------
+# Free transcription of one short word is where Whisper fails ("दो" came back as "बीड़"). Phone
+# systems that ask for an account number constrain the recogniser to the digits instead; so do
+# we. Each loaded model scores every candidate (Hindi words, English words, and the way each
+# model usually writes them) against the clip with ctranslate2's align(): log P(tokens | audio).
+# Per model, a softmax over the classes 0-9 + "undo" (galat); the models' posteriors are
+# averaged. The answer is always a digit, "undo", or None when the best is not clear enough.
+DIGIT_CANDIDATES = {
+    "hi": {   # scored with the Hindi language token: English digits as the Hindi ear writes them
+        0: ["शून्य", "ज़ीरो"], 1: ["एक", "वन"], 2: ["दो", "टू"], 3: ["तीन", "थ्री"], 4: ["चार", "फोर"],
+        5: ["पाँच", "पांच", "फाइव"], 6: ["छह", "छः", "छे", "छै", "सिक्स"], 7: ["सात", "सेवन"], 8: ["आठ", "एट"],
+        9: ["नौ", "नाइन"], "undo": ["गलत", "ग़लत", "गलत है", "रॉन्ग"],
+    },
+    "en": {   # scored with the English language token
+        0: ["Zero."], 1: ["One."], 2: ["Two."], 3: ["Three."], 4: ["Four."], 5: ["Five."], 6: ["Six."],
+        7: ["Seven."], 8: ["Eight."], 9: ["Nine."], "undo": ["Galat.", "Wrong."],
+    },
+}
+_ENGLISH_IN_HINDI = [["ज़ीरो", "वन", "टू", "थ्री", "फोर", "फाइव", "सिक्स", "सेवन", "एट", "नाइन"]]
+# Candidates scored per align() call. Each one holds the decoder's cross-attention over the whole
+# 30 s window: cheap for the 4-layer turbo decoder, heavy for the 32-layer Hindi model (4 GB GPU).
+DIGIT_BATCH = {"big": int(os.environ.get("DIGIT_BATCH_BIG", "6")), "hindi": int(os.environ.get("DIGIT_BATCH_HINDI", "2"))}
+# Below this posterior: "say it again". 120 test clips (2 Hindi + 2 English voices, 3 speeds): at 0.45 a
+# wrong digit is rare and is read back anyway ("चार"), so she can say "गलत".
+DIGIT_MIN_P = float(os.environ.get("DIGIT_MIN_P", "0.45"))
+DIGIT_WORD = {"hi": ["शून्य", "एक", "दो", "तीन", "चार", "पाँच", "छह", "सात", "आठ", "नौ"],
+              "en": ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]}
+_tok_cache: dict = {}
+# Exam codes never use 6 or 8 (server/papers.py CODE_DIGITS), so the ear does not listen for them:
+# "एक" can no longer be taken for "आठ", nor "चार" for "छह".
+CODE_DIGITS = (0, 1, 2, 3, 4, 5, 7, 9)
+
+
+def _tokenizer(m, lang: str):
+    from faster_whisper.tokenizer import Tokenizer
+    key = (id(m), lang)
+    if key not in _tok_cache:
+        _tok_cache[key] = Tokenizer(m.hf_tokenizer, m.model.is_multilingual, task="transcribe", language=lang)
+    return _tok_cache[key]
+
+
+# The "previous text" each candidate is scored after: the list of digits, so the model expects one.
+# "गलत" / "wrong" are in it too: a hint of digits only made her undo word lose (0.97 -> 0.81).
+DIGIT_PROMPT = {"hi": " एक, दो, तीन, चार, पाँच, छह, सात, आठ, नौ, शून्य, गलत", "en": " One, two, three, four, five, six, seven, eight, nine, zero, wrong."}
+
+
+def _class_scores(m, audio: np.ndarray, langs, chunk: int = 4, native_only: bool = False, cpu_fast: bool = False) -> dict:
+    """{class: (log P of its best candidate, that candidate)} for one model.
+
+    The clip is encoded once; every candidate of a language is then scored in ONE batched
+    align() call (ctranslate2 wants one encoder output per candidate, so it is repeated)."""
+    import ctranslate2
+    from faster_whisper.audio import pad_or_trim
+    feats = m.feature_extractor(audio)
+    n_frames = min(int(feats.shape[-1]) - 1, 3000)
+    mel = np.ascontiguousarray(np.expand_dims(pad_or_trim(feats[:, :3000]), 0))
+    enc = np.array(m.model.encode(ctranslate2.StorageView.from_array(mel), to_cpu=True))
+    full, full_frames = enc, n_frames
+    best: dict = {}
+    for lang in langs:
+        tok = _tokenizer(m, lang)
+        enc, n_frames = full, full_frames
+        if cpu_fast and lang == "hi":
+            # On a CPU the decoder's cost is the 1,500-frame encoder memory, repeated per candidate.
+            # The Hindi pass keeps her speech plus 5 s of the silence after it (250 frames, 50 a
+            # second): 22 Hindi clips, same accuracy, 3.7 s -> 1.4 s a digit. The English pass keeps
+            # it all: cropped, one English voice fell from 31/31 to 23/31.
+            keep = min(enc.shape[1], int(len(audio) / 16000 * 50) + 250)
+            enc = np.ascontiguousarray(enc[:, :keep, :])
+            n_frames = min(n_frames, keep * 2)
+        # native_only: the Hindi model scores the Hindi words only (English digits are the
+        # multilingual model's job); halves its work, the slow part on a 4 GB GPU.
+        cands = [(cls, w) for cls, ws in DIGIT_CANDIDATES[lang].items() if cls == "undo" or cls in CODE_DIGITS
+                 for w in (ws[:1] if cpu_fast and lang == "hi" else ws)
+                 if not native_only or not any(w in v for v in _ENGLISH_IN_HINDI)]
+        start = [tok.sot_prev] + tok.encode(DIGIT_PROMPT[lang]) + tok.sot_sequence + [tok.no_timestamps]
+        token_lists = [tok.encode(" " + w) + [tok.eot] for _, w in cands]
+        results = []
+        for i in range(0, len(cands), max(1, chunk)):
+            part = token_lists[i:i + max(1, chunk)]
+            batch = ctranslate2.StorageView.from_array(np.ascontiguousarray(np.repeat(enc, len(part), axis=0)))
+            results += m.model.align(batch, start, part, n_frames)
+        for (cls, w), res in zip(cands, results):
+            probs = [max(float(p), 1e-9) for p in res.text_token_probs] or [1e-9]
+            lp = float(np.sum(np.log(probs)))
+            if cls not in best or lp > best[cls][0]:
+                best[cls] = (lp, f"{lang}:{w}")
+    return best
+
+
+def score_digits(speech: np.ndarray, lang: str) -> dict:
+    """The exam-code digit in one press: {digit: 0-9 | "undo" | None, digit_p, digit_word, digit_top}."""
+    # (model, candidate scripts, weight). Measured on 192 fixed clips (eval/digit_lab: 2 Hindi + 2
+    # English Piper voices at 3 speeds, the Windows Indian-English voices Heera / Ravi, "गलत"):
+    # with the digit-list hint and an equal mix, 175 right (91%); the multilingual model alone 165,
+    # the Hindi model alone 141. No per-digit bias: fitted ones did not help on a held-out voice.
+    models = []
+    big = _state.answer_model or _state.model
+    # On a CPU: Whisper small, one Hindi spelling per digit and a shorter encoder memory (CPU image,
+    # 22 Hindi clips: turbo 7.2 s a digit, small 3.7 s, this 1.4 s, same accuracy). DIGIT_MODEL=turbo
+    # keeps the GPU settings on a CPU.
+    cpu_fast = (_state.answer_device != "cuda" and _state.model is not None
+                and os.environ.get("DIGIT_MODEL", "auto").strip().lower() != "turbo")
+    if cpu_fast:
+        big = _state.model
+    hindi = _state.hindi_model if lang == "hi" else None
+    if big is not None:
+        models.append((big, ("hi", "en"), 0.5 if hindi is not None else 1.0))   # hears both languages
+    if hindi is not None:
+        models.append((hindi, ("hi",), 0.5))                                     # Hindi script only
+    if not models:
+        raise RuntimeError("asr_loading")
+    classes = list(CODE_DIGITS) + ["undo"]
+    post = np.zeros(len(classes))
+    detail = []
+    # Both models score at the same time (separate models on one GPU: ctranslate2 frees the GIL).
+    def one(item):
+        m, langs, _w = item
+        t0 = time.perf_counter()
+        sc = _class_scores(m, speech, langs, DIGIT_BATCH["hindi" if m is hindi else "big"], native_only=m is hindi,
+                           cpu_fast=cpu_fast and m is big)
+        return sc, int((time.perf_counter() - t0) * 1000)
+    from concurrent.futures import ThreadPoolExecutor
+    try:
+        with ThreadPoolExecutor(max_workers=len(models)) as ex:
+            outs = list(ex.map(one, models))
+    except RuntimeError as exc:          # both at once did not fit the GPU: one after the other
+        if "out of memory" not in str(exc):
+            raise
+        log.warning("digits: GPU memory full, scoring the models one after the other")
+        outs = [one(item) for item in models]
+    timing = [ms for _, ms in outs]
+    posts = []
+    for (m, langs, weight), (sc, _ms) in zip(models, outs):
+        lps = np.array([sc[c][0] for c in classes])
+        e = np.exp(lps - lps.max())
+        posts.append((m, weight, e / e.sum(), sc))
+    for _m, weight, pm, _sc in posts:
+        post += weight * pm
+    # every model's own class scores (+ its best candidate per class), for the lab report
+    for m, _w, _pm, msc in posts:
+        detail.append({"model": "hindi" if m is hindi else "big",
+                       **{str(c): round(msc[c][0], 3) for c in classes},
+                       "best": {str(c): msc[c][1] for c in classes}})
+    post /= post.sum()
+    order = np.argsort(-post)
+    win = classes[int(order[0])]
+    p = float(post[order[0]])
+    clear = p >= DIGIT_MIN_P
+    word = ("गलत" if lang == "hi" else "galat") if win == "undo" else DIGIT_WORD[lang][win]
+    return {"digit": win if clear else None, "digit_p": round(p, 3), "digit_word": word if clear else "",
+            "digit_top": [[str(classes[int(i)]), round(float(post[i]), 3)] for i in order[:3]], "digit_scores": detail,
+            "digit_ms": timing}
+
 
 
 # ---- model loading (background) ----------------------------------------------
@@ -368,6 +525,10 @@ def drop_late_words(segs: list[dict], speech: np.ndarray,
     kept, squeezed = _drop_squeezed_tail(kept, end)
     if squeezed:
         removed.append(squeezed)
+    if removed:                        # this clip has invented words: look for their lead-in
+        kept, lead_in = _drop_invented_lead_in(kept, end)
+        if lead_in:
+            removed.insert(0, lead_in)
     return kept, removed, end
 
 
@@ -410,6 +571,56 @@ def _drop_squeezed_tail(segs: list[dict], end: float) -> tuple[list[dict], str |
     return out, " ".join(w["w"] for w in tail)
 
 
+# Third rule of the timing guard. When a clip already has invented words (the rules above cut
+# some), the invented sentence often STARTS a little earlier, near the end of her voice, with
+# Whisper squeezing its first words into almost no time: "कलम एग्जाम खत्म | मुख्यमंत्री (4
+# syllables in 0.04 s) ने (0.02 s) कहा (0 s) कि (0 s) प्रधानमंत्री | नरेन्द्र मोदी के नेतृत्व
+# में…" (GPU e2e h_/l_, voice end 1.94 s, the lead-in starts at 1.77 s). Nobody says a syllable
+# in under 30 ms (no real word in ~500 measured on our exam audio did). So, from the first such
+# impossibly fast word near her voice end, everything to the end is removed, when at least two
+# words of that run are impossibly fast. Never runs on a clip without invented words.
+LEAD_IN_S_PER_SYLLABLE = 0.03
+LEAD_IN_MIN_FAST = 2
+LEAD_IN_WINDOW_S = 0.5     # the run must start within this much before her voice end (or after it)
+
+
+def syllables(word: str) -> int:
+    """Syllables in a word: Devanagari aksharas (consonants not killed by a virama, plus
+    independent vowels), or Latin vowel groups; at least 1."""
+    n = 0
+    for i, c in enumerate(word):
+        o = ord(c)
+        if 0x0904 <= o <= 0x0914:
+            n += 1
+        elif (0x0915 <= o <= 0x0939 or 0x0958 <= o <= 0x095F) and not (i + 1 < len(word) and word[i + 1] == "्"):
+            n += 1
+    return max(1, n or len(re.findall(r"[aeiouy]+", word.lower())))
+
+
+def _impossibly_fast(w: dict) -> bool:
+    return (w["end"] - w["start"]) / syllables(w["w"]) < LEAD_IN_S_PER_SYLLABLE
+
+
+def _drop_invented_lead_in(segs: list[dict], end: float) -> tuple[list[dict], str | None]:
+    """Remove the squeezed lead-in of an invented sentence (see above). Returns (segments,
+    removed text or None); segments are rebuilt as drop_late_words does."""
+    flat = [w for s in segs for w in (s.get("words") or [])]
+    k = next((i for i, w in enumerate(flat) if w["start"] >= end - LEAD_IN_WINDOW_S and _impossibly_fast(w)), None)
+    if k is None or sum(_impossibly_fast(w) for w in flat[k:]) < LEAD_IN_MIN_FAST:
+        return segs, None
+    run = flat[k:]
+    cut = {id(w) for w in run}
+    out = []
+    for s in segs:
+        words = s.get("words") or []
+        head = [w for w in words if id(w) not in cut]
+        if not words or len(head) == len(words):
+            out.append(s)
+        elif head:
+            out.append({**s, "words": head, "text": " ".join(w["w"] for w in head)})
+    return out, " ".join(w["w"] for w in run)
+
+
 # Phrases the Hindi specialist (trained partly on All India Radio news, Shrutilipi) invents
 # in silence: "प्रादेशिक समाचारों के इस बुलेटिन में आपका फिर से स्वागत है", "इसी के साथ ये
 # समाचार बुलेटिन समाप्त हुआ, नमस्कार". A segment is dropped only when it carries these
@@ -428,17 +639,28 @@ _BULLETIN = re.compile(
 # Known trade-off: an answer that really ends in "शून्य" and is then followed by an
 # invented bulletin loses that word; the two can't be told apart from the text alone.
 _BULLETIN_LEAD = "शून्य"
+# A lone "समाप्त" ("ended", from "समाचार समाप्त") opens it too: "मानव हृदय में चार कक्ष होते
+# हैं समाप्त | प्रादेशिक समाचार आप आकाशवाणी रांची से…" (GPU e2e, noisy room, 2026-11-28). It is
+# cut only right after a finished sentence (है/हैं/था…), where no answer goes on with
+# "समाप्त"; a real "…1918 में समाप्त" stays even when a bulletin follows.
+_CLOSING_LEAD = "समाप्त"
+_SENTENCE_END = {"है", "हैं", "था", "थे", "थी", "थीं", "हूँ", "हूं", "हो"}
 
 
-def _is_bulletin_lead(word: dict) -> bool:
-    return normalize(word["w"]) == _BULLETIN_LEAD
+def _is_bulletin_lead(word: dict, prev: dict | None = None) -> bool:
+    """Is `word` (the word right before a newsreader phrase) part of it? `prev` = the word before."""
+    n = normalize(word["w"])
+    if n == _BULLETIN_LEAD:
+        return True
+    return n == _CLOSING_LEAD and prev is not None and normalize(prev["w"]) in _SENTENCE_END
 
 
 def strip_bulletin(segs: list[dict]) -> tuple[list[dict], list[str]]:
     """Remove newsreader hallucinations. From the first word of such a phrase to the end of
     its segment is invented (it fills the silence after she stops), so that part is cut;
     a segment that is only newsreader text is dropped. A lone "शून्य" right before the
-    phrase (same segment, or the last word of the segment before) is cut with it.
+    phrase (same segment, or the last word of the segment before) is cut with it, and so
+    is a lone "समाप्त" there when it follows a finished sentence ("…होते हैं समाप्त").
     Returns (segments, removed texts)."""
     kept, removed = [], []
     for s in segs:
@@ -458,11 +680,17 @@ def strip_bulletin(segs: list[dict]) -> tuple[list[dict], list[str]]:
                 cut = i
                 break
             pos += len(w["w"]) + 1
-        if cut > 0 and _is_bulletin_lead(words[cut - 1]):
+        before = words[cut - 2] if cut > 1 else (kept[-1]["words"][-1] if kept and kept[-1].get("words") else None)
+        if cut > 0 and _is_bulletin_lead(words[cut - 1], before):
             cut -= 1                       # "... हैं शून्य इसी के साथ ..." -> "... हैं"
         lead = None
-        if cut == 0 and kept and kept[-1].get("words") and _is_bulletin_lead(kept[-1]["words"][-1]):
-            # the phrase opens this segment and the segment before ends in the lone शून्य
+        pw = kept[-1].get("words") if kept else None
+        # the word before that lead: in the same segment, or ending the one before it (the model
+        # sometimes gives the lone "समाप्त" a segment of its own: "…होते हैं" | "समाप्त" | "प्रादेशिक…")
+        pw_before = (pw[-2] if pw and len(pw) > 1 else
+                     (kept[-2]["words"][-1] if len(kept) > 1 and kept[-2].get("words") else None))
+        if cut == 0 and pw and _is_bulletin_lead(pw[-1], pw_before):
+            # the phrase opens this segment and the segment before ends in the lone शून्य/समाप्त
             prev = kept.pop()
             lead = prev["words"][-1]["w"]
             if len(prev["words"]) > 1:
@@ -490,6 +718,13 @@ def fair_compression_ratio(text: str) -> float:
     b = bytes((ord(c) - 0x0900 + 0x80) if 0x0900 <= ord(c) <= 0x097F
               else (ord(c) if ord(c) < 128 else 0x7F) for c in text)
     return len(b) / len(zlib.compress(b))
+
+
+def first_sentence(text: str) -> str:
+    """The first sentence of a transcript, with its own end mark ("कलम, अगला सवाल। कलम, ..." ->
+    "कलम, अगला सवाल।"). A comma does not end a sentence."""
+    m = re.search(r"[।॥.?!]", text or "")
+    return (text[: m.end()] if m else (text or "")).strip()
 
 
 def normalize(text: str) -> str:
@@ -584,8 +819,72 @@ def judge(segments: list[dict], prompt: str | None = None, echo: str | None = No
 
 # ---- transcription ---------------------------------------------------------
 
+def _digit_model():
+    """(model, cpu_fast) for the exam code: turbo on a GPU, Whisper small on a CPU (see score_digits)."""
+    big = _state.answer_model or _state.model
+    cpu_fast = (_state.answer_device != "cuda" and _state.model is not None
+                and os.environ.get("DIGIT_MODEL", "auto").strip().lower() != "turbo")
+    return (_state.model if cpu_fast else big), cpu_fast
+
+
+def score_code(speech: np.ndarray, lang: str, codes) -> dict:
+    """The whole exam code said in one go: {text, code, code_p, code_scores, code_ms}.
+
+    Two looks at one encoding of the clip: a free transcript with the digit words as the hint
+    (the app reads the digits out of it), and, closed-vocabulary, how well each code that EXISTS on
+    this laptop explains the clip (its digits as Hindi words and as English words). The app opens a
+    paper only when the two agree; anything else falls back to one digit per press."""
+    import ctranslate2
+    from faster_whisper.audio import pad_or_trim
+    t0 = time.perf_counter()
+    m, cpu_fast = _digit_model()
+    if m is None:
+        raise RuntimeError("asr_loading")
+    feats = m.feature_extractor(speech)
+    n_frames = min(int(feats.shape[-1]) - 1, 3000)
+    mel = np.ascontiguousarray(np.expand_dims(pad_or_trim(feats[:, :3000]), 0))
+    enc = np.array(m.model.encode(ctranslate2.StorageView.from_array(mel), to_cpu=True))
+    # Two transcripts, one per language: told to expect Hindi, Whisper small writes "four seven"
+    # as garbled Devanagari (CPU image: every English-voice code fell back), and the other way round.
+    texts = {}
+    for kind in ((lang, "en" if lang == "hi" else "hi")):
+        tok = _tokenizer(m, kind)
+        start = [tok.sot_prev] + tok.encode(DIGIT_PROMPT[kind]) + tok.sot_sequence + [tok.no_timestamps]
+        res = m.model.generate(ctranslate2.StorageView.from_array(enc), [start], beam_size=2 if cpu_fast else 5,
+                               max_length=len(start) + 36, suppress_blank=True)     # counts the hint too; 6 digit words fit
+        texts[kind] = tok.decode([t for t in res[0].sequences_ids[0] if t < tok.eot]).strip()
+    text = texts[lang]
+    codes = sorted({c for c in (codes or []) if isinstance(c, str) and len(c) == 6 and c.isdigit()})
+    scores: dict = {}
+    for kind in ("hi", "en"):
+        if not codes:
+            break
+        t = _tokenizer(m, kind)
+        st = [t.sot_prev] + t.encode(DIGIT_PROMPT[kind]) + t.sot_sequence + [t.no_timestamps]
+        sep = ", " if kind == "en" else " "
+        lists = [t.encode(" " + sep.join(DIGIT_WORD[kind][int(d)] for d in c)) + [t.eot] for c in codes]
+        out = []
+        for i in range(0, len(lists), 4):
+            part = lists[i:i + 4]
+            batch = ctranslate2.StorageView.from_array(np.ascontiguousarray(np.repeat(enc, len(part), axis=0)))
+            out += m.model.align(batch, st, part, n_frames)
+        for c, r in zip(codes, out):
+            lp = float(np.sum(np.log([max(float(p), 1e-9) for p in r.text_token_probs] or [1e-9])))
+            scores[c] = max(scores.get(c, -1e9), lp)
+    best, p = None, 0.0
+    if scores:
+        cs = list(scores)
+        v = np.array([scores[c] for c in cs])
+        e = np.exp(v - v.max())
+        e /= e.sum()
+        best, p = cs[int(np.argmax(e))], float(e.max())
+    return {"text": text, "texts": texts, "code": best, "code_p": round(p, 3),
+            "code_scores": {c: round(v, 2) for c, v in scores.items()},
+            "code_ms": int((time.perf_counter() - t0) * 1000)}
+
+
 def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
-               prompt: str | None = None, echo: str | None = None) -> dict:
+               prompt: str | None = None, echo: str | None = None, codes=None) -> dict:
     """WAV bytes -> the /api/stt response (see docs/CONTRACT.md)."""
     t0 = time.perf_counter()
     if lang not in LANGS:
@@ -620,8 +919,20 @@ def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
     # Cut the quiet lead-in/tail first: empty audio is where Whisper invents words.
     speech = trim_silence(audio)
 
-    def run(initial_prompt, beam, m=None):
-        extra = {}
+    if mode == "code":         # the whole exam code in one go (codes = the ones on this laptop)
+        with _run_lock:
+            r = score_code(speech, lang, codes)
+        log.info("STT code: %r best=%s p=%.2f ms=%s", r["text"], r["code"], r["code_p"], r["code_ms"])
+        return done(dropped=not r["text"], drop_reason=None if r["text"] else "no_code", **r)
+
+    if mode == "digits":       # the exam code: pick one of the digits, never free text
+        with _run_lock:
+            r = score_digits(speech, lang)
+        log.info("STT digits: %s p=%.2f top=%s ms=%s", r["digit"], r["digit_p"], r["digit_top"], r["digit_ms"])
+        return done(text=r["digit_word"], dropped=r["digit"] is None, drop_reason=None if r["digit"] is not None else "unclear_digit",
+                    **{k: v for k, v in r.items()})
+
+    def run(initial_prompt, beam, m=None, **extra):
         if (m or model) is _state.hindi_model:
             # skip long silent stretches when the decoder starts inventing (needs word timestamps)
             extra["hallucination_silence_threshold"] = 1.0
@@ -669,9 +980,14 @@ def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
         # A short answer may really be a command ("Kalam, agla sawaal"). Listen to it a
         # second time with the command vocabulary; the client uses alt_text ONLY to spot
         # commands. Her answer words always come from the first pass, untouched.
-        if mode == "answer" and out["duration"] <= ALT_MAX_SECONDS:
-            alt = run(VOCAB_PROMPT["command"].get(lang), 1, model)
-            alt_text = " ".join(s["text"].strip() for s in alt).strip() or None
+        # Measured on the trimmed speech, not the clip: in key mode a 1.5 s command comes as a
+        # 4.2 s clip (her 1.2 s key hold and the quiet around it), and the raw length skipped
+        # this check exactly when the noise had swallowed "Kalam" (e2e d_, 2026-11-28).
+        if mode == "answer" and len(speech) / SAMPLE_RATE <= ALT_MAX_SECONDS:
+            # A command is one short sentence: at most 32 tokens, and only its first sentence (in
+            # heavy noise this listen can loop "कलम, पिछला सवाल। कलम, पिछला सवाल। ...", e2e d_).
+            alt = run(VOCAB_PROMPT["command"].get(lang), 1, model, max_new_tokens=ALT_MAX_TOKENS)
+            alt_text = first_sentence(" ".join(s["text"].strip() for s in alt).strip()) or None
 
     # Timing guard (any model, any mode): words that start well after her voice stopped
     # in the clip the model heard are invented. The newsreader cutter above stays as a

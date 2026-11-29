@@ -13,6 +13,31 @@ export const LINES = Object.freeze({
   hi: Object.freeze({
     calibrate: 'तीन सेकंड चुप रहिए।', // "Teen second chup rahiye."
 
+    // The paper, said once before practice so she knows it is the right one
+    paper_intro: 'आज का प्रश्नपत्र: {title}। {n} सवाल{marks}। समय {minutes} मिनट{extra}।',
+    paper_intro_marks: ', कुल {total} अंक',
+    paper_intro_extra: ', और {extra} मिनट अतिरिक्त',
+
+    // Student mode: she opens her paper by saying the 6-digit exam code, one digit per press
+    join_intro: 'नमस्ते, मैं कलम हूँ। अपना छह अंकों का परीक्षा कोड बोलिए। बड़ा बटन या स्पेस दबाइए, और बीप के बाद पूरा कोड एक साथ बोलिए। चाहें तो कीबोर्ड पर अंक दबा सकते हैं।',
+    join_whole_failed: 'पूरा कोड समझ नहीं आया। अब एक-एक अंक बोलिए। बटन दबाइए, फिर पहला अंक बोलिए।',
+    join_some: '{digits}। बाकी अंक एक-एक करके बोलिए। अगला अंक।',
+    join_silence_whole: 'कुछ सुनाई नहीं दिया। बटन दबाकर पूरा कोड बोलिए।',
+    join_next: 'अगला अंक।',
+    join_digit: '{digit}।',
+    join_unclear: 'समझ नहीं आया। बटन दबाकर फिर से एक अंक बोलिए।',
+    join_unclear_again: 'फिर समझ नहीं आया। यह अंक अंग्रेज़ी में बोलकर देखिए, जैसे फ़ोर, या कीबोर्ड पर अंक दबाइए।',
+    join_silence: 'कुछ सुनाई नहीं दिया। बटन दबाकर एक अंक बोलिए।',
+    join_removed: 'आख़िरी अंक हटा दिया। अब तक: {digits}।',
+    join_nothing_to_remove: 'अभी कोई अंक नहीं है। पहला अंक बोलिए।',
+    join_checking: 'कोड {digits}। देख रहा हूँ।',
+    join_found: 'कोड सही है।',
+    join_wrong: 'यह कोड किसी प्रश्नपत्र का नहीं है। आपने बोला: {digits}। फिर से पहला अंक बोलिए।',
+    join_offline: 'प्रश्नपत्र नहीं मिल रहे। शिक्षक को बुलाइए।',
+    join_fix: 'लगभग सही। आपने बोला: {digits}। अंक नंबर {n} फिर से बोलिए।',
+    join_try_english: 'यह अंक बार-बार गलत सुनाई दे रहा है। इसे अंग्रेज़ी में बोलकर देखिए, जैसे फ़ोर या एट, या कीबोर्ड पर दबाइए।',
+    join_wait: 'थोड़ा रुकिए, सुनने वाला सिस्टम तैयार हो रहा है।',
+
     // Practice round (timer stopped)
     practice_intro: 'पहले थोड़ा अभ्यास करते हैं। टाइमर अभी बंद है। हर बीप के बाद बोलिए। अपना नाम बोलिए।',
     practice_readback: 'मैंने लिखा: {text}। सही है तो बोलिए, सही है। नहीं तो बोलिए, गलत।',
@@ -28,14 +53,23 @@ export const LINES = Object.freeze({
 
     // Exam start and questions
     // "Beep ke baad boliye. Commands se pehle Kalam boliye."
-    exam_start: 'अभ्यास पूरा। अब एग्ज़ाम शुरू। टाइमर चालू है। बीप के बाद जवाब बोलिए। कमांड से पहले कलम बोलिए।',
-    exam_start_direct: 'एग्ज़ाम शुरू। टाइमर चालू है। बीप के बाद जवाब बोलिए। कमांड से पहले कलम बोलिए।',
+    exam_start: 'अभ्यास पूरा। अब एग्ज़ाम शुरू। टाइमर चालू है। बीप के बाद जवाब बोलिए। जवाब पूरा हो जाए तो बोलिए: कलम, अगला सवाल।',
+    exam_start_direct: 'एग्ज़ाम शुरू। टाइमर चालू है। बीप के बाद जवाब बोलिए। जवाब पूरा हो जाए तो बोलिए: कलम, अगला सवाल।',
+    saved_hint: 'लिख लिया। और बोलना है तो बोलिए। अगले सवाल के लिए बोलिए: कलम, अगला सवाल।',
+    saved_hint_last: 'लिख लिया। और बोलना है तो बोलिए। एग्ज़ाम ख़त्म करने के लिए बोलिए: कलम, एग्ज़ाम ख़त्म।',
+    nav_send_first: 'पहले जो बोला है उसे भेजिए: स्पेस दबाकर रखिए। फिर तीर वाला बटन दबाइए।',
+    volume_up: 'आवाज़ तेज़।',
+    volume_down: 'आवाज़ धीमी।',
+    volume_max: 'आवाज़ सबसे तेज़ है।',
+    volume_min: 'आवाज़ सबसे धीमी है।',
     question: 'सवाल {n}, {total} में से: {q}', // "Sawaal 1, teen mein se: <question>."
+    question_marks: 'सवाल {n}, {total} में से, {marks} अंक: {q}', // marks set by the teacher (teacher.html)
 
     // Read-back loop
     readback: 'मैंने लिखा: {text}। सही है?', // "Maine likha: ... Sahi hai?"
     rejected: 'हटा दिया। दोबारा बोलिए।', // "Hata diya. Dobara boliye."
     ask_reply: 'सही है या गलत?', // "Sahi hai ya galat?"
+    ask_reply_key: 'सही है या गलत? सही हो तो स्पेस दबाकर रखिए।', // key mode: a hold is "sahi hai" (noisy rooms)
     gave_up: 'यह लाइन नहीं लिखी। दोबारा बोलिए।', // "Yeh line nahi likhi. Dobara boliye."
     confirm_first: 'पहले बताइए, पिछली लाइन सही है या गलत?', // "Pehle batayein, pichhli line sahi hai ya galat?"
     confirm_action_first: 'पहले बताइए, सही है या गलत?',
@@ -107,6 +141,29 @@ export const LINES = Object.freeze({
   en: Object.freeze({
     calibrate: 'Please stay quiet for three seconds.',
 
+    paper_intro: "Today's paper: {title}. {n} questions{marks}. Time: {minutes} minutes{extra}.",
+    paper_intro_marks: ', {total} marks in all',
+    paper_intro_extra: ', plus {extra} minutes extra',
+
+    join_intro: 'Hello, I am Kalam. Please say your six-digit exam code. Press the big button or Space, and after the beep say all six digits together. You can also type the digits on the keyboard.',
+    join_whole_failed: 'I could not catch the whole code. Let us go one digit at a time. Press the button, then say the first digit.',
+    join_some: '{digits}. Say the rest one digit at a time. Next digit.',
+    join_silence_whole: 'I heard nothing. Press the button and say the whole code.',
+    join_next: 'Next digit.',
+    join_digit: '{digit}.',
+    join_unclear: 'I did not get that. Press the button and say one digit again.',
+    join_unclear_again: 'Still not clear. Try saying it slowly, or type the digit on the keyboard.',
+    join_silence: 'I heard nothing. Press the button and say one digit.',
+    join_removed: 'Removed the last digit. So far: {digits}.',
+    join_nothing_to_remove: 'There are no digits yet. Say the first digit.',
+    join_checking: 'Code {digits}. Checking.',
+    join_found: 'The code is right.',
+    join_wrong: 'No question paper has this code. You said: {digits}. Say the first digit again.',
+    join_offline: 'I cannot find the question papers. Please call the teacher.',
+    join_fix: 'Almost. You said: {digits}. Say digit number {n} again.',
+    join_try_english: 'This digit keeps coming out wrong. Try saying it slowly and clearly, or type it on the keyboard.',
+    join_wait: 'Please wait, the listening system is getting ready.',
+
     practice_intro: 'First, a short practice. The timer is off. Speak after each beep. Please say your name.',
     practice_readback: 'I wrote: {text}. If it is right, say yes. If not, say no.',
     practice_say_name: 'After the beep, say your name.',
@@ -119,13 +176,22 @@ export const LINES = Object.freeze({
     practice_only_name: 'This is practice. Please say your name now.',
     practice_skip: 'No problem.',
 
-    exam_start: 'Practice done. The exam starts now. The timer is running. Speak your answer after the beep. Say Kalam before a command.',
-    exam_start_direct: 'The exam starts now. The timer is running. Speak your answer after the beep. Say Kalam before a command.',
+    exam_start: 'Practice done. The exam starts now. The timer is running. Speak your answer after the beep. When the answer is complete, say: Kalam, next question.',
+    exam_start_direct: 'The exam starts now. The timer is running. Speak your answer after the beep. When the answer is complete, say: Kalam, next question.',
+    saved_hint: 'Written. Say more if you want. For the next question, say: Kalam, next question.',
+    saved_hint_last: 'Written. Say more if you want. To finish, say: Kalam, finish exam.',
+    nav_send_first: 'First send what you said: hold Space. Then press the arrow key.',
+    volume_up: 'Louder.',
+    volume_down: 'Softer.',
+    volume_max: 'This is the loudest.',
+    volume_min: 'This is the softest.',
     question: 'Question {n} of {total}: {q}',
+    question_marks: 'Question {n} of {total}, {marks} {markWord}: {q}',
 
     readback: 'I wrote: {text}. Is it right?',
     rejected: 'Removed. Please say it again.',
     ask_reply: 'Is it right? Say yes or no.',
+    ask_reply_key: 'Is it right? Say yes or no. If it is right, you can also hold Space.',
     gave_up: 'I did not write this line. Please say it again.',
     confirm_first: 'First tell me, is the last line right or wrong?',
     confirm_action_first: 'First tell me, yes or no?',
@@ -220,8 +286,81 @@ export function normalize(s) {
     .toLowerCase();
 }
 
+// ---------------------------------------------------------------------------
+// Exam code digits (student mode): "चार", "char", "four", "4", "४" -> 4. Several in one go are
+// fine ("चार आठ", "482"). Mishearings Whisper gives for single digits are listed too ("साथ" for
+// सात, "फोर" for four). "गलत" / "मिटाओ" / "wrong" removes the last digit.
+// ---------------------------------------------------------------------------
+const DIGIT_WORDS = (() => {
+  const m = new Map();
+  const add = (d, ...ws) => ws.forEach((w) => m.set(normalize(w), d));
+  // Each digit: the word, its spellings, then what the ear really wrote for it (measured on our
+  // test voices, eval/code_digits.json). One short word alone is the hardest thing for Whisper.
+  add(0, 'ज़ीरो', 'जीरो', 'ज़ेरो', 'शून्य', 'शुन्य', 'सुन्य', 'शून्या', 'सून्य', 'शुने', 'शूने', 'शुन', 'शून', 'शौनेर', 'शुन्ने', 'शुनेय', 'जीरो', 'ज़ीरो', 'zero', 'shunya', 'shunye', 'sunya', 'sifar', 'सिफ़र');
+  add(1, 'एक', 'ek', 'one', 'वन', 'वान', 'वॉन', 'इक', 'ऐक', 'एत', 'एद', 'एथ', 'इत', 'ऐत', 'एक्क', 'ए', 'won');
+  add(2, 'दो', 'डो', 'डॉ', 'डा', 'दोह', 'do', 'two', 'टू', 'टु', 'ट्यू', 'तू', 'too', 'to', 'doh');
+  add(3, 'तीन', 'तिन', 'टीन', 'तीने', 'तीं', 'टिन', 'teen', 'tin', 'three', 'थ्री', 'थ्रि', 'फ्री', 'ट्री', 'tree', 'free');
+  add(4, 'चार', 'चारो', 'char', 'chaar', 'chār', 'four', 'फोर', 'फ़ोर', 'फ़ॉर', 'for', 'फॉर', 'फोरे');
+  add(5, 'पाँच', 'पांच', 'पाच', 'पंच', 'पंश', 'पंज', 'बच', 'बच्छ', 'panch', 'paanch', 'five', 'फाइव', 'फ़ाइव', 'फाईव', 'फाइभ', 'फ़ाइभ');
+  add(6, 'छह', 'छः', 'छै', 'छे', 'छेह', 'छाह', 'छ', 'चै', 'चैट', 'चाय', 'छाया', 'चाहे', 'chhe', 'chhah', 'chah', 'che', 'six', 'सिक्स', 'सिक्स़', 'सिक्श');
+  add(7, 'सात', 'साथ', 'सत', 'saat', 'sat', 'saath', 'seven', 'सेवन', 'सेवेन', 'सैवन', 'सेभन');
+  add(8, 'आठ', 'आट', 'आंठ', 'आढ', 'आत', 'आथ', 'आद', 'आए', 'आई', 'आइ', 'aath', 'aat', 'aanth', 'eight', 'एट', 'ऐट', 'एइट', 'एईट', 'ate', 'a');
+  add(9, 'नौ', 'नो', 'नव', 'नउ', 'नख', 'न्याय', 'न्यास', 'ना', 'nau', 'now', 'nine', 'नाइन', 'नाईन', 'नाईन', 'नायन', 'no');
+  return m;
+})();
+const DIGIT_UNDO = new Set(['गलत', 'गलत है', 'galat', 'wrong', 'मिटाओ', 'मिटा', 'हटाओ', 'हटा', 'mitao', 'hatao', 'delete', 'back', 'undo'].map(normalize));
+
+/** Digits in one spoken burst: {digits: [4, 8], undo: bool}. Unknown words are ignored. */
+export function parseDigits(text) {
+  const out = { digits: [], undo: false };
+  for (const tok of tokens(text)) {
+    if (/^\d+$/.test(tok)) { out.digits.push(...[...tok].map(Number)); continue; }
+    if (DIGIT_WORDS.has(tok)) { out.digits.push(DIGIT_WORDS.get(tok)); continue; }
+    if (DIGIT_UNDO.has(tok)) out.undo = true;
+  }
+  return out;
+}
+
+/** The digits one press gives. A short burst (under ~1.6 s of speech) is ONE digit: the first one
+ *  heard, because a single word often comes back looped ("दो। दो। दो।") or with a stray second word.
+ *  A long burst may really be several digits said together ("चार आठ दो"): all of them count. */
+// The digits an exam code may use (server/papers.py CODE_DIGITS): never 6 or 8, the two most
+// often misheard when said alone ("छह" as "चार", "आठ" as "एक").
+export const CODE_DIGITS = Object.freeze([0, 1, 2, 3, 4, 5, 7, 9]);
+
+export function digitsOfPress(text, speechMs = 0) {
+  const { digits, undo } = parseDigits(text);
+  const press = speechMs >= 1600 ? digits : digits.slice(0, 1);
+  // A 6 or 8 is never in a code: that press was misheard, so she is asked again.
+  return { digits: press.every((d) => CODE_DIGITS.includes(d)) ? press : [], undo };
+}
+
+/** How Kalam reads a code back: one word per digit, in the student's language. */
+export function digitsSpoken(digits, lang = 'hi') {
+  const hi = ['शून्य', 'एक', 'दो', 'तीन', 'चार', 'पाँच', 'छह', 'सात', 'आठ', 'नौ'];
+  const en = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
+  return digits.map((d) => (lang === 'en' ? en : hi)[d]).join(', ');
+}
+
 // Words of a transcript: split on spaces, punctuation (incl. danda ।) and
 // symbols; apostrophes vanish (it's -> its); "sawal3" -> "sawal", "3".
+// "अगला सवाल" / "next question" said ALONE, without "Kalam" (a tester stayed on question 1 for
+// 9 minutes, 2026-11-29: her "अगला सवाल" went into the answer). A whole answer line is never just
+// these words, so nothing she meant to write is lost; inside a sentence they stay answer text.
+const BARE_NAV = {
+  next: ['अगला सवाल', 'अगले सवाल', 'अगला प्रश्न', 'अगला क्वेश्चन', 'अगला', 'नेक्स्ट क्वेश्चन', 'नेक्स्ट सवाल', 'नेक्स्ट',
+    'next question', 'next', 'agla sawal', 'agla sawaal', 'agla savaal', 'agle sawal'],
+  prev: ['पिछला सवाल', 'पिछले सवाल', 'पिछला प्रश्न', 'previous question', 'pichhla sawal', 'pichla sawal'],
+};
+export function bareCommand(text) {
+  const said = tokens(text).join(' ');
+  if (!said) return null;
+  for (const [cmd, phrases] of Object.entries(BARE_NAV)) {
+    if (phrases.some((p) => tokens(p).join(' ') === said)) return { cmd, arg: null, bare: true };
+  }
+  return null;
+}
+
 export function tokens(s) {
   return normalize(s)
     .replace(/['’‘`´]/g, '')
@@ -473,16 +612,35 @@ const NUMBER_WORDS = new Map();
   [8, 'aath ath आठ eight एट aathva आठवां eighth'],
   [9, 'nau नौ nine नाइन nauva नौवां ninth'],
   [10, 'das दस ten टेन dasva दसवां tenth'],
-  [11, 'gyarah ग्यारह eleven'], [12, 'barah बारह twelve'], [13, 'terah तेरह thirteen'],
-  [14, 'chaudah चौदह fourteen'], [15, 'pandrah पंद्रह fifteen'], [16, 'solah सोलह sixteen'],
-  [17, 'satrah सत्रह seventeen'], [18, 'atharah अठारह eighteen'], [19, 'unnis उन्नीस nineteen'],
-  [20, 'bees बीस twenty'],
+  [11, 'gyarah gyara ग्यारह ग्यारा eleven'], [12, 'barah bara बारह बारा twelve'], [13, 'terah तेरह thirteen'],
+  [14, 'chaudah chauda चौदह चौदा fourteen'], [15, 'pandrah pandra पंद्रह पन्द्रह पंदरह fifteen'],
+  [16, 'solah sola सोलह सोला sixteen'], [17, 'satrah satra सत्रह सत्तरह सतरह seventeen'],
+  [18, 'atharah athara attharah अठारह अट्ठारह अठ्ठारह अठारा eighteen'], [19, 'unnis unees उन्नीस उन्निस उन्नीसा nineteen'],
+  [20, 'bees bis बीस twenty'],
+  // Papers run to 28, 30 and more questions (teacher.html): every number word to 50, with the
+  // spellings Whisper writes ("कलम सवाल अट्ठारह", GPU e2e o_, 2026-11-28).
+  [21, 'ikkis इक्कीस इक्किस'], [22, 'bais बाईस बाइस'], [23, 'teis तेईस तेइस'], [24, 'chaubis चौबीस'],
+  [25, 'pachchis pachis पच्चीस पचीस'], [26, 'chhabbis छब्बीस छब्बिस'], [27, 'sattais सत्ताईस सत्ताइस'],
+  [28, 'atthais athais अट्ठाईस अठ्ठाईस अठाईस अट्ठाइस'], [29, 'untis उनतीस उन्तीस'], [30, 'tees tis तीस thirty'],
+  [31, 'iktis इकतीस इकत्तीस'], [32, 'battis बत्तीस'], [33, 'taintis तैंतीस तेंतीस'], [34, 'chauntis चौंतीस चौतीस'],
+  [35, 'paintis पैंतीस पैतीस'], [36, 'chhattis छत्तीस'], [37, 'saintis सैंतीस सैतीस'], [38, 'adtis अड़तीस अड़्तीस'],
+  [39, 'untalis उनतालीस उनचालीस'], [40, 'chalis चालीस forty'], [41, 'iktalis इकतालीस'], [42, 'bayalis बयालीस बयालिस'],
+  [43, 'taintalis तैंतालीस'], [44, 'chavalis चवालीस चौवालीस'], [45, 'paintalis पैंतालीस'], [46, 'chhiyalis छियालीस'],
+  [47, 'saintalis सैंतालीस'], [48, 'adtalis अड़तालीस'], [49, 'unchas उनचास'], [50, 'pachas पचास fifty'],
 ].forEach(([n, words]) => words.split(' ').forEach((w) => NUMBER_WORDS.set(normalize(w), n)));
-const NUMBER_LABEL = setOf(['number', 'nambar', 'numbar', 'no', 'नंबर', 'नम्बर']);
+// Ordinals: "अठारहवां सवाल", "पच्चीसवाँ", "21वां" = the number before the ending.
+const ORDINAL_END = /(?:वां|वाँ|वा|वीं|वी|वें|वे|va|vaan|wan|wa|th)$/u;
+const NUMBER_LABEL = setOf(['number', 'nambar', 'numbar', 'no', 'नंबर', 'नम्बर', 'वां', 'वाँ', 'वीं', 'वें', 'th']);   // "21 वां सवाल"
 
 function numberOf(word) {
   if (/^\d+$/.test(word)) return parseInt(word, 10);
-  return NUMBER_WORDS.has(word) ? NUMBER_WORDS.get(word) : null;
+  if (NUMBER_WORDS.has(word)) return NUMBER_WORDS.get(word);
+  const base = word.replace(ORDINAL_END, '');
+  if (base !== word && base) {
+    if (/^\d+$/.test(base)) return parseInt(base, 10);
+    if (NUMBER_WORDS.has(base)) return NUMBER_WORDS.get(base);
+  }
+  return null;
 }
 
 // A number only counts as a question number next to "sawaal"/"number"
@@ -586,6 +744,132 @@ export function parseCommand(text) {
   if (has('HINDI')) return cmd('lang', 'hi');
   if (has('QUESTION')) return cmd('repeat_question');
   return cmd('unknown', arg);
+}
+
+// ---------------------------------------------------------------------------
+// The command double-check. A short answer clip is heard twice: first as her words (text),
+// then with the command vocabulary (alt). The app acts on alt's command only when the first
+// listen already says that command with just the wake word damaged. Her words otherwise stay
+// exactly as first heard.
+// ---------------------------------------------------------------------------
+
+// An ordinary sentence start is never a garbled "Kalam" ("The next question is hard").
+const ORDINARY_FIRST = new Set(['the', 'a', 'an', 'this', 'that', 'these', 'those', 'it', 'its', 'is', 'my', 'our',
+  'your', 'his', 'her', 'their', 'in', 'on', 'at', 'of', 'to', 'and', 'so', 'i', 'we', 'he', 'she', 'they', 'there',
+  'what', 'when', 'where', 'why', 'how', 'yes', 'no', 'यह', 'ये', 'वह', 'वो', 'मेरा', 'मेरी', 'मेरे', 'मैं', 'हम',
+  'इस', 'उस', 'और', 'तो', 'क्या', 'जब', 'अगर', 'पानी', 'पौधे'].map(normalize));
+
+// Returns alt's command, or null. The four ways the wake word gets damaged:
+//   1. garbled but still K-L-M-like ("Kanan", "कोलम")                 -> first word ~ KLM
+//   2. merged into the next word ("कॉलम्बनेक्स सवाल" = कलम + नेक्स्ट)  -> first word starts K-L-M
+//   3. garbled into one or two other words ("Tell them, next question")
+//   4. lost in noise ("अगला सवाल" for "कलम, अगला सवाल")               -> same words as alt, minus "Kalam"
+// 2-4 need the first listen to have exactly as many words as alt's command (after its wake
+// word), allowing for the wake word itself (merged: 0 extra words, garbled: 1-2, lost: none),
+// so a real answer that merely starts like a command ("कलमकारी एक कला है", "समय बचा है")
+// stays hers. 3 and 4 also need the rest to say the very command alt heard, and never follow
+// an ordinary sentence start.
+export function commandFromAlt(text, alt) {
+  const altCmd = alt ? parseCommand(alt) : null;
+  if (!altCmd || altCmd.cmd === 'unknown') return null;
+  const words = tokens(text);
+  if (!words.length) return null;
+  const altWords = tokens(alt);
+  const lead = altWords.findIndex((w) => isWakeWord(w));
+  const rest = lead >= 0 ? altWords.slice(lead + 1) : [];
+  const s = soundSkeleton(words[0]);
+  if (s.length >= 2 && s.length <= 4 && s[0] === 'K' && editDistance(s, 'KLM') <= 2) return altCmd;   // 1
+  if (s.length > 3 && s.startsWith('KLM') && words.length === rest.length) return altCmd;      // 2
+  if (words.length > 5 || ORDINARY_FIRST.has(words[0])) return null;
+  const same = (ws) => { const c = parseCommand('kalam ' + ws.join(' ')); return !!c && c.cmd === altCmd.cmd; };
+  for (const skip of [1, 2]) {                                                                 // 3
+    if (words.length - skip >= 1 && words.length - skip === rest.length && same(words.slice(skip))) return altCmd;
+  }
+  if (words.length === rest.length && same(words)) return altCmd;                              // 4
+  // 5. alt heard "Kalam" + a command, the first listen heard the same number of words and a
+  //    command of the same kind ("अगला सवाल" vs alt "कलम, पिछला सवाल"): the first listen (the
+  //    Hindi specialist, beam 5) is the better ear for the words, so its command is used.
+  const textCmd = parseCommand('kalam ' + words.join(' '));
+  if (lead >= 0 && words.length === rest.length && textCmd && textCmd.cmd !== 'unknown'
+      && cmdFamily(textCmd.cmd) && cmdFamily(textCmd.cmd) === cmdFamily(altCmd.cmd)) return textCmd;
+  return null;
+}
+
+// Kinds of commands for rule 5: moving between questions, or asking for information.
+const CMD_FAMILY = {
+  next: 'nav', prev: 'nav', goto: 'nav', repeat_question: 'nav',
+  time: 'info', where: 'info', count: 'info', read: 'info', help: 'info', repeat: 'info',
+};
+function cmdFamily(cmd) { return CMD_FAMILY[cmd] || null; }
+
+// The whole decision for one short answer clip: her words, or a command? Returns
+// {cmd, text}: cmd = the command to act on (null: it is an answer), text = what to log.
+//   - the first listen is a clear command: that command;
+//   - it is no command, an unknown one, or only the vague "repeat question" (a lone "सवाल" among
+//     garbled words: "कलम और ग्लास सवाल" for "कलम, अगला सवाल", GPU e2e d_ at 15 dB): the command
+//     double-check decides (commandFromAlt, then commandOverGlitch); a vague first listen only
+//     gives way to a clearer move between questions.
+// 7. "अगला सवाल" said WITHOUT "Kalam" and misheard: "अब नौ सवाल" twice for a synthetic student
+// (2026-11-29, the case a tester hit). A short first listen (at most 3 words) that still has the
+// word for "question", plus a command listen that heard a plain next / previous question (with
+// or without "Kalam"), moves on. Longer sentences, or ones without that word, stay her answer.
+const QUESTION_WORD = /सवाल|सवाला|क्वेश्चन|कुश्चन|क्वेस्चन|प्रश्न|question|sawal|sawaal|savaal/iu;
+const NAV_TEXT = { next: 'कलम, अगला सवाल', prev: 'कलम, पिछला सवाल' };
+// The word before "सवाल" one or two letters off "अगला" / "पिछला" ("अबला सवाल", "अदला सवाल",
+// "अब सवाल" heard for "अगला सवाल"): next / previous, when the other is clearly farther.
+const NAV_WORDS = { next: ['अगला', 'अगले', 'नेक्स्ट', 'next', 'agla', 'agle'], prev: ['पिछला', 'पिछले', 'previous', 'pichhla', 'pichla'] };
+function fuzzyNav(s) {
+  const ws = tokens(s).filter((w) => w !== 'कलम' && w !== 'kalam');
+  const qi = ws.findIndex((w) => QUESTION_WORD.test(w));
+  if (qi < 1 || ws.length > 3) return null;
+  const head = ws.slice(0, qi).join('');
+  const d = (cmd) => Math.min(...NAV_WORDS[cmd].map((w) => editDistance(head, w)));
+  const dn = d('next'), dp = d('prev');
+  if (dn <= 2 && dn < dp) return 'next';
+  if (dp <= 2 && dp < dn) return 'prev';
+  return null;
+}
+export function bareNavFromAlt(text, alt) {
+  const ws = tokens(text);
+  if (!ws.length || ws.length > 3 || !QUESTION_WORD.test(ws.join(' '))) return null;
+  const altCmd = alt ? bareCommand(alt) || parseCommand(alt) : null;
+  if (altCmd && (altCmd.cmd === 'next' || altCmd.cmd === 'prev')) return { cmd: altCmd.cmd, arg: null };
+  const cmd = (alt && fuzzyNav(alt)) || fuzzyNav(text);
+  return cmd ? { cmd, arg: null } : null;
+}
+
+export function resolveCommand(text, alt) {
+  const r = resolveWithAlt(text, alt);
+  if (r.cmd) return r;
+  const bare = bareCommand(text);              // said plainly: core.js acts on it; her words are logged as said
+  if (bare) return { cmd: bare, text };
+  const nav = bareNavFromAlt(text, alt);       // misheard: passed on as the command it was
+  return nav ? { cmd: nav, text: NAV_TEXT[nav.cmd] } : r;
+}
+
+function resolveWithAlt(text, alt) {
+  const first = text ? parseCommand(text) : null;
+  const vague = !first || first.cmd === 'unknown' || first.cmd === 'repeat_question';
+  if (!vague || !alt) return { cmd: first, text };
+  const altCmd = commandFromAlt(text, alt) || commandOverGlitch(text, alt);
+  if (!altCmd) return { cmd: first, text };
+  if (first && first.cmd === 'repeat_question' && !(cmdFamily(altCmd.cmd) === 'nav' && altCmd.cmd !== 'repeat_question')) {
+    return { cmd: first, text };
+  }
+  // rule 5 acted on the first listen's command: log that, with the wake word alt confirmed
+  const altOwn = parseCommand(alt);
+  return { cmd: altCmd, text: altOwn && altOwn.cmd === altCmd.cmd ? alt : `कलम, ${text}` };
+}
+
+// 6. The Hindi specialist sometimes turns a short noisy clip into an All India Radio line
+// ("प्रधानमंत्री नरेन्द्र मोदी ने कहा है कि ..." for "कलम, अगला सवाल" at 5 dB). Such text is the
+// model's glitch, not her answer, when the command listen heard a clean "Kalam" command.
+const NEWSREADER = /प्रधानमंत्री|मुख्यमंत्री|नरेन्द्र मोदी|नरेंद्र मोदी|आकाशवाणी|समाचार|बुलेटिन|भारतीय जनता पार्टी/u;
+export function commandOverGlitch(text, alt) {
+  const altCmd = alt ? parseCommand(alt) : null;
+  if (!altCmd || altCmd.cmd === 'unknown' || !NEWSREADER.test(String(text || ''))) return null;
+  const altWords = tokens(alt);
+  return altWords.length && isWakeWord(altWords[0]) && altWords.length <= 6 ? altCmd : null;
 }
 
 // ---------------------------------------------------------------------------

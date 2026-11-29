@@ -37,7 +37,7 @@
 //  'auto': the old behaviour, 1.5 s of quiet ends a sentence.
 // Replies (CONFIRMING, CONFIRM_ACTION) and the practice round auto-end in both modes.
 
-import { t, parseReply, parseCommand, markUnsure, spokenWithMarks, fmtTime, TURN_COMMANDS } from './lang.js';
+import { t, parseReply, parseCommand, bareCommand, markUnsure, spokenWithMarks, fmtTime, TURN_COMMANDS } from './lang.js';
 
 export { fmtTime };
 
@@ -111,6 +111,11 @@ function questionList(qs) {
 export function createMachine(config = {}) {
   const cfg = { ...DEFAULTS, ...config };
   const questions = questionList(config.questions ?? config.paper?.questions);
+  // marks per question (teacher papers), same order; null = not set
+  const marks = questions.map((_, i) => {
+    const m = (config.marks ?? config.paper?.marks ?? [])[i];
+    return Number.isInteger(m) && m >= 0 ? m : null;
+  });
   const totalMs = Math.max(0, (Number(cfg.minutes) || 0) + (Number(cfg.extra) || 0)) * 60000;
   const warnAt = [...cfg.warnAt].sort((a, b) => b - a); // 15, 5, 1
 
@@ -125,6 +130,7 @@ export function createMachine(config = {}) {
     rate: 1, // speech rate 0.8-1.4 ("dheere bolo" / "tez bolo")
     student: cfg.student || '',
     questions,
+    marks, // [int|null] per question
     total: questions.length,
     q: 1, // current question, 1-based (also 1-based in every log)
     question: questions[0],
@@ -316,14 +322,42 @@ export function createMachine(config = {}) {
     return speak([line('think_resumed')], LISTENING); // "Kalam, suno" while recording: "I am listening"
   }
 
+  // Arrow keys (a tester's idea, 2026-11-29): right = next question, left = previous. Words she
+  // said but did not send are never thrown away: she is asked to send them first; a line that
+  // waits for "sahi hai" is answered first, as with the spoken command.
+  function onKeyNav(ev) {
+    const cmd = { cmd: ev.dir === 'prev' ? 'prev' : 'next', arg: null };
+    if (S.name === CONFIRMING) return speak([line('confirm_first')], CONFIRMING);
+    if (S.name === CONFIRM_ACTION) return speak([line('confirm_action_first')], CONFIRM_ACTION);
+    if (S.name !== LISTENING) return;
+    if (S.turn && !S.turn.sending) {
+      if (ev.heard) return speak([line('nav_send_first')], LISTENING);
+      S.turn = null;                                   // nothing said yet: the empty sentence goes
+      out({ type: 'capture', op: 'discard' });
+    }
+    return onCommand(cmd, { text: ev.dir === 'prev' ? '[key: left arrow]' : '[key: right arrow]', clipId: null });
+  }
+
   function onKeyTap() {
     if (!turnOpen()) return; // replies auto-end; keys only steer answers
     return S.turn.paused ? resumeThink('key') : pauseThink('key');
   }
 
   function onKeyHold() {
-    if (!turnOpen()) return;
-    sendTurn('key');
+    if (turnOpen()) return sendTurn('key');
+    // Key mode: while a sentence waits for "sahi hai" (or a yes/no question waits), a hold is
+    // "yes", the one reply a noisy room can never garble. Speaking works exactly as before;
+    // "galat" is still said aloud.
+    if (!keyMode()) return;
+    const key = { text: '', clipId: null };
+    if (S.name === CONFIRMING && S.pending) {
+      log('heard', { kind: 'reply', q: S.pending.q, text: '', reply: 'yes', via: 'key', clip_id: null });
+      return applyReply('yes', key);
+    }
+    if (S.name === CONFIRM_ACTION && S.action) {
+      log('heard', { kind: 'reply', q: S.q, text: '', reply: 'yes', via: 'key', clip_id: null });
+      return act('yes', key);
+    }
   }
 
   // Double tap: review while answering (paused or not); while a sentence waits for
@@ -344,10 +378,16 @@ export function createMachine(config = {}) {
     if (!turnOpen()) return;
     const text = String(ev.text ?? '').trim();
     const cmd = parseCommand(text);
-    if (!cmd || !TURN_CMDS.has(cmd.cmd)) return;
-    logCommand(cmd, { text, clipId: ev.clipId ?? ev.clip_id ?? null });
-    out({ type: 'capture', op: 'drop', seg: ev.seg ?? null });
-    turnCommand(cmd, 'voice');
+    if (cmd && TURN_CMDS.has(cmd.cmd)) {
+      logCommand(cmd, { text, clipId: ev.clipId ?? ev.clip_id ?? null });
+      out({ type: 'capture', op: 'drop', seg: ev.seg ?? null });
+      return turnCommand(cmd, 'voice');
+    }
+    // Any other Kalam command, or a plain "next question", said ON ITS OWN (nothing else in the
+    // sentence yet): send it now, as a hold would, and its transcript acts as the command. A
+    // tester said "Kalam, next" after a saved line and waited: nothing was sent (2026-11-29).
+    const other = cmd && cmd.cmd !== 'unknown' ? cmd : bareCommand(text);
+    if (other && ev.alone && !S.turn.paused) return sendTurn('voice');
   }
 
   // The 5-minute recording cap was reached: remind her to send (never auto-send).
@@ -382,6 +422,11 @@ export function createMachine(config = {}) {
   }
 
   function questionLine() {
+    const m = S.marks[S.q - 1];
+    if (m != null) {
+      return line('question_marks', { n: S.q, total: S.total, q: S.questions[S.q - 1], marks: m,
+        markWord: m === 1 ? 'mark' : 'marks' });
+    }
     return line('question', { n: S.q, total: S.total, q: S.questions[S.q - 1] });
   }
 
@@ -525,12 +570,27 @@ export function createMachine(config = {}) {
     out({ type: 'say', key: l.key, text: l.text, lang: S.lang, rate: S.rate });
   }
 
+  // "Today's paper: <title>. 18 questions, 40 marks in all. Time: 90 minutes, plus 30 extra."
+  // Only when the paper has a title (the setup gives it); she hears it once, before practice.
+  function paperIntro() {
+    const title = String(cfg.paperTitle || '').trim();
+    if (!title) return null;
+    const total = Array.isArray(cfg.marks) && cfg.marks.some((m) => Number.isInteger(m))
+      ? cfg.marks.reduce((a, m) => a + (Number.isInteger(m) ? m : 0), 0) : null;
+    const extra = Number(cfg.extra) || 0;
+    return line('paper_intro', {
+      title, n: S.questions.length, minutes: Number(cfg.minutes) || 0,
+      marks: total != null ? t('paper_intro_marks', S.lang, { total }) : '',
+      extra: extra > 0 ? t('paper_intro_extra', S.lang, { extra }) : '',
+    });
+  }
+
   function onCalibrated(ev) {
     if (S.name !== CALIBRATING) return;
     S.noiseFloor = ev.floorDb ?? ev.floor ?? null;
     if (cfg.practice) {
       S.practice = { step: 'name', tries: 0, nudges: 0, commandDone: false, done: false };
-      speak([line('practice_intro')], PRACTICE);
+      speak([paperIntro(), line('practice_intro')], PRACTICE);
     } else {
       beginExam([line('exam_start_direct')]);
     }
@@ -615,8 +675,13 @@ export function createMachine(config = {}) {
 
   function practiceReply(r) {
     const P = S.practice;
+    const said = S.pending?.text;
     S.pending = null;
-    if (r === 'yes') return practiceNext([line('practice_good')]);
+    if (r === 'yes') {
+      // The name she confirmed is the name on her answer book (student mode starts without one).
+      if (P.step === 'name' && said) log('student_name', { name: said });
+      return practiceNext([line('practice_good')]);
+    }
     P.tries++;
     if (P.tries >= 2) return practiceNext([line('practice_skip')]);
     return speak([line('practice_name_retry')], PRACTICE);
@@ -626,7 +691,7 @@ export function createMachine(config = {}) {
 
   // `prefix`: lines said before the read-back; `meta`: how a key-mode turn ended ({via, pauses}).
   function onAnswer(u, prefix = [], meta = null) {
-    const cmd = plainCommand(parseCommand(u.text));
+    const cmd = plainCommand(parseCommand(u.text)) || bareCommand(u.text);
     if (cmd) return onCommand(cmd, u);
     setPending(u);
     log('heard', { kind: 'answer', q: S.q, text: u.text, unsure: S.pending.unsure, clip_id: u.clipId, t: examT(), ...(meta ? { turn: meta } : {}) });
@@ -652,7 +717,11 @@ export function createMachine(config = {}) {
     S.pending = null;
     S.galatStreak = 0;
     out({ type: 'beep', kind: 'saved' });
-    speak(then, LISTENING);
+    // The first line of a question: say how to go on (more lines, or the next question).
+    // A beep alone left a tester answering question 1 for 9 minutes (2026-11-29).
+    const first = !extra.skipped && S.lines.filter((l) => l.q === p.q).length === 1;   // a skip says its own line
+    const hint = first ? [line(S.q >= S.total ? 'saved_hint_last' : 'saved_hint')] : [];
+    speak([...then, ...hint], LISTENING);
   }
 
   function rejectLine(u) {
@@ -669,7 +738,11 @@ export function createMachine(config = {}) {
   }
 
   // Unclear reply, 8 s of silence or a long sentence while a line waits.
+  // In key mode an unclear reply is answered with the hint that a hold is "sahi hai".
+  const replyKey = (key) => (key === 'ask_reply' && keyMode() ? 'ask_reply_key' : key);
+
   function replyUnclear(key) {
+    key = replyKey(key);
     const p = S.pending;
     p.tries++;
     out({ type: 'beep', kind: 'error' });
@@ -768,6 +841,7 @@ export function createMachine(config = {}) {
   }
 
   function actionUnclear(key) {
+    key = replyKey(key);
     const a = S.action;
     a.tries++;
     out({ type: 'beep', kind: 'error' });
@@ -902,6 +976,13 @@ export function createMachine(config = {}) {
     if (!u.text) return out({ type: 'listen', mode: S.listenMode }); // dropped audio: silent restart
     if (S.name === PRACTICE) return onPractice(u);
     if (S.name === LISTENING) return onAnswer(u);
+    // "Kalam, likho / ruko / suno" while Kalam asks a yes/no question ("Exam khatam karein?"):
+    // nothing to send or pause, and never a yes (it could end the exam). A hands-free student used
+    // to sending every command this way says it right after "Kalam, exam khatam", whose question
+    // now comes at once: the question again, not a wrong reply. (While a SENTENCE waits,
+    // "Kalam, likho" stays "write it", a yes.)
+    const turnCmd = parseCommand(u.text);
+    if (turnCmd && TURN_CMDS.has(turnCmd.cmd) && S.name === CONFIRM_ACTION) return speak([actionLine()], CONFIRM_ACTION);
     if (S.name === CONFIRMING) return onReply(u);
     return onActionReply(u);
   }
@@ -1033,6 +1114,7 @@ export function createMachine(config = {}) {
       case 'key_hold': onKeyHold(ev); break;
       case 'key_double': onKeyDouble(ev); break;
       case 'segment': onSegment(ev); break;
+      case 'key_nav': onKeyNav(ev); break;
       case 'turn_full': onTurnFull(ev); break;
       default: break;
     }

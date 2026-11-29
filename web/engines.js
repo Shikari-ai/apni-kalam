@@ -381,6 +381,13 @@ export function normalizeResult(j, engine = 'server') {
     drop_reason: (j && j.drop_reason) ?? null,
     no_speech_prob: num(j && j.no_speech_prob, 0),
     avg_logprob: num(j && j.avg_logprob, 0),
+    // The command double-check (server: short answers get a second listen with the command
+    // vocabulary). It used to be dropped here, so the app never saw it (found 2026-11-28).
+    ...(j && typeof j.alt_text === 'string' ? { alt_text: j.alt_text } : {}),
+    // Exam-code digits (mode=digits): the server picks one of 0-9 / "undo", or null when unclear.
+    ...(j && 'digit' in j ? { digit: j.digit, digit_p: num(j.digit_p, 0) } : {}),
+    ...(j && 'code' in j ? { code: typeof j.code === 'string' ? j.code : null, code_p: num(j.code_p, 0),
+      texts: j.texts && typeof j.texts === 'object' ? Object.values(j.texts).filter((s) => typeof s === 'string') : [] } : {}),
     engine,
   };
 }
