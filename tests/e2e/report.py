@@ -161,6 +161,21 @@ def write(run_dir: Path, results: list[dict], bench: dict | None, env: dict) -> 
     L.append("")
     L.append("Turn latency: key mode from the \"sent\" chime, automatic mode from the end of her speech (see Method). "
              "Commands understood = Kalam commands (incl. the practice one) the app parsed as the one she meant, per utterance.\n")
+    maths = [r for r in results if (r.get("id") or "").startswith("r_maths")]
+    for r in maths:
+        ans = [s for s in r.get("steps") or [] if s.get("do") == "answer"]
+        first = sum(1 for s in ans if (s.get("math_seen") or [None])[0] and not s.get("galat"))
+        L.append(f"Maths paper (`{r['id']}`): the saved text keeps the model's digits (\"8\") where she said number words "
+                 f"(\"आठ\"), and WER counts those as errors. What matters there is the notation, which the virtual student "
+                 f"checks line by line: **{first} of {len(ans)} lines exactly right the first time**; the rest were rejected "
+                 f"with \"galat\" and said again.\n")
+    real = [r for r in results if (r.get("id") or "").startswith("s_real")]
+    if real:
+        ans = [s for r in real for s in r.get("steps") or [] if s.get("do") == "answer"]
+        first = sum(1 for s in ans if s.get("attempts") == 1 and not s.get("galat"))
+        L.append(f"Real human voices (`{'`, `'.join(r['id'] for r in real)}`): every answer is a real person's recording from "
+                 f"Google FLEURS hi_in (CC BY 4.0, men and women); replies and commands are synthetic. **{first} of {len(ans)} "
+                 f"answers right the first time.**\n")
     fails = [(r["id"], r.get("fail_reasons") or []) for r in results if not r.get("passed")]
     if fails:
         L.append("## Why scenarios failed\n")

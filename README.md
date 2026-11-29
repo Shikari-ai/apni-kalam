@@ -32,13 +32,13 @@ the coding tool was dictated with Wispr Flow (see [BUILD_LOG.md](BUILD_LOG.md)).
 | Question | Answer |
 |---|---|
 | **Does it need an NVIDIA GPU?** | **No.** Plain `docker compose up` is CPU-only and works on any machine. The GPU is an optional extra file (`docker-compose.gpu.yml`), and the server falls back to the CPU by itself (`ASR_DEVICE=auto`). |
-| **Which model runs on a CPU?** | Whisper **small** for replies, commands and the exam code (about 2 s), and **large-v3-turbo** for answers (about 4.4 s a sentence on our laptop). The 1.5B Hindi large-v2 model loads **only on a GPU**. |
-| **Is 4.4 s on a CPU usable?** | It is the wait for the read-back after a whole sentence; a human scribe takes longer to write it. On a GPU it is 0.7 s (English), 1.0 s (maths), 4-5 s (Hindi, the most accurate model). |
+| **Which model runs on a CPU?** | Whisper **small** for replies, commands and the exam code, and **large-v3-turbo** for answers. The 1.5B Hindi large-v2 model loads **only on a GPU**. Measured in full exams on a fresh clone (our laptop's CPU): she waits about **7 s** from sending a sentence to hearing it read back (about 8 s on a maths paper), and about 1.8 s after a *"sahi hai"*. |
+| **Is that wait usable?** | It is the wait for the read-back after a whole sentence; a human scribe takes longer to write the sentence down. On our laptop GPU the same wait is about 2 s for English and maths and about 5 s for Hindi (the most accurate, and slowest, model). |
 | **Does it run on a Mac?** | Docker runs it in CPU mode on a Mac (Docker cannot reach Apple's GPU). The web preview runs on any laptop, Macs included, and its Private mode runs Whisper on the Mac's own GPU through WebGPU (we have not measured its speed on a Mac yet). |
 | **Does any audio go to the cloud?** | **The product: never.** It is fully offline and needs no internet after the first build. The web preview at apni-kalam.pages.dev is a separate try-it page with no speech server: by default it uses Chrome's speech (Google), and the banner says so; its **Private mode** runs the same Whisper model inside the browser, so no audio leaves the laptop (open F12 and check). |
-| **Were the tests only synthetic voices?** | No. Recognition was measured on **418 real recorded human Hindi clips** (Google FLEURS): 8.4% word errors with the Hindi model. The full-exam tests use offline Piper and Windows voices at several speeds, in quiet and noisy rooms. Trials with real students are the next step. |
+| **Were the tests only synthetic voices?** | No. Recognition was measured on **418 real recorded human Hindi clips** (Google FLEURS): 8.4% word errors with the Hindi model. Two full exams were taken with **every answer a real person's recording** (9 men, 9 women): 17 of 18 answers right the first time. **The builder took 3 exams himself with his eyes covered** (12 lines, 4 sent back with *galat*, 15 voice commands); the bugs his first two found were fixed the same night. The other full-exam tests use offline Piper and Windows voices, in quiet and noisy rooms. Trials with blind students are the next step. |
 | **Must she say exactly "sahi hai"?** | No. *haan, haan ji, theek hai, bilkul, yes, ok, likho, likh do, yahi likho* all save the line; *galat, nahi, no, wrong, mat* reject it. A reject word always wins. |
-| **Can it do maths?** | Yes, on maths papers: spoken maths is written as notation (x² + 2x = 8) and read back in words. 24 of 25 test sentences right. Diagrams still need a human scribe. |
+| **Can it do maths?** | Yes, on maths papers: spoken maths is written as notation (x² + 2x = 8) and read back in words. 22-24 of 25 test sentences right across runs; a full maths exam runs with no human help on the GPU and on a CPU. Diagrams still need a human scribe. |
 | **Is it just a wrapper around Whisper?** | The models are open Whisper checkpoints; the product is what makes them safe in an exam: the read-back loop, closed-vocabulary exam codes, silence and timing guards against invented words, the echo gate, one-key turns, maths notation, and a hash-sealed answer book with her voice behind every line. See [How it works](#how-it-works-the-technical-part). |
 
 ---
@@ -224,7 +224,7 @@ model, and the settings, that measured best for it:
 |---|---|---|---|
 | **Hindi and Hinglish answers** (GPU) | [vasista22 Whisper Hindi large-v2](https://huggingface.co/digikar/vasista22-whisper-hindi-large-v2-ct2-int8) | Fine-tuned on Indian Hindi speech; writes clean Devanagari | **8.4%** word errors on real Hindi speech (FLEURS), against 18.2% for turbo and 34.6% for small. About 4-5 s per sentence on our GPU (with the command double-check) |
 | **English answers** | [Whisper large-v3-turbo](https://huggingface.co/Zoont/faster-whisper-large-v3-turbo-int8-ct2) | Best English model that fits a 4 GB laptop GPU; 4 decoder layers, so fast | **7%** word errors on our answer clips, against 20% for small. About 0.7 s per sentence |
-| **Maths answers** (both languages) | turbo + a **maths prompt** + a **loop cutter**, then `web/math.js` | The Hindi model wrote "एक्स" (x) as "एक" (one) and 180 as "एक". Turbo, shown what a maths answer looks like, writes digits and letter names | **24 of 25** maths sentences right in the answer book, against 11 of 25 before. **1.0 s** per line |
+| **Maths answers** (both languages) | turbo + a **maths prompt** + a **loop cutter**, then `web/math.js` | The Hindi model wrote "एक्स" (x) as "एक" (one) and 180 as "एक". Turbo, shown what a maths answer looks like, writes digits and letter names | **22-24 of 25** maths sentences right in the answer book across runs, against 11 of 25 before. About **1.2 s** per line |
 | **Replies and commands** | turbo on the GPU, [Whisper small](https://huggingface.co/Systran/faster-whisper-small) on the CPU; beam 1; a vocabulary prompt | A few words that must come back at once | About **0.17 s** on the GPU |
 | **Command double-check** | the same fast model, a second short pass with the command vocabulary | Catches "Kalam, …" said inside an answer turn | Runs only on answers of 6 s or less, at most 32 tokens |
 | **The exam code** | closed vocabulary: turbo + the Hindi model score each digit (GPU); small (CPU) | Free transcription got 11 of 30 single digits right | Whole code **24/24**, fake codes **0/16**; single digits **95%** GPU, **87%** CPU |
@@ -243,7 +243,7 @@ Hindi model loads only on a GPU; on a CPU, Hindi answers go to turbo.
 | Free transcription for exam-code digits | 11 of 30 right for the Hindi student voice | Closed vocabulary (below) |
 | Digits 6 (छह) and 8 (आठ) in codes | छह was heard as 4, आठ as 1 | Codes never use 6 or 8 |
 | Turbo for digits on the CPU | 7 s per digit (its encoder is the slow part) | Whisper small on the CPU, about 2 s |
-| The Hindi model for maths | Dropped numbers and letters, 4-5 s a line; 11/25 | Turbo + maths prompt, 24/25 |
+| The Hindi model for maths | Dropped numbers and letters, 4-5 s a line; 11/25 | Turbo + maths prompt, 22-24/25 |
 | The Hindi model with the maths prompt | Cut the ends off lines on real recorded clips (4/12) | Turbo + maths prompt (11/12 on the same clips) |
 | A word-list maths prompt | Commas everywhere, prompt words leaking into answers | A prompt of short maths sentences with other numbers |
 | The question text as the prompt on maths papers | Whisper copied its symbols: "एक्स बराबर दो" came back as "x²" | Maths papers always decode with the maths prompt |
@@ -332,19 +332,23 @@ Hindi model loads only on a GPU; on a CPU, Hindi answers go to turbo.
 
 ### 5. Every number in one place
 
-All measured on our laptop (RTX 3050 Ti 4 GB). Unless it says "real speech", the voices are
+All measured on our laptop (RTX 3050 Ti 4 GB). Unless a row says real speech or a real person, the voices are
 synthetic (Piper and Windows voices), which is the main caveat.
 
 | What | Result |
 |---|---|
 | Real Hindi speech (FLEURS `hi_in`, 418 clips), word error rate | Hindi model **8.4%** (it was trained on FLEURS, so flattering) · turbo 18.2% · small 34.6% |
 | English answers, our clips, word error rate | turbo **7%** · small 20% |
-| Maths, 25 sentences (Hindi, Hinglish, English) | **24/25** right in the answer book with maths mode (11/25 without) · 1.0 s per line. The miss: the whole quadratic formula in one breath |
-| Maths, the same lines recorded through the browser mic in a full exam | turbo + maths prompt **11/12** · Hindi model + maths prompt 4/12 |
+| Maths, 25 sentences (Hindi, Hinglish, English) | **22-24/25** right in the answer book with maths mode across runs (11/25 without; the synthetic voice varies a little between runs, so the bench now keeps fixed clips) · about 1.2 s per line. Always missed: the whole quadratic formula in one breath |
+| Maths, 20 lines recorded through the browser mic in two full exams (GPU and CPU) | turbo + maths prompt **15/20** exactly right; 3 more wrote *"तीनों"* (all three) as *"3"*, still correct maths; 2 misheard a symbol and were caught by the read-back · Hindi model + maths prompt 4/12 |
 | Whole exam code | **24/24** opened the right paper (GPU and CPU) · **0/16** fake codes opened |
 | One digit per press | GPU **95%** (148/156, 5 asked again, 3 wrong, ~1.7 s) · CPU **87%** (136/156, ~2.5 s) |
-| Time per sentence, GPU | English answer ~0.7 s · maths line ~1.0 s · Hindi answer ~4-5 s · *"sahi hai"* ~0.17 s · whole code ~0.5 s |
-| Time per sentence, CPU | answer ~4.4 s · whole code ~2 s |
+| Speech-to-text alone, GPU | English answer ~0.7 s · maths line ~1.2 s · Hindi answer ~2.4 s for the model (real FLEURS clips) · *"sahi hai"* ~0.17 s · whole code ~0.5 s |
+| Her wait, send to read-back, one student, GPU | English ~2 s · maths ~2.3 s · Hindi ~5 s (the model plus the command double-check and the guards) |
+| Her wait, send to read-back, CPU (fresh clone, full exams) | Hindi science answer ~6.7 s (speech-to-text 5.6 s) · maths ~7.8 s (7.3 s) · *"sahi hai"* ~1.8 s · whole code ~2 s |
+| Full exams, virtual student, GPU (30 Nov 2026) | **21/21 passed with no human help**, 0 echo hits: clean and noisy rooms, Hinglish, English, long pauses, speech rates, one-key turns, forgotten sends, voice commands, a teacher's paper, the maths paper, and **2 exams answered entirely by real human recordings** (17/18 right the first time). Report: `eval/e2e_report.md` |
+| Full exams on a fresh clone from GitHub, CPU (`docker compose up --build`, as a judge would) | short exam and maths exam both passed with no human help |
+| Real person, eyes covered (the builder, 29 Nov 2026) | 3 exams by voice and one key: 12 lines written, 4 read-backs rejected with *galat* and said again, 15 voice commands; the first two found bugs (stuck on question 1, marks over the limit, commands waiting for Space), fixed that night; the third he finished himself in 8 minutes |
 | Echo (Kalam hearing itself) | 0 hits in the end-to-end runs |
 | Whisper **in the browser** (Private mode, WebGPU, Intel Iris Xe laptop GPU), the 12 recorded maths clips | large-v3-turbo 4-bit: **12/12** right notation, ~30 s a clip · Whisper small: 0/12 (repeat loops) · Whisper base: 0/12 (writes Urdu or Roman letters), 1.4 s. Model ready 33 s after the first visit (566 MB, cached) |
 
@@ -369,7 +373,8 @@ python tests/e2e/math_bench.py --math        # 25 spoken maths sentences through
 The **virtual student** is a Playwright harness. It feeds synthetic Hindi and English student
 voices into Chrome's microphone and takes whole exams against the running container: clean
 room, noisy room, Hinglish, long pauses, speech rate, commands, one-key turns, forgotten sends,
-teacher papers, a maths paper. It answers every read-back the way a person would (on the maths
+teacher papers, a maths paper, and two exams where every answer is a **real person's recording** (Google FLEURS,
+`tests/e2e/make_real_clips.py`). It answers every read-back the way a person would (on the maths
 paper she says *"sahi hai"* only when the notation is exactly what she meant). It passes only
 if the exam finishes with **no human help after Start**. See [tests/e2e/README.md](tests/e2e/README.md)
 and `eval/e2e_report.md`.
@@ -378,7 +383,7 @@ and `eval/e2e_report.md`.
 
 - Version one is for students with **clear speech**. Speech affected by cerebral palsy needs its
   own testing before anyone should rely on it.
-- Most of our testing used synthetic voices. Real students still have to try it.
+- No blind student has used it yet. Our real-person evidence is the builder's own eyes-covered exams and real recorded voices (FLEURS); the rest used synthetic voices. Trials with blind students come first in the launch plan.
 - It is a prototype for homework and school unit tests, not yet approved by any exam board.
 - Hindi and English only for now.
 - Maths: equations and expressions said aloud, one step per line. Long formulas said in one

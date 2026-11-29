@@ -82,6 +82,7 @@ def main():
     ap.add_argument("--mprompt", default=None, help="try another maths prompt (server experiments)")
     ap.add_argument("--no-math-prompt", action="store_true", help="maths mode without the maths vocabulary prompt")
     ap.add_argument("--json", default=None, help="write results here")
+    ap.add_argument("--fresh", action="store_true", help="synthesise new clips instead of the fixed ones")
     a = ap.parse_args()
     only = {int(x) for x in a.only.split(",")} if a.only else None
     rows, tot = [], 0.0
@@ -89,8 +90,17 @@ def main():
         if only and i not in only:
             continue
         voice = "hi" if lang == "hi" else "en"
-        x = make_clips.synth(said, voice)
-        wav = director.wav_of(said) if lang == "hi" else _wav_en(x)
+        # The synthetic voice differs a little on every synthesis (Piper samples noise), which moved
+        # the score between runs (21-24/25). Fixed clips, made once, compare settings fairly; --fresh
+        # makes new ones.
+        cache = HERE / "clips" / "math_bench" / f"{i:02d}.wav"
+        if cache.is_file() and not a.fresh:
+            wav = cache.read_bytes()
+        else:
+            x = make_clips.synth(said, voice)
+            wav = director.wav_of(said) if lang == "hi" else _wav_en(x)
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            cache.write_bytes(wav)
         q = {"lang": lang, "mode": "answer"}
         if a.prompt:
             q["prompt"] = a.prompt

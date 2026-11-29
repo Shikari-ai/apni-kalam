@@ -1,0 +1,111 @@
+{
+ "id": "s_real_voices_b",
+ "title": "Key mode, Hindi paper: every answer is a REAL human recording (FLEURS hi_in, 9 sentences, male and female speakers); replies and commands synthetic",
+ "setup": {
+  "student": "Priya Sharma",
+  "paper": "science-hi",
+  "minutes": 40,
+  "extra": 10,
+  "lang": "hi",
+  "turnMode": "key"
+ },
+ "voice": "hi",
+ "room": {
+  "noise": null,
+  "echo_db": -10,
+  "echo_delay_ms": 50
+ },
+ "steps": [
+  {
+   "do": "practice",
+   "name": "मेरा नाम प्रिया शर्मा है",
+   "command": "कलम, मदद",
+   "command_alts": [
+    "कलम, मदद करो"
+   ],
+   "expect_cmd": "help"
+  },
+  {
+   "do": "answer",
+   "text": "लोग यह अनुमान नहीं लगा सकते हैं कि घर लौटने वाले यात्रियों के लिए धैर्य और समझ भी आवश्यक है.",
+   "voice": "real"
+  },
+  {
+   "do": "answer",
+   "text": "महिलाएँ: यह अनुशंसा की जाती है कि कोई भी महिला यात्री वास्तविक वैवाहिक स्थिति के बावजूद कहती है कि वह विवाहित है.",
+   "voice": "real"
+  },
+  {
+   "do": "answer",
+   "text": "इंटरनेट, लोगों और अंतर-परस्पर संचार, दोनों के तत्वों को मिलाता है.",
+   "voice": "real"
+  },
+  {
+   "do": "command",
+   "text": "कलम, अगला सवाल",
+   "alts": [
+    "कलम, नेक्स्ट सवाल",
+    "कलम, सवाल दो"
+   ],
+   "expect": "next"
+  },
+  {
+   "do": "answer",
+   "text": "हमारे ग्रह की नदियों से महासागरों में जाने वाले पानी का 20% हिस्सा अमेज़न से आता है।",
+   "voice": "real"
+  },
+  {
+   "do": "answer",
+   "text": "ऐसा माना जाता है कि पेरिस के निवासी अहंकारी, असभ्य और अभिमानी होते हैं।",
+   "voice": "real"
+  },
+  {
+   "do": "answer",
+   "text": "जियानकार्लो फिशिचेला ने अपनी कार पर नियंत्रण खो दिया और शुरू करने के कुछ समय बाद ही दौड़ समाप्त कर दी.",
+   "voice": "real"
+  },
+  {
+   "do": "command",
+   "text": "कलम, अगला सवाल",
+   "alts": [
+    "कलम, नेक्स्ट सवाल",
+    "कलम, सवाल तीन"
+   ],
+   "expect": "next"
+  },
+  {
+   "do": "answer",
+   "text": "1963 में बाँध बनने के बाद, मौसमी बाढ़ जो पूरे नदी में तलछट फैला देगी वह रुक गई थी.",
+   "voice": "real"
+  },
+  {
+   "do": "answer",
+   "text": "साई के साथ-साथ सभी संज्ञा शब्द हमेशा अंग्रेज़ी के बड़े अक्षर से ही शुरू होते हैं, भले ही वे वाक्य के बीच में ही क्यों न हों.",
+   "voice": "real"
+  },
+  {
+   "do": "answer",
+   "text": "पुलिस अधीक्षक चंद्र शेखर सोलंकी ने कहा कि आरोपी ढके हुए चेहरे के साथ अदालत में पेश हुए थे.",
+   "voice": "real"
+  },
+  {
+   "do": "finish",
+   "text": "कलम, एग्ज़ाम ख़त्म",
+   "alts": [
+    "कलम, एग्ज़ाम ख़त्म करो",
+    "कलम, परीक्षा समाप्त"
+   ],
+   "expect": "finish",
+   "confirm": "yes"
+  }
+ ],
+ "deadline_s": 900,
+ "expect": {
+  "lines_per_q": {
+   "1": 3,
+   "2": 3,
+   "3": 3
+  },
+  "finished_reason": "student"
+ }
+}
