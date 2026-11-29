@@ -478,3 +478,6 @@ details.disclose[open] > summary .chev { transform: rotate(180deg); }
   :root { --dur-1: 0ms; --dur-2: 0ms; }
   *, *::before, *::after { animation: none !important; transition-duration: 0ms !important; scroll-behavior: auto !important; }
 }
+
+/* the static online demo's note (online-note.js): its link reads as a link on both looks */
+.appbar-end a, .k-foot a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
