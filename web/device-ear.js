@@ -33,12 +33,25 @@ function set(patch) {
   for (const fn of listeners) { try { fn(deviceEarInfo()); } catch { /* a listener never breaks loading */ } }
 }
 
+// Ask for the fastest GPU. It is only a hint: on a dual-GPU Windows laptop, Windows decides which GPU
+// Chrome gets (Settings > System > Display > Graphics), and on this laptop Chrome still got the Intel
+// Iris Xe, not the RTX (2026-11-30). On a single-GPU machine (a Mac, a desktop) it is the only GPU anyway.
+const GPU_HINT = { powerPreference: 'high-performance' };
+
 /** WebGPU present and an adapter available (Chrome / Edge on Windows, Mac and recent Android). */
 export async function deviceEarPossible() {
   try {
     if (!globalThis.navigator?.gpu) return false;
-    return !!(await navigator.gpu.requestAdapter());
+    return !!(await navigator.gpu.requestAdapter(GPU_HINT));
   } catch { return false; }
+}
+
+/** Which GPU the browser gave us (vendor / architecture), for the banner and the logs. */
+export async function deviceGpu() {
+  try {
+    const a = await navigator.gpu?.requestAdapter(GPU_HINT);
+    return a ? { vendor: a.info?.vendor || '', architecture: a.info?.architecture || '', f16: a.features.has('shader-f16') } : null;
+  } catch { return null; }
 }
 
 /** Load the model once (progress through onDeviceEar). Resolves to the pipeline. */
@@ -47,13 +60,15 @@ export function loadDeviceEar() {
   if (loading) return loading;
   loading = (async () => {
     set({ state: 'loading', progress: 0, error: null });
-    const adapter = await navigator.gpu.requestAdapter();
+    const adapter = await navigator.gpu.requestAdapter(GPU_HINT);
     const f16 = !!adapter?.features?.has?.('shader-f16');
     const m = DEVICE_MODELS[modelKey];
     const dtype = m.dtype[f16 ? 0 : 1];
-    set({ dtype: JSON.stringify(dtype), model: m.label });
+    set({ dtype: JSON.stringify(dtype), model: m.label, gpu: adapter?.info?.vendor || '' });
     const tf = await import(/* @vite-ignore */ TF_URL);
     tf.env.allowLocalModels = false;
+    // the same hint for ONNX Runtime's own adapter request (it picks the GPU the model runs on)
+    try { if (tf.env.backends?.onnx?.webgpu) tf.env.backends.onnx.webgpu.powerPreference = 'high-performance'; } catch { /* older runtime */ }
     const files = new Map();   // file -> [loaded, total]
     const progress_callback = (e) => {
       if (e.status === 'progress' && e.file) {
