@@ -11,7 +11,7 @@ programming is needed. If you only want the short version, see [README.md](READM
 
 ---
 
-> **Just want to see it?** Open the online preview **https://apni-kalam.code-krnv.workers.dev/** in
+> **Just want to see it?** Open the online preview **https://apni-kalam.pages.dev/** in
 > Chrome or Edge, press **I am a student**, and type or say the code **472913**. The preview uses
 > Chrome's speech recognition (internet needed) instead of Apni Kalam's own offline models, and
 > keeps papers and exams in your browser only. For real exams, install it as below.

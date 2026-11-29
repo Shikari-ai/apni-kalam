@@ -19,4 +19,3 @@ models/piper/voices.json
 .claude
 models/faster-whisper-small-hindi-*
 models/faster-whisper-hindi-large-v3-*
-wrangler.jsonc

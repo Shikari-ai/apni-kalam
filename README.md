@@ -19,10 +19,12 @@ the coding tool was dictated with Wispr Flow (see [BUILD_LOG.md](BUILD_LOG.md)).
 
 ## Run it
 
-**Try it in the browser first:** **https://apni-kalam.code-krnv.workers.dev/** is an online
+**Try it in the browser first:** **https://apni-kalam.pages.dev/** is an online
 preview (Chrome or Edge). It is the same app without its speech server, so speech goes to
 Chrome's recognition and needs internet, and papers and exams are saved in your browser only.
 The real product below runs fully offline with our own speech models.
+(Maintainers: redeploy the preview with
+`npx wrangler pages deploy web --project-name apni-kalam --branch main`.)
 
 New to Docker, or setting it up for a school? Follow the step-by-step **[user manual](MANUAL.md)**:
 installing, running an exam, the student's voice commands and keys, printing answer sheets, and fixes
