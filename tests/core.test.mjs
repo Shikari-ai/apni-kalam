@@ -1063,6 +1063,16 @@ test('"Kalam, likho" while Kalam asks a yes/no question: the question again, not
   assert.equal(h.s.name, STATES.FINISHED);
 });
 
+test('her answer-book name: the frame around the name goes ("मेरा नाम प्रिया है" -> "प्रिया")', async () => {
+  const { nameFromSpeech } = await import('../web/lang.js');
+  assert.equal(nameFromSpeech('मेरा नाम प्रिया है'), 'प्रिया');
+  assert.equal(nameFromSpeech('मेरा नाम प्रिया शर्मा है।'), 'प्रिया शर्मा');
+  assert.equal(nameFromSpeech('मैं प्रिया हूँ'), 'प्रिया');
+  assert.equal(nameFromSpeech('My name is Priya Sharma.'), 'Priya Sharma');
+  assert.equal(nameFromSpeech('प्रिया शर्मा'), 'प्रिया शर्मा');
+  assert.equal(nameFromSpeech('मेरा नाम है'), 'मेरा नाम है', 'nothing left: keep what she said');
+});
+
 test('arrow keys: right / left move between questions; unsent words or a waiting line come first', () => {
   const h = boot();
   let fx = h.send({ type: 'key_nav', dir: 'next', heard: false });

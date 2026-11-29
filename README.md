@@ -12,6 +12,10 @@ reads every sentence back, and nothing is saved until she says *"sahi hai"*. It 
 internet, uses no AI writer and adds, corrects and suggests nothing. Every saved line links
 back to a sealed recording of her own voice.
 
+**Made for written-answer papers:** short answers, long answers and essays in science, social
+science, history, civics and languages. It writes words, not maths: equations, diagrams and
+symbols are outside version one.
+
 Built for the Scaler × Wispr Flow **"India Runs on Voice"** hackathon. Every instruction to
 the coding tool was dictated with Wispr Flow (see [BUILD_LOG.md](BUILD_LOG.md)).
 
@@ -196,6 +200,7 @@ flattering. Turbo gets 18.2% and small gets 34.6%.
 - Most of our testing used synthetic voices. Real students still have to try it.
 - It is a prototype for homework and school unit tests, not yet approved by any exam board.
 - Hindi and English only for now.
+- Words only: maths equations, chemical formulas, diagrams and maps are not supported yet.
 - The Piper voices are CC BY-NC-SA (non-commercial). A commercial launch needs other voices.
 
 ## Settings

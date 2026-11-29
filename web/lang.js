@@ -361,6 +361,20 @@ export function bareCommand(text) {
   return null;
 }
 
+// The name for her answer book from what she said in practice: "मेरा नाम प्रिया शर्मा है" -> "प्रिया शर्मा",
+// "My name is Priya" -> "Priya". Only the frame around the name goes; anything else stays as said.
+export function nameFromSpeech(text) {
+  let s = String(text ?? '').trim().replace(/[।.!?,]+$/u, '').trim();
+  const before = [/^(?:जी\s+)?(?:मेरा|मेरे)\s+नाम\s+(?:है\s+)?/u, /^(?:मैं|में)\s+/u, /^(?:my\s+name\s+is|my\s+name's|i\s+am|i'm|this\s+is)\s+/iu,
+    /^(?:mera|mere)\s+naam\s+(?:hai\s+)?/iu];
+  const after = [/\s+(?:है|हैं|हूँ|हूं|hai|hoon|hun)$/iu];
+  for (const rx of before) s = s.replace(rx, '');
+  for (const rx of after) s = s.replace(rx, '');
+  s = s.trim();
+  if (!s || /^(?:है|हैं|हूँ|हूं|hai|hoon|hun)$/iu.test(s)) return String(text ?? '').trim();   // no name in it: keep what she said
+  return s;
+}
+
 export function tokens(s) {
   return normalize(s)
     .replace(/['’‘`´]/g, '')

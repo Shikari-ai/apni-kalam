@@ -37,7 +37,7 @@
 //  'auto': the old behaviour, 1.5 s of quiet ends a sentence.
 // Replies (CONFIRMING, CONFIRM_ACTION) and the practice round auto-end in both modes.
 
-import { t, parseReply, parseCommand, bareCommand, markUnsure, spokenWithMarks, fmtTime, TURN_COMMANDS } from './lang.js';
+import { t, parseReply, parseCommand, bareCommand, markUnsure, spokenWithMarks, fmtTime, TURN_COMMANDS, nameFromSpeech } from './lang.js';
 
 export { fmtTime };
 
@@ -679,7 +679,7 @@ export function createMachine(config = {}) {
     S.pending = null;
     if (r === 'yes') {
       // The name she confirmed is the name on her answer book (student mode starts without one).
-      if (P.step === 'name' && said) log('student_name', { name: said });
+      if (P.step === 'name' && said) log('student_name', { name: nameFromSpeech(said) });
       return practiceNext([line('practice_good')]);
     }
     P.tries++;

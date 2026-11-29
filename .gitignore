@@ -15,3 +15,5 @@ eval/digit_lab/clips/
 # Cloudflare deploy tool (wrangler) local files
 .wrangler/
 node_modules/
+deck/demo-take/
+deck/*.mp4

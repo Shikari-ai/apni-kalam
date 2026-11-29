@@ -654,8 +654,8 @@ async function save(e) {
     }
   } finally {
     $('save-btn').disabled = false;
-    refresh();
-    await refreshList();
+    await refreshList().catch(() => {});
+    refresh();      // after the list, so a new paper's exam code shows the moment it is saved
   }
   return ok;
 }
