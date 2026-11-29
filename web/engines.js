@@ -7,6 +7,8 @@
 // Server TTS that is unavailable (503 tts_unavailable) falls back to speechSynthesis per line.
 // No API keys, no paid services, no LLM: the text returned is exactly what the recognizer heard.
 
+import { deviceEarPossible, loadDeviceEar, deviceTranscribe, onDeviceEar, DEVICE_MODEL_LABEL } from './device-ear.js';
+
 const settings = {
   apiBase: '', // prefix for /api/... (empty = same origin)
   healthTimeoutMs: 2500,
@@ -178,6 +180,7 @@ function applyNoServer(err) {
     Object.assign(engineInfo.stt, { kind: 'browser', ready: true, loading: false, model: 'Web Speech API', error: null });
     engineInfo.online = true;
     engineInfo.banner = 'Web preview: speech by Chrome’s built-in recognition (Google, free, no account)';
+    checkPrivatePossible();
   } else {
     Object.assign(engineInfo.stt, {
       kind: 'none', ready: false, loading: false, model: null,
@@ -187,6 +190,67 @@ function applyNoServer(err) {
     engineInfo.banner = null;
   }
   refreshTts(null);
+}
+
+// ---------------------------------------------------------------- private mode (preview only)
+// No Apni Kalam server (the static web preview): Chrome's speech is the default, because it is fast
+// on every laptop. "Private mode" runs Whisper large-v3-turbo inside the browser on the laptop's own
+// GPU (web/device-ear.js) and switches Chrome's Google recognizer off, so no audio leaves the
+// laptop. It is accurate (12/12 maths lines on real exam clips) but slow on integrated GPUs (about
+// 30 s a sentence on an Intel Iris Xe laptop chip, 2026-11-30), which is why the product runs its
+// models on a local server instead. Turned on by the banner button (kept per browser) or ?ear=device.
+const bannerDevice = 'Private mode: speech runs in this browser on your laptop (Whisper large-v3-turbo on WebGPU). Nothing is sent anywhere. Slow without a strong GPU (about 30 s a sentence on an Intel laptop chip)';
+const PRIVATE_KEY = 'kalam.private_ear';
+let deviceStarted = false;
+function wantPrivate() {
+  try {
+    const q = new URLSearchParams(globalThis.location?.search || '').get('ear');
+    if (q === 'device') return true;
+    if (q === 'chrome') return false;
+    return globalThis.localStorage?.getItem(PRIVATE_KEY) === '1';
+  } catch { return false; }
+}
+/** Private mode on or off (the banner button). On: download (once) and switch to the on-device ear. */
+export function setPrivateEar(on) {
+  try { globalThis.localStorage?.setItem(PRIVATE_KEY, on ? '1' : '0'); } catch { /* private window */ }
+  if (on) startDeviceEar();
+  else if (engineInfo.stt.kind === 'device' || deviceStarted) globalThis.location?.reload();
+}
+async function checkPrivatePossible() {
+  engineInfo.privatePossible = await deviceEarPossible();
+  notify();
+  if (engineInfo.privatePossible && wantPrivate()) startDeviceEar();
+}
+async function startDeviceEar() {
+  if (deviceStarted || engineInfo.server) return;
+  deviceStarted = true;
+  if (!(await deviceEarPossible())) { deviceStarted = false; return; }
+  const SRbanner = engineInfo.banner;
+  onDeviceEar((i) => {
+    if (engineInfo.server) return;
+    if (i.state === 'loading') {
+      const pct = Math.round((i.progress || 0) * 100);
+      engineInfo.banner = `Private mode: downloading the speech model to this laptop, once (${i.totalMB ? `${i.loadedMB} of ${i.totalMB} MB` : 'starting'}${pct ? `, ${pct}%` : ''}). Until it is ready, Chrome’s speech (Google) is used`;
+      Object.assign(engineInfo.stt, { device: 'loading' });
+    } else if (i.state === 'ready') {
+      Object.assign(engineInfo.stt, { kind: 'device', ready: true, loading: false, model: DEVICE_MODEL_LABEL, error: null, device: 'ready' });
+      engineInfo.online = false;
+      engineInfo.banner = bannerDevice;
+    } else if (i.state === 'failed') {
+      Object.assign(engineInfo.stt, { device: 'failed' });
+      engineInfo.banner = SRbanner;
+      console.warn('[kalam] on-device ear failed, using Chrome speech:', i.error);
+    }
+    notify();
+  });
+  loadDeviceEar().catch(() => { /* reported through onDeviceEar */ });
+}
+const deviceOn = () => engineInfo.stt.kind === 'device' && engineInfo.stt.ready;
+
+/** The device ear's text in the /api/stt result shape (no word timings or confidences). */
+export function deviceResult(text, { durationSec = 0, lang = 'hi', ms = 0 } = {}) {
+  const r = browserResult(text ? [{ at: 0, alts: [{ t: text, c: 0.9 }] }] : [], { durationSec, lang, ms });
+  return { ...r, engine: 'device' };
 }
 
 function schedulePoll() {
@@ -687,13 +751,14 @@ export function createSTT(prefer = 'auto') {
 
   const stt = {
     ready,
-    get kind() { return kind; },
+    get kind() { return deviceOn() ? 'device' : kind; },
     attach(a) {
       if (offMic) offMic();
       audio = a;
       offMic = a.on('mic', (open, reason, listenOpts) => {
         if (listenOpts && listenOpts.lang) stt.setLang(listenOpts.lang); // audio.listen({mode, lang})
         if (!recognizer) return;
+        if (deviceOn()) { recognizer.close(false); return; }   // on-device ear: nothing goes to Google
         if (open) recognizer.open();
         // Utterance over, a key-mode think-pause, or the hold tone of a key-mode press: stop
         // politely so her last words become final (they stay in the list for the combined
@@ -720,6 +785,13 @@ export function createSTT(prefer = 'auto') {
         } finally {
           if (inflight === ctl) inflight = null;
         }
+      }
+      if (deviceOn()) {
+        const t0 = now();
+        const buf = typeof Blob !== 'undefined' && wav instanceof Blob ? await wav.arrayBuffer() : wav;
+        const durationSec = clip && clip.ms ? clip.ms / 1000 : wavDuration(buf);
+        const r = await deviceTranscribe(buf, { lang });
+        return deviceResult(r.text, { durationSec, lang, ms: now() - t0 });
       }
       if (k === 'browser') {
         if (!audio && !warnedAttach) {

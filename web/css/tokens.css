@@ -481,3 +481,4 @@ details.disclose[open] > summary .chev { transform: rotate(180deg); }
 
 /* the static online demo's note (online-note.js): its link reads as a link on both looks */
 .appbar-end a, .k-foot a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.banner .banner-btn { --b-bg: #FFFCF6; --b-fg: #141C44; --b-line: #FFFCF6; flex: none; }

@@ -13,7 +13,7 @@ async function serverHere() {
 }
 
 function relabel() {
-  const note = 'Online demo: speech by Chrome, needs internet.';
+  const note = globalThis.navigator?.gpu ? 'Web preview: speech on this laptop (WebGPU).' : 'Online demo: speech by Chrome, needs internet.';
   for (const el of document.querySelectorAll('.appbar-end')) {
     el.innerHTML = `<span class="ico i-info" aria-hidden="true"></span>${note} <a href="${REPO}" target="_blank" rel="noopener">Offline app</a>`;
     el.title = 'This preview runs in the browser. The real Apni Kalam runs fully offline on a school laptop: docker compose up.';

@@ -17,3 +17,4 @@ eval/digit_lab/clips/
 node_modules/
 deck/demo-take/
 deck/*.mp4
+.cache/

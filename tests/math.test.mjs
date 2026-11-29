@@ -70,3 +70,9 @@ test('maths questions are read aloud in words', () => {
   assert.equal(speakQuestion('√196 का मान क्या है?', 'hi'), '196 का वर्गमूल का मान क्या है?');
   assert.equal(speakQuestion('प्रकाश संश्लेषण क्या है?', 'hi'), 'प्रकाश संश्लेषण क्या है?');
 });
+
+test('spellings the ears really produce (server without prompt, in-browser Whisper)', () => {
+  assert.equal(toNotation('x का वर्ग प्लस दो x माइनस आठ वराबर शूनियक.'), 'x² + 2x − 8 = 0');
+  assert.equal(toNotation('A plus B का पूरा बर्ब बराबर A का बर्ब प्लस 2AB plus B का बर्ब'), '(a + b)² = a² + 2ab + b²');
+  assert.equal(toNotation('कोश्ठक खोलो x + 4 कोश्ठक बंद गुणा कोश्ठक खोलो x-2 कोश्ठक बंद बराबर 0'), '(x + 4) × (x − 2) = 0');
+});

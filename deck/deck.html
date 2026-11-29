@@ -104,7 +104,7 @@ td b { color: var(--ink); }
       </div>
     </div>
   </div>
-  <div class="foot"><span>Sources: slide 16</span><span>2</span></div>
+  <div class="foot"><span>Sources: slide 17</span><span>2</span></div>
 </section>
 
 <!-- 3 · who -->
@@ -131,7 +131,7 @@ td b { color: var(--ink); }
       <p>No board publishes how many candidates use a scribe. India identifies 0.91% of students as having special needs, against 2.18% in Kerala, which screens actively. Kerala alone had <b>26,518</b> students apply for exam concessions in one SSLC exam.</p>
     </div>
   </div>
-  <div class="foot"><span>Sources: slide 16</span><span>3</span></div>
+  <div class="foot"><span>Sources: slide 17</span><span>3</span></div>
 </section>
 
 <!-- 4 · solution -->
@@ -258,7 +258,7 @@ td b { color: var(--ink); }
     <tr><td><b>Spoken exam code</b>, whole code in one go (4 voices, 2 speeds)</td><td><b>24/24 right paper</b>, 0 wrong; 0/16 fake codes opened</td><td>Checked only against codes on the laptop. One press, about 0.5 s on GPU, 2 s on CPU. Fallback, one digit per press: 148/156 right (95%), with codes that skip the hard 6 and 8.</td></tr>
     <tr><td><b>Maths</b>, 25 spoken sentences (Hindi, Hinglish, English)</td><td><b>24/25</b> right notation</td><td>11/25 before maths mode; 1.0 s per line. A whole maths exam ran with no human help. The miss: the full quadratic formula in one breath.</td></tr>
     <tr><td><b>Real recorded Hindi</b>, Google FLEURS hi_in (100 clips)</td><td><b>8.4%</b> word errors</td><td>Hindi model on GPU (trained on FLEURS too, so flattering); turbo 18.2%, small 34.6%. The read-back exists because about 1 word in 10 is still wrong for good Hindi models.</td></tr>
-    <tr><td><b>Unit tests</b></td><td><b>161 + 72 pass</b></td><td>Exam state machine, parsers, maths notation, audio pipeline (front end); API, papers, codes, sealed log (server).</td></tr>
+    <tr><td><b>Unit tests</b></td><td><b>162 + 72 pass</b></td><td>Exam state machine, parsers, maths notation, audio pipeline (front end); API, papers, codes, sealed log (server).</td></tr>
     <tr><td><b>Speed</b> (RTX 3050 Ti laptop)</td><td>GPU: 0.7 s English · 1.0 s maths · 4-5 s Hindi<br>CPU: 4.4 s</td><td>Per answer sentence. The whole exam code: about 0.5 s on the GPU, 2 s on the CPU. No GPU needed: it falls back to the CPU by itself.</td></tr>
   </table>
   <p class="small">Honest gap: almost all testing so far used synthetic voices. Real students have to try it next (see the launch plan).</p>
@@ -295,7 +295,7 @@ td b { color: var(--ink); }
     <tr><td><b>No NVIDIA GPU</b> (an old school PC, a MacBook)</td><td>Runs on the CPU by itself, about 4.4 s a sentence on our laptop, still faster than a scribe writing it. Next: speech inside the browser on the laptop's own GPU (WebGPU), offline after the first load, Macs included.</td></tr>
     <tr><td><b>Cheating fears</b></td><td>Offline, no AI writer, an invigilator present, every word recorded and hash-sealed.</td></tr>
   </table>
-  <div class="foot"><span>Sources: slide 16</span><span>11</span></div>
+  <div class="foot"><span>Sources: slide 17</span><span>11</span></div>
 </section>
 
 <!-- 12 · launch -->
@@ -325,7 +325,7 @@ td b { color: var(--ink); }
     <tr><td><b>Cost</b></td><td>₹0 per test</td><td>Against ₹100-1,500 per paper today.</td></tr>
   </table>
   <p class="small">No published study has measured how accurately human scribes write what the candidate said, so the comparison itself would be new evidence.</p>
-  <div class="foot"><span>Sources: slide 16</span><span>13</span></div>
+  <div class="foot"><span>Sources: slide 17</span><span>13</span></div>
 </section>
 
 <!-- 14 · landscape -->
@@ -352,7 +352,7 @@ td b { color: var(--ink); }
       </ul>
     </div>
   </div>
-  <div class="foot"><span>Sources: slide 16</span><span>14</span></div>
+  <div class="foot"><span>Sources: slide 17</span><span>14</span></div>
 </section>
 
 <!-- 15 · run -->
@@ -377,7 +377,23 @@ td b { color: var(--ink); }
   <div class="foot"><span>Code: github.com/Shikari-ai/apni-kalam</span><span>15</span></div>
 </section>
 
-<!-- 16 · sources -->
+<!-- 16 · straight answers -->
+<section class="s">
+  <div class="k">Straight answers</div>
+  <h1>The questions judges ask</h1>
+  <table>
+    <tr><th style="width:27%">Question</th><th>Answer</th></tr>
+    <tr><td><b>Needs an NVIDIA GPU?</b></td><td><b>No.</b> Plain <code>docker compose up</code> is CPU-only on any machine; the GPU file is optional and the server falls back to the CPU by itself. On a CPU: Whisper small for replies and the code (~2 s), turbo for answers (~4.4 s a sentence). The 1.5B Hindi model loads only on a GPU.</td></tr>
+    <tr><td><b>Any audio to the cloud?</b></td><td><b>The product: never</b>, fully offline after the first build. The web preview defaults to Chrome's speech and says so; its <b>Private mode</b> runs the same Whisper model inside the browser on the laptop's GPU (WebGPU), so no audio leaves: 12/12 maths clips right, but ~30 s a sentence on a laptop chip, which is why the product uses a local server.</td></tr>
+    <tr><td><b>Only synthetic tests?</b></td><td>No: <b>418 real recorded human Hindi clips</b> (FLEURS), 8.4% word errors. Full exams run unaided with offline voices at several speeds and noise levels. Real-student trials are next.</td></tr>
+    <tr><td><b>Only "sahi hai"?</b></td><td>No: haan, theek hai, bilkul, yes, ok, likho all save; galat, nahi, no, wrong reject. A reject word always wins.</td></tr>
+    <tr><td><b>Maths?</b></td><td>Yes: spoken maths is written as notation (x² + 2x = 8) and read back in words; 24/25 test sentences right. Diagrams still need a human.</td></tr>
+    <tr><td><b>Just a Whisper wrapper?</b></td><td>The safety is the product: read-back before every save, closed-vocabulary exam codes, guards against invented words, echo gate, one-key turns, maths notation, a hash-sealed answer book with her voice on every line.</td></tr>
+  </table>
+  <div class="foot"><span>Details: README, "How it works"</span><span>16</span></div>
+</section>
+
+<!-- 17 · sources -->
 <section class="s">
   <div class="k">Sources</div>
   <h1 style="font-size:28px;margin-bottom:10px">Every figure in this deck</h1>
@@ -409,7 +425,7 @@ td b { color: var(--ink); }
       <li>Google FLEURS (CC BY 4.0), used for our real-voice test: <a>huggingface.co/datasets/google/fleurs</a></li>
     </ul>
   </div>
-  <div class="foot"><span>Apni Kalam</span><span>16</span></div>
+  <div class="foot"><span>Apni Kalam</span><span>17</span></div>
 </section>
 
 </body>
