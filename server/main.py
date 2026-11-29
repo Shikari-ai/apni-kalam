@@ -116,7 +116,8 @@ def health():
 
 @app.post("/api/stt")
 async def stt(request: Request, lang: str = "hi", mode: str = "answer",
-              prompt: str | None = None, echo: str | None = None):
+              prompt: str | None = None, echo: str | None = None,
+              math: int = 0, ear: str | None = None, math_prompt: int = 1, mprompt: str | None = None):
     if lang not in asr.LANGS:
         return error("bad_lang", 400, detail=f"lang must be one of {asr.LANGS}")
     if mode not in asr.MODES:
@@ -133,7 +134,8 @@ async def stt(request: Request, lang: str = "hi", mode: str = "answer",
         return error("no_audio", 400)
     try:
         codes = [p.get("code") for p in papers_store.all()] if mode == "code" else None
-        return await run_in_threadpool(asr.transcribe, body, lang, mode, prompt, echo, codes)
+        return await run_in_threadpool(asr.transcribe, body, lang, mode, prompt, echo, codes,
+                                       bool(math), ear, bool(math_prompt), mprompt)
     except asr.BadAudio as exc:
         return error("bad_audio", 400, detail=str(exc))
 

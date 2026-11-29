@@ -7,7 +7,7 @@ const params = new URLSearchParams(location.search);
 const DEBUG = params.has('debug') && params.get('debug') !== '0';
 const QUIET = DEBUG && params.get('quiet') === '1';   // debug only: no sound, speech "ends" at once
 
-const SAMPLE_PAPERS = ['science-hi', 'english', 'mixed-hinglish'];   // fallback when there is no /api/papers
+const SAMPLE_PAPERS = ['science-hi', 'english', 'mixed-hinglish', 'maths-hi'];   // fallback when there is no /api/papers
 const TICK_MS = 250;              // how often time goes into the machine
 const CALIBRATE_MS = 3000;        // "teen second chup rahiye"
 const WORK_TICK_MS = 900;         // soft tick while the ear is transcribing
@@ -113,9 +113,11 @@ function questionHint() {
 // The ear. input = the clip from audio.js (or a WAV); mode = answer | reply | command.
 async function transcribe(input, mode, lang, onWait, prompt = '') {
   lang = lang || exam?.lang || 'hi';
-  if (stt) return normalizeStt(await stt.transcribe(input, { lang, mode, onWait, echo: lastSpoken, prompt }));
+  const math = mode === 'answer' && !!exam?.paper?.math;   // maths paper: the server's maths ear (asr.py MATH_PROMPT)
+  if (stt) return normalizeStt(await stt.transcribe(input, { lang, mode, onWait, echo: lastSpoken, prompt, math }));
   const wav = input?.wav || input;
   const q = new URLSearchParams({ lang, mode });
+  if (math) q.set('math', '1');
   if (lastSpoken) q.set('echo', lastSpoken.slice(0, 300));
   if (prompt) q.set('prompt', prompt);
   const until = Date.now() + STT_WAIT_MS;
@@ -531,7 +533,7 @@ function renderEngineInfo(info) {
   if (info) {
     const banner = info.banner;
     $('banner').hidden = !banner;
-    if (banner) $('banner').querySelector('.banner-txt').textContent = banner + '. The offline build (docker compose up) sends nothing anywhere.';
+    if (banner) $('banner').querySelector('.banner-txt').textContent = banner + '. The real Apni Kalam runs fully offline on the exam laptop (docker compose up) and sends nothing anywhere.';
     const s = info.stt, t = info.tts;
     const bits = [
       `Ear: ${esc(s.model || s.kind)}${s.loading ? ' (loading)' : ''}`,
@@ -1436,6 +1438,7 @@ async function onStart(ev, opts = {}) {
     machine = mods.core.createMachine({
       lang: cfg.lang, questions: cfg.paper.questions.slice(), marks: (cfg.paper.marks || []).slice(), minutes: cfg.minutes, extra: cfg.extra, student: exam.student,
       turnMode: cfg.turnMode, holdMs: cfg.holdMs, autoSendMs: cfg.autoSendMs, paperTitle: cfg.paper.title || '',
+      math: !!cfg.paper.math,
     });
     gesture = null;   // timed with this exam's hold time
     applyExamLook(cfg);
@@ -1512,7 +1515,15 @@ function fmtT(t) { const s = Math.max(0, Math.round(Number(t) || 0)); return `${
 
 // Her words, with unsure ones underlined. Unsure indices point into `words` (as lang.markUnsure
 // makes them); when the text splits into the same number of words we show the text itself.
-function lineHTML(line) {
+function lineHTML(line, said = false) {
+  // A maths line: the notation, then her words as she said them (unsure words underlined there)
+  if (line.math) {
+    return `<span class="math" lang="en">${esc(line.math)}</span>`
+      + `<span class="said${said ? '' : ' said-sm'}"><span class="lbl" lang="en">said</span> ${wordsHTML(line)}</span>`;
+  }
+  return wordsHTML(line);
+}
+function wordsHTML(line) {
   const text = String(line.text ?? '');
   const all = line.all_unsure === true;
   const set = new Set(Array.isArray(line.unsure) ? line.unsure : []);
@@ -2301,7 +2312,7 @@ function renderSheet(sh) {
     const name = `${qLabel} line ${k}`;
     const play = `Play ${name}: her sentence${l.reply_clip_id ? ', then her sahi hai' : ''}`;
     return `<li class="line${clips.length ? ' has-clip' : ' noclip'}${l.skipped ? ' skipped' : ''}" data-clip="${esc(l.clip_id || '')}" data-reply="${esc(l.reply_clip_id || '')}" data-name="${esc(name)}">`
-      + `<span class="margin" aria-hidden="true">${unsure ? '?' : ''}</span><span class="ts">[${fmtT(l.t)}]</span><span class="txt">${lineHTML(l)}</span>`
+      + `<span class="margin" aria-hidden="true">${unsure ? '?' : ''}</span><span class="ts">[${fmtT(l.t)}]</span><span class="txt">${lineHTML(l, true)}</span>`
       + (unsure ? '<span class="sr-only">(this line has unsure words)</span>' : '')
       + (clips.length ? `<button type="button" class="play no-print" aria-label="${esc(play)}" data-label="${esc(play)}"><span class="ico i-play" aria-hidden="true"></span></button>` : '')
       + '</li>';

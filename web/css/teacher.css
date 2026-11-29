@@ -269,3 +269,8 @@ html { scroll-padding-bottom: calc(var(--bar-h) + 16px); scroll-padding-top: 16p
 .cc-help { margin: 0; font-size: var(--t-14, 14.5px); line-height: 1.5; color: #E6E3F2; }
 .cc-help b { color: #fff; }
 @media (max-width: 640px) { .code-card { grid-template-columns: 1fr; } .cc-code { font-size: 34px; } }
+
+/* "Maths paper" switch in Paper details */
+.math-check { display: flex; gap: 10px; align-items: flex-start; margin-top: var(--s-3); cursor: pointer; line-height: 1.4; }
+.math-check input { width: 18px; height: 18px; margin-top: 2px; accent-color: var(--marigold); flex: none; }
+.math-check .opt { display: block; font-weight: 500; color: var(--ink-3); font-size: var(--t-13); }

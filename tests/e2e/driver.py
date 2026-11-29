@@ -88,6 +88,20 @@ def has_turn_phrase(text: str, phrases: list[str]) -> bool:
     return bool(text) and any(tn.partial_similarity(p, text) >= TURN_PHRASE_MATCH for p in phrases)
 
 
+def to_notation(texts: list[str]) -> list[str]:
+    """The app's own maths writing (web/math.js toNotation) for each text; numbers become digits."""
+    import subprocess
+    js = ("import('file:///" + (HERE.parents[1] / "web" / "math.js").as_posix() + "').then(m => {"
+          "const t = JSON.parse(require('fs').readFileSync(0, 'utf8'));"
+          "process.stdout.write(JSON.stringify(t.map(x => m.toNotation(x))));})")
+    try:
+        r = subprocess.run(["node", "-e", js], input=json.dumps(texts), capture_output=True, text=True,
+                           encoding="utf-8", timeout=20)
+        return json.loads(r.stdout)
+    except Exception:
+        return texts
+
+
 def sounds_right(said: str, heard: str) -> bool:
     """Would she accept this read-back of what she said? (folded WER or CER small enough)"""
     c = tn.compare(said, heard)
@@ -816,6 +830,10 @@ class Student:
                     continue
                 heard = p.get("text") or ""
                 good = sounds_right(text, heard)
+                if st.get("math"):
+                    # maths paper: she hears the notation read back; right only if it is what she meant
+                    res.setdefault("math_seen", []).append(p.get("math"))
+                    good = " ".join(str(p.get("math") or "").split()) == st["math"]
                 # A Kalam turn command written into her answer: she would not accept that.
                 if good and self.uses_voice and has_turn_phrase(heard, self.all_turn_phrases):
                     good = False
@@ -1247,6 +1265,11 @@ def compute_metrics(stu: Student, sheet: dict) -> dict:
         if src and src.get("sent_at"):
             said = " ".join(x["text"] for x in stu.said if src["start"] - 100 <= x["start"] <= src["sent_at"]) or said
         ssim = tn.similarity(text, said) if src else 0.0
+        if src and psim >= 0.7 and ssim < 0.5:
+            # digits against number words ("144 का वर्गमूल 12 है" for "एक सौ चवालीस का वर्गमूल बारह है"):
+            # compare them as the app writes them (web/math.js), not letter by letter
+            nt, ns = to_notation([text, said])
+            ssim = max(ssim, tn.similarity(nt, ns))
         if psim >= 0.7 and (src is None or ssim < 0.5) and psim > ssim + 0.1:
             hits.append({"heard": text, "prompt_similarity": round(psim, 2), "student_said": src["text"] if src else None,
                          "saved": d.get("clip_id") in saved_clips})

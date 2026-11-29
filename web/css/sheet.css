@@ -315,3 +315,8 @@
   .doc code.hash { background: none; padding: 0; }
   a { color: inherit; text-decoration: none; }
 }
+
+/* Maths papers: the notation, then her words as she said them */
+.doc .line .txt .math { display: block; font-family: "Cambria Math", "STIX Two Math", "Noto Sans Math", Cambria, serif; font-size: 19px; letter-spacing: .01em; color: var(--d-text); }
+.doc .line .txt .said { display: block; margin-top: 2px; font-size: 13px; color: var(--d-muted); }
+.doc .line .txt .said .lbl { text-transform: uppercase; letter-spacing: .08em; font-size: 10.5px; font-weight: 700; margin-right: 4px; }

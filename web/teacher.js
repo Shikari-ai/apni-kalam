@@ -256,6 +256,9 @@ function renumber() {
   refresh(n);
 }
 
+const MATH_TITLE = /गणित|बीजगणित|ज्यामिति|\bmaths?\b|mathematics|algebra|geometry/i;   // as server/papers.py
+let mathTouched = false;
+
 function collect() {
   return {
     title: $('title').value.trim(),
@@ -263,6 +266,7 @@ function collect() {
     minutes: intOrNull($('pminutes').value),
     max_marks: intOrNull($('pmax').value),
     instructions: $('instructions').value.trim(),
+    math: $('pmath').checked,
     questions: rows().map((li) => ({
       text: li.querySelector('.q-text').value.trim(),
       marks: intOrNull(li.querySelector('.q-marks').value),
@@ -537,6 +541,7 @@ function splitPaste() {
     fromPaste(id, true);
   };
   fill('title', r.title, 'title');
+  if (!mathTouched) $('pmath').checked = MATH_TITLE.test($('title').value);   // a pasted "गणित" paper
   fill('pminutes', r.minutes, 'time');
   fill('pmax', r.maxMarks, 'maximum marks');
   fill('instructions', r.instructions, 'instructions');
@@ -761,6 +766,7 @@ function openPaper(p, { asNew = false } = {}) {
   const max = p.max_marks ?? p.maxMarks;
   $('pmax').value = Number.isInteger(max) ? String(max) : '';
   $('instructions').value = p.instructions || '';
+  $('pmath').checked = !!p.math; mathTouched = true;
   autogrow($('instructions'));
   for (const id of ['title', 'pminutes', 'pmax', 'instructions']) fromPaste(id, false);
   $('q-list').innerHTML = '';
@@ -785,6 +791,7 @@ function newPaper() {
   stopListening();
   editingId = null; editingLocal = false; savedAt = null;
   for (const id of ['title', 'pminutes', 'pmax', 'instructions', 'paste']) $(id).value = '';
+  $('pmath').checked = false; mathTouched = false;
   for (const id of ['title', 'pminutes', 'pmax', 'instructions']) fromPaste(id, false);
   $('q-list').innerHTML = '';
   setPasteState('fresh');
@@ -823,7 +830,7 @@ function paperFile(p) {
   const qs = (p.questions || []).map((q, i) => (typeof q === 'string'
     ? { text: q, marks: Number.isInteger(p.marks?.[i]) ? p.marks[i] : null } : q));
   return { format: 'apni-kalam-paper', version: 1, title: p.title, lang: p.lang, minutes: p.minutes ?? null,
-    max_marks: Number.isInteger(p.max_marks) ? p.max_marks : null, instructions: p.instructions || '', questions: qs };
+    max_marks: Number.isInteger(p.max_marks) ? p.max_marks : null, instructions: p.instructions || '', math: !!p.math, questions: qs };
 }
 function download(file) {
   const name = (file.title || 'paper').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 60) || 'paper';
@@ -873,6 +880,9 @@ function init() {
   for (const id of ['title', 'pminutes', 'pmax', 'instructions']) {
     $(id).addEventListener('input', () => { fromPaste(id, false); markDirty(); refresh(); });
   }
+  // A title that says Maths ticks "Maths paper" until the teacher sets it by hand
+  $('title').addEventListener('input', () => { if (!mathTouched) $('pmath').checked = MATH_TITLE.test($('title').value); });
+  $('pmath').addEventListener('change', () => { mathTouched = true; markDirty(); refresh(); });
   $('instructions').addEventListener('input', () => autogrow($('instructions')));
   $('plang').addEventListener('change', () => { setLang($('plang').value); markDirty(); refresh(); });
   $('paper-search').addEventListener('input', renderList);

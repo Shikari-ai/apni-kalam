@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "e2e"))
 import make_clips  # noqa: E402
 
-W, H = 1920, 960
+W, H = 1920, 900
 VOICE = "hi"                      # Piper hi_IN-priyamvada (the virtual student)
 
 PAPER = """विज्ञान — इकाई परीक्षा (कक्षा 10)
@@ -65,14 +65,8 @@ RECORDER = r"""
     try { if (target instanceof AudioDestinationNode && this.context !== mix) prev.call(this, tap(this.context)); } catch (e) { /* never break the app */ }
     return r;
   };
-  // her voice: the microphone stream (fake_mic: no echo, no noise in this recording)
-  const md = navigator.mediaDevices;
-  const gum = md.getUserMedia.bind(md);
-  md.getUserMedia = async (c) => {
-    const s = await gum(c);
-    try { if (!micAdded) { ensureMix(); mix.createMediaStreamSource(s.clone()).connect(mixDest); micAdded = true; } } catch (e) { /* */ }
-    return s;
-  };
+  // Her live voice is not taken from the mic stream (it can drop out when the app reopens the mic):
+  // edit.py lays her clean clips in at the exact times she spoke (take.json events).
   // <audio> playback (her recorded voice on the answer sheet)
   const play = HTMLMediaElement.prototype.play;
   const routed = new WeakSet();
@@ -139,6 +133,16 @@ def main():
                             record_video_dir=str(out), record_video_size={"width": W, "height": H}, locale="en-IN")
         ctx.route("**/__e2e__/**", lambda r: r.fulfill(status=200, body=clips[r.request.url.rsplit("/", 1)[1].split(".")[0]],
                                                        headers={"Content-Type": "audio/wav"}))
+        # The film skips the practice round (core.js option practice: false): no time for it in 3 minutes.
+        core_js = (ROOT / "web" / "core.js").read_text("utf-8").replace("practice: true, //", "practice: false, //", 1)
+        ctx.route("**/core.js", lambda r: r.fulfill(status=200, body=core_js, headers={"Content-Type": "text/javascript; charset=utf-8"}))
+        # Without practice, nothing asks her name, so the invigilator's typed name stays after the code
+        # (the app clears it for the practice round to fill), and the calibration screen does not say "practice".
+        app_js = (ROOT / "web" / "app.js").read_text("utf-8")
+        for a_, b_ in [("$('student').value = '';\n  if ($('roll'))", "if ($('roll'))"), ("const practice = inPractice() || ds === 'CALIBRATING';", "const practice = inPractice();")]:
+            assert a_ in app_js, a_
+            app_js = app_js.replace(a_, b_, 1)
+        ctx.route("**/app.js", lambda r: r.fulfill(status=200, body=app_js, headers={"Content-Type": "text/javascript; charset=utf-8"}))
         ctx.add_init_script(path=str(ROOT / "tests" / "e2e" / "fake_mic.js"))
         ctx.add_init_script(RECORDER)
         pg = ctx.new_page()
@@ -170,9 +174,17 @@ def main():
                 pg.wait_for_timeout(150)
             return False
 
+        synth = {}
+
+        def presynth(texts):
+            for t in texts:
+                if t not in synth:
+                    synth[t] = wav_of(t)
+
         def say(key, text, speed=1.0):
             SPOKEN[key] = text
-            clips[key] = wav_of(text, speed)
+            presynth([text])                       # made before the exam starts: no gap while she "thinks"
+            clips[key] = synth[text]
             r = pg.evaluate("(u) => window.__student.play(u)", f"/__e2e__/{key}.wav")
             return r
 
@@ -188,6 +200,8 @@ def main():
             return False
 
         try:
+            presynth(SCRIPT)
+            say.pre = presynth
             run_scenes(pg, a, mark, state, kalam_quiet, say, hold_space, wait_state)
         except Exception as exc:
             mark("FAILED", error=str(exc)[:300], state=state())
@@ -203,12 +217,19 @@ def main():
         ctx.close()
         b.close()
     Path(video_path).replace(out / "video.webm")
+    sd = out / "student"; sd.mkdir(exist_ok=True)
+    for k, wav in clips.items():
+        (sd / f"{k}.wav").write_bytes(wav)
     meta = {"video_t0": video_t0, "audio_t0": AUDIO_T0[0], "marks": marks, "code": code, "events": events,
             "student_lines": {k: v for k, v in SPOKEN.items()}, "heard": [l for l in logs if "[kalam]" in l][:40]}
     (out / "take.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), "utf-8")
     print("saved", out)
 
 
+STUDENT_NAME = "प्रिया शर्मा"
+A1_SLIP = "प्रकाश संश्लेषण में पौधे रात में भोजन बनाते हैं"
+A1_RIGHT = "प्रकाश संश्लेषण में पौधे सूरज की रोशनी से अपना भोजन बनाते हैं, और ऑक्सीजन छोड़ते हैं"
+SCRIPT = [A1_SLIP, A1_RIGHT, "नहीं, गलत है", "सही है", "कलम, एग्ज़ाम ख़त्म", "हाँ, ख़त्म करो"]
 marks_code = []
 AUDIO_T0 = [0]
 
@@ -233,6 +254,7 @@ def run_scenes(pg, a, mark, state, kalam_quiet, say, hold_space, wait_state):
         code = pg.text_content("#code-value").replace(" ", "").strip()
         marks_code.append(code)
         mark("code", code=code)
+        say.pre([" ".join(DIGITS[int(d)] for d in code)])     # her code, ready before she is asked
         pg.wait_for_timeout(3500)
 
         # The student speaks only after Kalam's "listening" beep, like a real student.
@@ -262,6 +284,7 @@ def run_scenes(pg, a, mark, state, kalam_quiet, say, hold_space, wait_state):
         # ---------------------------------------------------------------- 2. student: home and the exam code
         pg.goto(a.base + "/?home=1")
         pg.wait_for_selector("#home:not([hidden])"); pg.wait_for_function("() => window.__student")
+        pg.evaluate("(n) => { const el = document.getElementById('student'); if (el) el.value = n; }", STUDENT_NAME)
         AUDIO_T0[0] = pg.evaluate("() => window.__rec.start()")      # the teacher page makes no sound
         mark("home")
         pg.wait_for_timeout(2500)
@@ -313,32 +336,15 @@ def run_scenes(pg, a, mark, state, kalam_quiet, say, hold_space, wait_state):
                     hold_space(); LAST[0] = listens(); n0 = n_kalam()
             return False
 
-        # ---------------------------------------------------------------- 3. practice (name, sahi hai, Kalam madad)
-        reply("name", "मेरा नाम प्रिया शर्मा है", r"नाम बोलिए", name="practice")
-        reply("yes1", "सही है", r"सही है या गलत|सही है तो बोलिए")
-        reply("help", "कलम... मदद", r"फिर मदद|बोलिए: कलम, मदद", name="help_said", tries=2)
-
-        # ---------------------------------------------------------------- 4. question 1: answer, read-back, sahi hai, a galat
-        answer("a1", "प्रकाश संश्लेषण में पौधे सूरज की रोशनी से अपना भोजन बनाते हैं", name="answer1")
-        reply("yes2", "सही है", name="yes_a1")
-        answer("a2", "इसमें ऑक्सीजन बनती है", name="answer2")
+        # ---------------------------------------------------------------- 3. question 1: a slip, "galat", the right answer
+        answer("a1", A1_SLIP, name="answer1")
         reply("no1", "नहीं, गलत है", name="galat")
-        answer("a2b", "इसमें पत्तियाँ धूप, पानी और हवा से भोजन बनाती हैं, और ऑक्सीजन छोड़ती हैं")
-        reply("yes3", "सही है")
-        reply("read", "कलम, पढ़ के सुनाओ", name="read_back")
-
-        # ---------------------------------------------------------------- 5. next question with the arrow key, answer
-        wait_listen()
-        mark("arrow")
-        pg.keyboard.press("ArrowRight")
-        LAST[0] = listens()
-        answer("a3", "मानव हृदय में चार कक्ष होते हैं", name="answer_q2")
-        reply("yes4", "सही है")
-        reply("time", "कलम, कितना टाइम बचा", name="time")
+        answer("a1b", A1_RIGHT, name="answer1b")
+        reply("yes1", "सही है", name="yes")
 
         # ---------------------------------------------------------------- 6. finish and the answer book
         reply("fin", "कलम, एग्ज़ाम ख़त्म", name="finish")
-        turn("haan", "हाँ, ख़त्म करो")
+        turn("haan", "हाँ, ख़त्म करो", name="haan")
         try:
             pg.wait_for_selector("#sheet:not([hidden]) .q-block", timeout=12000)
         except Exception:

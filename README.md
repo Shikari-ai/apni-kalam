@@ -12,21 +12,29 @@ reads every sentence back, and nothing is saved until she says *"sahi hai"*. It 
 internet, uses no AI writer and adds, corrects and suggests nothing. Every saved line links
 back to a sealed recording of her own voice.
 
-**Made for written-answer papers:** short answers, long answers and essays in science, social
-science, history, civics and languages. It writes words, not maths: equations, diagrams and
-symbols are outside version one.
+**Made for written-answer papers and for maths.** Short answers, long answers and essays in
+science, social science, history, civics and languages. On a maths paper, spoken maths is
+written as notation: *"एक्स का वर्ग प्लस दो एक्स बराबर आठ"* goes on the answer book as
+**x² + 2x = 8** and is read back to her in words. Diagrams, graphs and constructions still need a
+human scribe.
 
 Built for the Scaler × Wispr Flow **"India Runs on Voice"** hackathon. Every instruction to
 the coding tool was dictated with Wispr Flow (see [BUILD_LOG.md](BUILD_LOG.md)).
+
+**Contents:** [Run it](#run-it) · [Try it in two minutes](#try-it-in-two-minutes) ·
+[How she uses it](#how-she-uses-it-eyes-closed-by-voice) · [How it works](#how-it-works-the-technical-part) ·
+[Why several models](#2-why-one-model-is-not-enough) · [Problems and fixes](#4-the-hard-problems-and-how-each-is-solved) ·
+[Numbers](#5-every-number-in-one-place) · [Code map](#whats-inside) · [Tests](#tests) · [Limits](#limits-honest-list) ·
+[Settings](#settings)
 
 ---
 
 ## Run it
 
 **Try it in the browser first:** **https://apni-kalam.pages.dev/** is an online
-preview (Chrome or Edge). It is the same app without its speech server, so speech goes to
-Chrome's recognition and needs internet, and papers and exams are saved in your browser only.
-The real product below runs fully offline with our own speech models.
+preview (Chrome or Edge, on Windows, Mac or Linux). It is the same app without its speech
+server, so speech goes to Chrome's own recognition and needs internet, and papers and exams are
+saved in your browser only. The real product below runs fully offline with our own speech models.
 (Maintainers: redeploy the preview with
 `npx wrangler pages deploy web --project-name apni-kalam --branch main`.)
 
@@ -53,9 +61,11 @@ Then open **http://localhost:8790** in Chrome or Edge and allow the microphone.
   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up --build
   ```
 
-  Speed on our laptop (RTX 3050 Ti, 4 GB): an answer sentence takes about 0.7 s on the GPU and
-  about 4.4 s on the CPU. A whole exam code takes about 0.5 s to check on the GPU and 2 s on the
-  CPU.
+- **On a Mac:** Docker cannot reach Apple's GPU, so the container runs in CPU mode there. We have
+  not measured an Apple-silicon Mac yet. For a quick look on any laptop, use the browser preview.
+  A native Apple-silicon build (MLX or whisper.cpp with Metal) is on the roadmap.
+
+Speed on our laptop (RTX 3050 Ti, 4 GB) is in [the numbers table](#5-every-number-in-one-place).
 
 ## Try it in two minutes
 
@@ -72,12 +82,13 @@ Then open **http://localhost:8790** in Chrome or Edge and allow the microphone.
    | `472913` | Science, Hindi |
    | `540719` | Science, Hinglish |
    | `315270` | English |
+   | `531974` | **Maths, Hindi** (spoken maths becomes notation) |
 
 4. When the code is right, the exam opens at once: Kalam names the paper, does a short practice
    (it asks her name and writes it on the answer book), then reads question 1.
 5. Answer by speaking. Kalam reads the sentence back: say *"sahi hai"* to save it or *"galat"*
    to say it again.
-6. End with *"Kalam, exam khatam"*. The answer sheet opens, ready to print.
+6. End with *"Kalam, exam khatam"*. The answer sheet opens, ready to print or save as PDF.
 
 Teachers use the tabs at the top:
 
@@ -86,7 +97,7 @@ Teachers use the tabs at the top:
 - **Question papers** (`/teacher.html`): paste a whole paper (numbering and marks are split
   out) or type it. Every paper gets its own 6-digit code to read out in the exam hall. The same
   code works for every student in the room. Question marks can never add up to more than the
-  paper's max marks.
+  paper's max marks. **Maths paper** is ticked by itself when the title says Maths or गणित.
 - **Answer sheets** (`/sheets.html`): every finished exam, with the transcript, the unsure words
   marked, the exam code, and her voice behind every line.
 
@@ -115,8 +126,8 @@ says how to go on.
 Space):
 
 - **Tap** pauses to think. The exam clock keeps running.
-- **Hold** sends the sentence.
-- **Double tap** reads back what she has written for this question, with the time left.
+- **Hold** (1 s by default, 0.6-1.5 s at setup) sends the sentence.
+- **Double tap** (within 400 ms) reads back what she has written for this question, with the time left.
 - A **Kalam command said on its own** goes at once, with no key: *"Kalam, next question"* works the
   moment she stops speaking.
 - **Arrow keys:** → next question, ← previous question, ↑ ↓ Kalam's voice louder or softer.
@@ -125,73 +136,216 @@ Space):
 - A guard reminds her after 8 s of silence and sends after 15 s (set or turn off at setup), so
   exam time is never lost to a forgotten key.
 
-## Why it can be trusted
+**Maths, said the way she would say it to a scribe** (Hindi, English or a mix):
 
-- **Her exact words.** The speech recogniser's text is never rewritten, so there's no AI
-  "improving" her answer. Words the recogniser is unsure of are read back and marked on the
-  printout.
-- **Nothing invented in silence.** A silence filter and hallucination guards drop the phrases
-  Whisper models make up in quiet audio (*"Thank you."*, radio-news lines) before she hears
-  them.
-- **Sealed record.** Every clip of her voice is kept. Every event goes into a hash-chained log
-  (each entry carries the SHA-256 of the one before), so a changed line shows.
-- **Offline.** Nothing leaves the machine, and nobody can feed her answers over the internet.
+| She says | Written |
+|---|---|
+| एक्स, वाई, ए, बी, सी … (or x, y, a, b) | x, y, a, b, c |
+| प्लस · माइनस · गुणा / times · भाग / divided by | + · − · × · ÷ |
+| बराबर / इक्वल्स / equals · बराबर नहीं | = · ≠ |
+| बटा / by / over (*"दो बटा तीन"*) | 2/3 |
+| का वर्ग / स्क्वेयर / squared · का घन / cubed · की घात / to the power | x² · x³ · xⁿ |
+| … का पूरा वर्ग / whole squared (*"ए प्लस बी का पूरा वर्ग"*) | (a + b)² |
+| का वर्गमूल / square root of · घनमूल | √ · ∛ |
+| कोष्ठक खोलो … कोष्ठक बंद / open bracket … close bracket | ( … ) |
+| डिग्री · प्रतिशत · पाई · थीटा · साइन, कॉस, टैन · दशमलव / point | ° · % · π · θ · sin, cos, tan · . |
+| numbers in words or digits (*"एक सौ अस्सी"*) | 180 |
+
+Only the maths changes form. Every other word stays as she said it: *"इसलिए एक्स बराबर पाँच"*
+is written *"इसलिए x = 5"*. One step per line works best.
+
+---
+
+## How it works (the technical part)
+
+### 1. The path of one sentence
+
+```
+her voice
+  │  headset mic picked automatically (a plugged-in headset first)
+  ▼
+web/audio.js        20 ms frames · voice detection against the room's measured noise floor
+                    echo gate: the mic is shut while Kalam speaks (+ tail + output latency)
+                    one-key turns: tap = pause, hold = send (audio cut at key-down)
+  │  16 kHz mono WAV
+  ▼
+POST /api/stt?mode=answer|reply|command|code|digits&lang=hi|en[&math=1]
+  ▼
+server/asr.py       trim the quiet → pick the model for this job → decode
+                    → guards: silence phrases, timing, newsreader lines, loops, echo
+                    → text + every word's confidence
+  ▼
+web/core.js         exam state machine (pure, unit-tested): is it a command or her answer?
+                    maths paper → web/math.js turns it into notation
+                    read-back: "मैंने लिखा: … सही है?"
+                    "sahi hai" → line saved · "galat" → thrown away, she says it again
+  ▼
+server/store.py     her clip + every event in a SHA-256 hash chain
+  ▼
+answer book         her exact words (notation on maths papers), unsure words underlined,
+                    a play button with her own voice behind every line, a verified seal
+```
+
+### 2. Why one model is not enough
+
+A scribe does several different jobs, and each one fails in its own way. Her answers are long
+and free, so accuracy matters most. *"Sahi hai"* and commands are a handful of words that must
+come back instantly. The exam code is six digits where one wrong digit opens the wrong paper.
+Maths is numbers and single letters, exactly what normal dictation drops. So each job gets the
+model, and the settings, that measured best for it:
+
+| Job | Model (all int8, CTranslate2 / faster-whisper) | Why this one | Measured |
+|---|---|---|---|
+| **Hindi and Hinglish answers** (GPU) | [vasista22 Whisper Hindi large-v2](https://huggingface.co/digikar/vasista22-whisper-hindi-large-v2-ct2-int8) | Fine-tuned on Indian Hindi speech; writes clean Devanagari | **8.4%** word errors on real Hindi speech (FLEURS), against 18.2% for turbo and 34.6% for small. About 4-5 s per sentence on our GPU (with the command double-check) |
+| **English answers** | [Whisper large-v3-turbo](https://huggingface.co/Zoont/faster-whisper-large-v3-turbo-int8-ct2) | Best English model that fits a 4 GB laptop GPU; 4 decoder layers, so fast | **7%** word errors on our answer clips, against 20% for small. About 0.7 s per sentence |
+| **Maths answers** (both languages) | turbo + a **maths prompt** + a **loop cutter**, then `web/math.js` | The Hindi model wrote "एक्स" (x) as "एक" (one) and 180 as "एक". Turbo, shown what a maths answer looks like, writes digits and letter names | **24 of 25** maths sentences right in the answer book, against 11 of 25 before. **1.0 s** per line |
+| **Replies and commands** | turbo on the GPU, [Whisper small](https://huggingface.co/Systran/faster-whisper-small) on the CPU; beam 1; a vocabulary prompt | A few words that must come back at once | About **0.17 s** on the GPU |
+| **Command double-check** | the same fast model, a second short pass with the command vocabulary | Catches "Kalam, …" said inside an answer turn | Runs only on answers of 6 s or less, at most 32 tokens |
+| **The exam code** | closed vocabulary: turbo + the Hindi model score each digit (GPU); small (CPU) | Free transcription got 11 of 30 single digits right | Whole code **24/24**, fake codes **0/16**; single digits **95%** GPU, **87%** CPU |
+| **Kalam's voice** | [Piper](https://huggingface.co/rhasspy/piper-voices) `hi_IN-pratham-medium`, `en_US-hfc_male-medium`; espeak-ng fallback; the browser's voice last | Offline, natural Indian Hindi, fast on a CPU | Never needs the internet |
+| **Browser preview only** | Chrome's built-in speech recognition | A static site has no speech server | Needs internet; not used by the real product |
+
+The GPU comes first and everything falls back to the CPU by itself (`ASR_DEVICE=auto`). The
+Hindi model loads only on a GPU; on a CPU, Hindi answers go to turbo.
+
+### 3. Models and ideas we tried and dropped
+
+| Tried | What happened | So now |
+|---|---|---|
+| Vaani Whisper large-v3 (Hindi) | Invented random text in silence | Not used |
+| Hindi-tuned small models (collabora, vasista22 small) | Worse than turbo on our clips | Not used |
+| Free transcription for exam-code digits | 11 of 30 right for the Hindi student voice | Closed vocabulary (below) |
+| Digits 6 (छह) and 8 (आठ) in codes | छह was heard as 4, आठ as 1 | Codes never use 6 or 8 |
+| Turbo for digits on the CPU | 7 s per digit (its encoder is the slow part) | Whisper small on the CPU, about 2 s |
+| The Hindi model for maths | Dropped numbers and letters, 4-5 s a line; 11/25 | Turbo + maths prompt, 24/25 |
+| The Hindi model with the maths prompt | Cut the ends off lines on real recorded clips (4/12) | Turbo + maths prompt (11/12 on the same clips) |
+| A word-list maths prompt | Commas everywhere, prompt words leaking into answers | A prompt of short maths sentences with other numbers |
+| The question text as the prompt on maths papers | Whisper copied its symbols: "एक्स बराबर दो" came back as "x²" | Maths papers always decode with the maths prompt |
+
+### 4. The hard problems, and how each is solved
+
+**a. Whisper invents words in silence** (*"Thank you."*, subtitle credits, radio-news lines).
+- The quiet lead-in and tail are cut before decoding (keeping 0.45 s / 0.4 s), and faster-whisper's
+  Silero voice filter runs inside.
+- A segment is dropped when Whisper itself says it is probably silence (no-speech probability over
+  0.6 with low confidence), when it loops (compression ratio over 2.4), or when it is a known
+  silence phrase.
+- **Timing guard:** a word that starts more than 0.5 s after her voice stopped is dropped. Her voice
+  is the 20 ms frames at least 8 dB above the clip's own noise floor. A second rule catches a
+  sentence crammed into the last instant.
+- The Hindi model sometimes recites All India Radio bulletin lines it learned in training: it runs
+  with a 1 s silence-skip and a newsreader cutter.
+- Maths lines: a **loop cutter** keeps one copy of a word said 3+ times in a row, or of a run that
+  repeats right after itself (*"एक्स एक्स एक्स एक्स"*, a whole formula twice).
+
+**b. Kalam must never hear itself.**
+- **Echo gate:** the mic is shut while Kalam speaks, plus a tail of 300 ms and the speaker's own
+  output latency.
+- The server drops a transcript that only repeats Kalam's last line, or the prompt.
+- A headset is picked first when one is plugged in. Result: 0 echo hits in our end-to-end runs.
+
+**c. A misheard word never goes in silently.**
+- Every sentence is **read back before it is saved**. Nothing is written until she says *"sahi hai"*.
+- A word the model is unsure of (confidence below 0.6) is read back with *"शायद"* in front and
+  printed underlined, with a **?** in the margin.
+- After 3 *"galat"* in a row Kalam offers to write the line marked unsure, so she is never stuck.
+- Her recording stays the answer of record: the examiner can play every line.
+
+**d. A command never ends up inside her answer.**
+- Every command starts with **"Kalam"**, matched by sound as well as spelling (K-L-M, one sound
+  off still counts; *"kal"* and *"kamal"* do not), so a misheard *"कलन"* still works.
+- Short answer turns get a second listen with the command vocabulary.
+- A plain *"agla sawal"* said on its own moves on; nothing else does without *"Kalam"*.
+- Words that are neither a clear command nor clearly hers get a question: *"आंसर में लिखूँ?"*
+
+**e. The exam code, the first thing she does.**
+- She says all six digits in one go. Kalam writes the clip out twice (listening for Hindi, then
+  English) and also scores how well each paper's code on the laptop explains the clip
+  (ctranslate2 `align`: log P(code | audio)).
+- A paper opens only when a transcript is exactly a code on the laptop, or is within 2 digits of
+  the best-scoring code with a probability of at least 0.9. Codes are never guessed from
+  "any 6-digit number".
+- Otherwise she goes one digit per press. Each press is scored as a closed vocabulary: only the
+  eight digits codes use, and *"गलत"* / *"wrong"* to undo. One digit away from exactly one paper's
+  code: Kalam asks for just that digit again.
+
+**f. Maths: spoken maths becomes notation.**
+- On a maths paper (`math: true`, ticked on the teacher page or set by a title with Maths / गणित),
+  answers go to turbo with the maths prompt and the loop cutter.
+- `web/math.js` turns her words into notation. It reads numbers in Hindi and English words
+  (*"एक सौ चवालीस"* = 144), letter names (एक्स, वाई, ए, बी …, plus the spellings the model really
+  produces: य and बाई for y), operators, powers, roots, fractions, brackets, degrees, %, π and
+  sin/cos/tan. A letter counts as a variable only next to other maths, so ordinary Hindi words
+  are never touched.
+- **The read-back is made from what will be written**, turned back into words: "x² + 2x = 8" is
+  read *"एक्स का वर्ग प्लस 2 एक्स बराबर 8"*. If the conversion is wrong, she hears it and says *"galat"*.
+- Questions with symbols are read aloud in words too: *"हल कीजिए: एक्स का वर्ग प्लस 2 एक्स बराबर 8"*.
+- The answer book prints the notation, and under it her words as she said them.
+
+**g. Noisy exam rooms.**
+- A few seconds of quiet at the start measure the room. The noise floor then keeps tracking the
+  quietest 10% of the last 10 s, so a louder room raises it.
+- Speech starts 10 dB above the floor and continues while 6 dB above it. Clicks shorter than
+  250 ms are ignored. Kalam says when the room is too noisy.
+- Still the weakest case: very loud chatter (5 dB SNR babble).
+
+**h. Exam time is never lost.**
+- The exam clock never stops for her thinking pauses, and extra time is counted in.
+- One key does everything (tap, hold, double tap); a forgotten send is reminded at 8 s and sent at 15 s.
+
+**i. A record the examiner can trust.**
+- Every event goes into a hash-chained log: each entry carries the SHA-256 of the one before, so a
+  changed or deleted line shows. Every clip of her voice is kept and checked.
+- The answer book shows the check: *"Log unbroken · Recordings match 16 of 16 · 3 lines written"*.
+- Offline: nothing leaves the machine, and nobody can feed her answers over the internet.
+- Model files are pinned and checked by SHA-256 when the image is built.
+
+**j. Speed on an ordinary laptop.**
+- int8 models fit a 4 GB laptop GPU. With no GPU everything runs on the CPU by itself.
+- The CPU code path uses Whisper small, and its Hindi pass reads only the speech plus a short margin.
+
+### 5. Every number in one place
+
+All measured on our laptop (RTX 3050 Ti 4 GB). Unless it says "real speech", the voices are
+synthetic (Piper and Windows voices), which is the main caveat.
+
+| What | Result |
+|---|---|
+| Real Hindi speech (FLEURS `hi_in`, 418 clips), word error rate | Hindi model **8.4%** (it was trained on FLEURS, so flattering) · turbo 18.2% · small 34.6% |
+| English answers, our clips, word error rate | turbo **7%** · small 20% |
+| Maths, 25 sentences (Hindi, Hinglish, English) | **24/25** right in the answer book with maths mode (11/25 without) · 1.0 s per line. The miss: the whole quadratic formula in one breath |
+| Maths, the same lines recorded through the browser mic in a full exam | turbo + maths prompt **11/12** · Hindi model + maths prompt 4/12 |
+| Whole exam code | **24/24** opened the right paper (GPU and CPU) · **0/16** fake codes opened |
+| One digit per press | GPU **95%** (148/156, 5 asked again, 3 wrong, ~1.7 s) · CPU **87%** (136/156, ~2.5 s) |
+| Time per sentence, GPU | English answer ~0.7 s · maths line ~1.0 s · Hindi answer ~4-5 s · *"sahi hai"* ~0.17 s · whole code ~0.5 s |
+| Time per sentence, CPU | answer ~4.4 s · whole code ~2 s |
+| Echo (Kalam hearing itself) | 0 hits in the end-to-end runs |
 
 ## What's inside
 
 | Part | What it is |
 |---|---|
-| `server/` | FastAPI app. `asr.py`: speech recognition (faster-whisper). `tts.py`: Piper voices with an espeak-ng fallback. `store.py`: sessions, clips, hash-chained log. `papers.py`: question papers and exam codes. `fetch_models.py`: pinned, checksummed model download at build time. |
-| `web/` | Plain HTML, CSS and ES modules, with no build step and no framework. `core.js`: the exam state machine (pure, unit-tested). `audio.js`: mic capture, voice detection, echo gate, devices. `lang.js`: every spoken line plus the command and digit parsers. |
-| `tests/` | Node and pytest unit tests, and the end-to-end "virtual student" (below). |
+| `server/` | FastAPI app. `asr.py`: speech recognition (faster-whisper), model routing, the guards, closed-vocabulary code scoring, the maths ear. `tts.py`: Piper voices with an espeak-ng fallback. `store.py`: sessions, clips, hash-chained log. `papers.py`: question papers, exam codes, the maths flag. `fetch_models.py`: pinned, checksummed model download at build time. |
+| `web/` | Plain HTML, CSS and ES modules, with no build step and no framework. `core.js`: the exam state machine (pure, unit-tested). `audio.js`: mic capture, voice detection, echo gate, devices. `lang.js`: every spoken line plus the command and digit parsers. `math.js`: spoken maths to notation and back to words. `paper.js`: the teacher's paste parser. |
+| `tests/` | Node and pytest unit tests, the end-to-end "virtual student", and the maths benches (`tests/e2e/math_bench.py`, `math_live_eval.py`). |
 | `docs/` | `CONTRACT.md` (API and design contract), one-key spec. |
 
-**Speech models** (all open, run locally):
-
-| Job | Model | Licence |
-|---|---|---|
-| Replies and commands (fast) | [Systran/faster-whisper-small](https://huggingface.co/Systran/faster-whisper-small) | MIT |
-| Answers, English and exam-code digits | [Whisper large-v3-turbo, int8](https://huggingface.co/Zoont/faster-whisper-large-v3-turbo-int8-ct2) | MIT |
-| Hindi and Hinglish answers (GPU build) | [vasista22 Whisper Hindi large-v2, int8](https://huggingface.co/digikar/vasista22-whisper-hindi-large-v2-ct2-int8) | Apache-2.0 |
-| Kalam's voice | [Piper](https://huggingface.co/rhasspy/piper-voices) `hi_IN-pratham-medium`, `en_US-hfc_male-medium` | CC BY-NC-SA 4.0 |
-
-**The exam code** is checked against the codes that exist on the laptop, never against every
-possible number. When she says the whole code, Kalam writes it out twice (once listening for
-Hindi, once for English) and also scores how well each paper's code explains the clip. A paper
-opens only when a transcript is that code, or is within two digits of the best-scoring code.
-Results with four synthetic voices at two speeds:
-
-- **Real codes:** 24 of 24 opened the right paper in one go, on both the GPU and the CPU.
-- **Codes no paper has:** 0 of 16 opened a paper.
-
-If the whole code fails, she goes one digit per press. Each digit is then scored as a closed
-vocabulary: only the eight digits codes use (never 6 or 8, the two most often misheard) and
-*"गलत"* / *"wrong"*. On our fixed test set this gets:
-
-- **GPU:** 148 of 156 single digits right (95%), 5 asked again, 3 wrong, about 1.7 s each.
-- **CPU:** 136 of 156 right (87%), about 2.5 s each.
-
-The test set is Hindi and English synthetic voices at three speeds plus the Windows
-Indian-English voices. Free transcription got 11 of 30 single digits right for the Hindi student
-voice.
-
-## Tests (numbers from our runs)
+## Tests
 
 ```bash
-npm test                                     # 146 front-end tests (node --test)
-python -m pytest tests/test_server.py        # 69 server tests
+npm test                                     # 161 front-end tests (node --test)
+python -m pytest tests/test_server.py        # 72 server tests
 python tests/e2e/run_all.py                  # virtual student: full exams in Chrome
+python tests/e2e/math_bench.py --math        # 25 spoken maths sentences through the speech path
 ```
 
 The **virtual student** is a Playwright harness. It feeds synthetic Hindi and English student
 voices into Chrome's microphone and takes whole exams against the running container: clean
 room, noisy room, Hinglish, long pauses, speech rate, commands, one-key turns, forgotten sends,
-teacher papers. It passes only if the exam finishes with **no human help after Start**. See
-[tests/e2e/README.md](tests/e2e/README.md) and `eval/e2e_report.md`.
-
-On real recorded Hindi speech (Google FLEURS `hi_in`, CC BY 4.0), the word error rate is 8.4%
-with the Hindi model on the GPU. That model was trained on FLEURS too, so this figure is
-flattering. Turbo gets 18.2% and small gets 34.6%.
+teacher papers, a maths paper. It answers every read-back the way a person would (on the maths
+paper she says *"sahi hai"* only when the notation is exactly what she meant). It passes only
+if the exam finishes with **no human help after Start**. See [tests/e2e/README.md](tests/e2e/README.md)
+and `eval/e2e_report.md`.
 
 ## Limits (honest list)
 
@@ -200,7 +354,11 @@ flattering. Turbo gets 18.2% and small gets 34.6%.
 - Most of our testing used synthetic voices. Real students still have to try it.
 - It is a prototype for homework and school unit tests, not yet approved by any exam board.
 - Hindi and English only for now.
-- Words only: maths equations, chemical formulas, diagrams and maps are not supported yet.
+- Maths: equations and expressions said aloud, one step per line. Long formulas said in one
+  breath can fail (they are read back, so she hears it). Diagrams, graphs, geometry constructions,
+  chemical formulas and maps are not supported.
+- Hindi answers take about 4-5 s on our laptop GPU (the accurate Hindi model); CPU-only machines
+  are slower again. No native Apple-silicon build yet.
 - The Piper voices are CC BY-NC-SA (non-commercial). A commercial launch needs other voices.
 
 ## Settings
@@ -211,7 +369,7 @@ All optional. Copy `.env.example` to `.env` to change them.
 |---|---|---|
 | `APP_PORT` | `8790` | Host port |
 | `ASR_MODEL` | `small` | Fast ear for replies and commands |
-| `ASR_ANSWER_MODEL` | `turbo-int8` | Accurate ear for answers (`none` on a very slow machine) |
+| `ASR_ANSWER_MODEL` | `turbo-int8` | Accurate ear for answers and maths (`none` on a very slow machine) |
 | `ASR_HINDI_MODEL` | `hindi-large-v2-vasista22` | Hindi specialist (used only on a GPU) |
 | `ASR_DEVICE` | `auto` | `auto` = GPU if usable, else CPU |
 | `ASR_THREADS` | `8` | CPU threads for recognition |

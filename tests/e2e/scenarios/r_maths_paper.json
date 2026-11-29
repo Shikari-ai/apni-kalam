@@ -1,0 +1,21 @@
+{
+  "id": "r_maths_paper",
+  "title": "Key mode, maths paper (maths-hi): spoken maths becomes notation; she accepts a line only when the notation is exactly what she meant",
+  "setup": {"student": "Priya Sharma", "paper": "maths-hi", "minutes": 30, "extra": 10, "lang": "hi", "turnMode": "key"},
+  "voice": "hi",
+  "room": {"noise": null, "echo_db": -10, "echo_delay_ms": 50},
+  "steps": [
+    {"do": "practice", "name": "मेरा नाम प्रिया शर्मा है", "command": "कलम, मदद", "command_alts": ["कलम, मदद करो"], "expect_cmd": "help"},
+    {"do": "answer", "text": "एक्स का वर्ग प्लस दो एक्स माइनस आठ बराबर शून्य", "math": "x² + 2x − 8 = 0"},
+    {"do": "answer", "text": "कोष्ठक खोलो एक्स प्लस चार कोष्ठक बंद गुणा कोष्ठक खोलो एक्स माइनस दो कोष्ठक बंद बराबर शून्य", "math": "(x + 4) × (x − 2) = 0"},
+    {"do": "answer", "text": "इसलिए एक्स बराबर दो या एक्स बराबर माइनस चार", "math": "इसलिए x = 2 या x = −4"},
+    {"do": "command", "text": "कलम, अगला सवाल", "alts": ["कलम, नेक्स्ट सवाल", "कलम, सवाल दो"], "expect": "next"},
+    {"do": "answer", "text": "ए प्लस बी का पूरा वर्ग बराबर ए का वर्ग प्लस दो ए बी प्लस बी का वर्ग", "math": "(a + b)² = a² + 2ab + b²"},
+    {"do": "command", "text": "कलम, अगला सवाल", "alts": ["कलम, नेक्स्ट सवाल", "कलम, सवाल तीन"], "expect": "next"},
+    {"do": "answer", "text": "एक सौ चवालीस का वर्गमूल बारह है", "math": "√144 12 है"},
+    {"do": "command", "text": "कलम, अगला सवाल", "alts": ["कलम, नेक्स्ट सवाल", "कलम, सवाल चार"], "expect": "next"},
+    {"do": "answer", "text": "तीनों कोणों का योग एक सौ अस्सी डिग्री होता है", "math": "तीनों कोणों का योग 180° होता है"},
+    {"do": "finish", "text": "कलम, एग्ज़ाम ख़त्म", "alts": ["कलम, एग्ज़ाम ख़त्म करो", "कलम, परीक्षा समाप्त"], "expect": "finish", "confirm": "yes"}
+  ],
+  "expect": {"lines_per_q": {"1": 3, "2": 1, "3": 1, "4": 1}, "finished_reason": "student"}
+}

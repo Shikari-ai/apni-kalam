@@ -68,6 +68,16 @@ def _marks(v) -> int | None:
     return int(n)
 
 
+MATH_TITLE = re.compile(r"गणित|बीजगणित|ज्यामिति|\bmaths?\b|mathematics|algebra|geometry", re.I)
+
+
+def is_math(p: dict) -> bool:
+    """A maths paper: the teacher ticked it, or the title says so."""
+    if isinstance(p.get("math"), bool):
+        return p["math"]
+    return bool(MATH_TITLE.search(str(p.get("title") or "")))
+
+
 def clean(raw: dict) -> dict:
     """Validate and normalise a paper from the teacher page. Raises PaperError."""
     if not isinstance(raw, dict):
@@ -122,7 +132,8 @@ def clean(raw: dict) -> dict:
         if sum(m for m in marks if m is not None) > max_marks:
             raise PaperError("marks_over_max")
     return {"title": title, "lang": lang, "questions": questions, "marks": marks,
-            "minutes": minutes, "instructions": instructions, "max_marks": max_marks}
+            "minutes": minutes, "instructions": instructions, "max_marks": max_marks,
+            "math": is_math({"title": title, "math": raw.get("math") if isinstance(raw.get("math"), bool) else None})}
 
 
 def _view(p: dict, pid: str, source: str, updated: int | None = None) -> dict:
@@ -146,7 +157,7 @@ def _view(p: dict, pid: str, source: str, updated: int | None = None) -> dict:
             "max_marks": max_marks,
             "minutes": p.get("minutes") if isinstance(p.get("minutes"), int) else None,
             "instructions": str(p.get("instructions") or ""), "source": source,
-            "code": norm_code(p.get("code")), "updated": updated}
+            "code": norm_code(p.get("code")), "math": is_math(p), "updated": updated}
 
 
 def _slug(title: str) -> str:

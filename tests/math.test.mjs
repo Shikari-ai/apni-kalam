@@ -1,0 +1,72 @@
+// Maths papers: spoken maths -> notation -> words (web/math.js).
+// The inputs are what the speech model really wrote in tests/e2e/math_bench.py (2026-11-30).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { toNotation, mathSpeech, hasMath, speakQuestion } from '../web/math.js';
+
+const N = [
+  ['एक्स का वर्ग प्लस 2 एक्स बराबर 8।', 'x² + 2x = 8'],
+  ['एक्स का वर्ग प्लस दो एक्स बराबर आठ', 'x² + 2x = 8'],
+  ['एक्स स्क्वेयर प्लस 2 एक्स इक्वल्स 8।', 'x² + 2x = 8'],
+  ['x squared plus 2x equals 8.', 'x² + 2x = 8'],
+  ['2 बटा 3 प्लस 1 बटा 3 बराबर 1।', '2/3 + 1/3 = 1'],
+  ['A प्लस B का पूरा वर्ग बराबर A का वर्ग प्लस 2AB प्लस B का वर्ग।', '(a + b)² = a² + 2ab + b²'],
+  ['ए प्लस बी का पूरा वर्ग वराबर एका वर्ग प्लस 2 ए बी प्लस बी का वर्ग।', '(a + b)² = a² + 2ab + b²'],
+  ['A plus b whole squared equals a squared plus 2ab plus b squared.', '(a + b)² = a² + 2ab + b²'],
+  ['एक्स बराबर 2 या एक्स बराबर माइनस 4।', 'x = 2 या x = −4'],
+  ['3 एक्स माइनस 5 बराबर 10।', '3x − 5 = 10'],
+  ['इसलिए एक्स बराबर 5।', 'इसलिए x = 5'],
+  ['25 गुणा 4 बराबर 100।', '25 × 4 = 100'],
+  ['2 की घात 5 बराबर 32।', '2⁵ = 32'],
+  ['य बराबर 2 एक्स प्लस 3।', 'y = 2x + 3'],
+  ['2 एक्स प्लस 3 बाई बराबर 12।', '2x + 3y = 12'],
+  ['कोश्ठक खोलो एक्स प्लस एक कोश्ठक बंद गुणा कोश्ठक खोलो एक्स माइनस एक कोश्ठक बंद।', '(x + 1) × (x − 1)'],
+  ['एक्स का घंड माइनस 8 बराबर 0।', 'x³ − 8 = 0'],
+  ['साइन 30 डिग्री बराबर 1 बता दो।', 'sin 30° = 1/2'],
+  ['त्रिभुज के तीनों कोणों का योग 180 डिग्री होता है।', 'त्रिभुज के तीनों कोणों का योग 180° होता है'],
+  ['एक सौ अस्सी डिग्री', '180°'],
+  ['144 का वर्गमूल 12 है।', '√144 12 है'],
+  ['4 का वर्ग 16 होता है।', '4² 16 होता है'],
+  ['वृत्त का क्षेत्रफल पाई आर का वर्ग होता है।', 'वृत्त का क्षेत्रफल πr² होता है'],
+  ['50 का 20 प्रतिशत 10 होता है।', '50 का 20% 10 होता है'],
+  ['दो दशमलव पाँच गुणा चार बराबर दस', '2.5 × 4 = 10'],
+  ['कोष्ठक खोलो बी का वर्ग माइनस 4 ए सी कोष्ठक बंद का वर्गमूल', '√(b² − 4ac)'],
+  ['The square root of 144 is 12.', '√144 is 12'],
+  ['एक्स की घात एन', 'xⁿ'],
+];
+
+test('spoken maths becomes notation', () => {
+  for (const [said, want] of N) assert.equal(toNotation(said), want, said);
+});
+
+test('plain sentences are left exactly as said', () => {
+  for (const s of ['मुझे दो मिनट और चाहिए', 'प्रकाश संश्लेषण में पौधे भोजन बनाते हैं', 'मेरा नाम प्रिया शर्मा है',
+    'Plants make food from sunlight', 'एक बार फिर से']) {
+    assert.equal(toNotation(s), s);
+    assert.equal(hasMath(toNotation(s)), false, s);
+  }
+});
+
+test('Kalam reads back what was written, in words', () => {
+  assert.equal(mathSpeech('x² + 2x = 8', 'hi'), 'एक्स का वर्ग प्लस 2 एक्स बराबर 8');
+  assert.equal(mathSpeech('(a + b)² = a² + 2ab + b²', 'hi'), 'ए प्लस बी, का पूरा वर्ग बराबर ए का वर्ग प्लस 2 ए बी प्लस बी का वर्ग');
+  assert.equal(mathSpeech('x = −4', 'hi'), 'एक्स बराबर माइनस 4');
+  assert.equal(mathSpeech('√144 12 है', 'hi'), '144 का वर्गमूल 12 है');
+  assert.equal(mathSpeech('√(b² − 4ac)', 'hi'), 'कोष्ठक बी का वर्ग माइनस 4 ए सी कोष्ठक बंद का वर्गमूल');
+  assert.equal(mathSpeech('sin 30° = 1/2', 'hi'), 'साइन 30 डिग्री बराबर 1 बटा 2');
+  assert.equal(mathSpeech('2⁵ = 32', 'hi'), '2 की घात 5 बराबर 32');
+  assert.equal(mathSpeech('x² + 2x = 8', 'en'), 'x squared plus 2 x equals 8');
+  assert.equal(mathSpeech('√144 is 12', 'en'), 'square root of 144 is 12');
+});
+
+test('a wrong conversion is heard in the read-back', () => {
+  // "एक्स" heard as "एक" (one): the read-back says 1, so she can say galat
+  assert.equal(mathSpeech(toNotation('एक का वर्ग प्लस दो एक बराबर आठ'), 'hi'), '1 का वर्ग प्लस 2 1 बराबर 8');
+});
+
+test('maths questions are read aloud in words', () => {
+  assert.equal(speakQuestion('हल कीजिए: x² + 5x + 6 = 0', 'hi'), 'हल कीजिए: एक्स का वर्ग प्लस 5 एक्स प्लस 6 बराबर 0');
+  assert.equal(speakQuestion('(a + b)² का विस्तार लिखिए।', 'hi'), 'ए प्लस बी, का पूरा वर्ग का विस्तार लिखिए।');
+  assert.equal(speakQuestion('√196 का मान क्या है?', 'hi'), '196 का वर्गमूल का मान क्या है?');
+  assert.equal(speakQuestion('प्रकाश संश्लेषण क्या है?', 'hi'), 'प्रकाश संश्लेषण क्या है?');
+});

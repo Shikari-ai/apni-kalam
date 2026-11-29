@@ -121,7 +121,7 @@ td b { color: var(--ink); }
       <h2>First users</h2>
       <ul>
         <li><b>Blind and low-vision students</b> with clear speech, Class 6 to college, in Hindi, English or Hinglish.</li>
-        <li><b>Written-answer papers</b>: science, social science, history, civics, languages. Words only; maths equations and diagrams come later.</li>
+        <li><b>Written-answer papers</b> (science, social science, history, civics, languages) <b>and maths</b>: spoken maths is written as notation. Diagrams and constructions still need a human scribe.</li>
         <li>Later: students who cannot write by hand (hand or locomotor disability, some dyslexia), after an accuracy check.</li>
         <li>Also helped: the junior students and relatives pulled out of their own studies to be scribes.</li>
       </ul>
@@ -210,13 +210,14 @@ td b { color: var(--ink); }
         <li><b>Teacher paper builder</b>: paste a whole paper; numbering and marks are split out automatically; listen to any question exactly as the student will hear it.</li>
         <li><b>The exam</b>: questions read aloud, read-back before every save, voice commands, one-key turns, extra time counted in "time left".</li>
         <li><b>Answer book</b>: printable, with per-question marks boxes, unsure words underlined, her voice on every line, a verification stamp and an audit appendix.</li>
+        <li><b>Maths papers</b>: "एक्स का वर्ग प्लस दो एक्स बराबर आठ" is written <b>x² + 2x = 8</b> and read back to her in words, so a wrong conversion is heard.</li>
         <li><b>Setup</b>: microphone and headphone pickers, high-contrast exam colours and text sizes, auto-send timing.</li>
       </ul>
     </div>
     <div>
       <div class="card" style="margin-bottom:16px">
         <h2>Speech, all on the device</h2>
-        <p>Whisper models through faster-whisper: <b>small</b> for quick yes/no and commands, <b>large-v3-turbo</b> for English answers and exam-code digits, and a <b>Hindi-tuned large-v2</b> (vasista22) for Hindi and Hinglish answers on a GPU. Piper voices speak for Kalam.</p>
+        <p>Each job gets the model that measured best. <b>Hindi-tuned large-v2</b> (vasista22) for Hindi and Hinglish answers (8.4% word errors vs 18.2% for turbo). <b>large-v3-turbo</b> for English answers, the exam code and, with a maths prompt, maths (24/25 vs 11/25). <b>small</b> for yes/no and commands on a CPU. All int8, on a 4 GB laptop GPU or the CPU. Piper voices speak for Kalam.</p>
       </div>
       <div class="card">
         <h2>Guards against invented words</h2>
@@ -255,9 +256,10 @@ td b { color: var(--ink); }
     <tr><th style="width:30%">Test</th><th style="width:22%">Result</th><th>What it means</th></tr>
     <tr><td><b>Virtual student</b>: whole exams in Chrome, fed synthetic Hindi and English student voices</td><td><b>15 of 16 passed</b>, unaided</td><td>Clean room, noisy room, Hinglish, long pauses, fast and slow speech, commands, one-key turns, forgotten sends, a teacher's paper. A pass means no human help after Start. The miss: a command in the loudest room with one-key confirm.</td></tr>
     <tr><td><b>Spoken exam code</b>, whole code in one go (4 voices, 2 speeds)</td><td><b>24/24 right paper</b>, 0 wrong; 0/16 fake codes opened</td><td>Checked only against codes on the laptop. One press, about 0.5 s on GPU, 2 s on CPU. Fallback, one digit per press: 148/156 right (95%), with codes that skip the hard 6 and 8.</td></tr>
+    <tr><td><b>Maths</b>, 25 spoken sentences (Hindi, Hinglish, English)</td><td><b>24/25</b> right notation</td><td>11/25 before maths mode; 1.0 s per line. A whole maths exam ran with no human help. The miss: the full quadratic formula in one breath.</td></tr>
     <tr><td><b>Real recorded Hindi</b>, Google FLEURS hi_in (100 clips)</td><td><b>8.4%</b> word errors</td><td>Hindi model on GPU (trained on FLEURS too, so flattering); turbo 18.2%, small 34.6%. The read-back exists because about 1 word in 10 is still wrong for good Hindi models.</td></tr>
-    <tr><td><b>Unit tests</b></td><td><b>146 + 69 pass</b></td><td>Exam state machine, parsers, audio pipeline (front end); API, papers, codes, sealed log (server).</td></tr>
-    <tr><td><b>Speed</b> (RTX 3050 Ti laptop)</td><td>0.7 s GPU · 4.4 s CPU</td><td>Per answer sentence. The whole exam code: about 0.5 s on the GPU, 2 s on the CPU.</td></tr>
+    <tr><td><b>Unit tests</b></td><td><b>161 + 72 pass</b></td><td>Exam state machine, parsers, maths notation, audio pipeline (front end); API, papers, codes, sealed log (server).</td></tr>
+    <tr><td><b>Speed</b> (RTX 3050 Ti laptop)</td><td>GPU: 0.7 s English · 1.0 s maths · 4-5 s Hindi<br>CPU: 4.4 s</td><td>Per answer sentence. The whole exam code: about 0.5 s on the GPU, 2 s on the CPU. No GPU needed: it falls back to the CPU by itself.</td></tr>
   </table>
   <p class="small">Honest gap: almost all testing so far used synthetic voices. Real students have to try it next (see the launch plan).</p>
   <div class="foot"><span>Reports: eval/e2e_report.md, eval/digit_lab in the repo</span><span>9</span></div>
@@ -290,6 +292,7 @@ td b { color: var(--ink); }
     <tr><td><b>Invented text</b> (Whisper "hallucinations" in silence)</td><td>Silence trimming, a hallucination filter and a timing guard drop words placed after her voice stopped; an echo gate keeps Kalam's own voice out (0 echo hits in our runs). She still hears every line before it is written.</td></tr>
     <tr><td><b>Exam-room noise</b> and other voices</td><td>Headset mic picked automatically; voice detection re-adjusts when the room gets louder. Very loud babble is still the weakest case.</td></tr>
     <tr><td><b>Board acceptance</b>: no board rule yet allows speech-to-text.</td><td>Start where no approval is needed (homework, school unit tests), collect pilot evidence, then take it to boards and to DEPwD's "digital system" process.</td></tr>
+    <tr><td><b>No NVIDIA GPU</b> (an old school PC, a MacBook)</td><td>Runs on the CPU by itself, about 4.4 s a sentence on our laptop, still faster than a scribe writing it. Next: speech inside the browser on the laptop's own GPU (WebGPU), offline after the first load, Macs included.</td></tr>
     <tr><td><b>Cheating fears</b></td><td>Offline, no AI writer, an invigilator present, every word recorded and hash-sealed.</td></tr>
   </table>
   <div class="foot"><span>Sources: slide 16</span><span>11</span></div>
@@ -361,7 +364,8 @@ td b { color: var(--ink); }
       <div class="card" style="font-family: ui-monospace, Consolas, monospace; font-size: 20px; margin-bottom: 16px; color: var(--ink)">docker compose up --build<br><span style="font-size:15px;color:var(--ink3)"># then open http://localhost:8790</span></div>
       <ul>
         <li>No keys, no accounts, no internet after the first build.</li>
-        <li>Press <b>I am a student</b>, press once more and say a sample code: <b>472913</b> (Science, Hindi), <b>540719</b> (Hinglish), <b>315270</b> (English). Typing the digits works too.</li>
+        <li>Press <b>I am a student</b>, press once more and say a sample code: <b>472913</b> (Science, Hindi), <b>540719</b> (Hinglish), <b>315270</b> (English), <b>531974</b> (Maths). Typing the digits works too.</li>
+        <li>No install? <b>apni-kalam.pages.dev</b> is a web preview of the same flow using Chrome's free built-in speech. The product itself never sends audio anywhere.</li>
         <li>Teachers: <b>Question papers</b> tab to paste a paper and get its code; <b>Answer sheets</b> to see every finished exam.</li>
       </ul>
     </div>

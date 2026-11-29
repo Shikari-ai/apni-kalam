@@ -152,6 +152,15 @@ Space). Then she tries one command, **"कलम, मदद"** / **"Kalam, help"
 4. She can add more sentences to the same answer. When the answer is complete she says
    **"कलम, अगला सवाल"** (or just **"अगला सवाल"** / **"next question"**).
 
+**On a maths paper** (the teacher ticks *Maths paper*; a title with Maths or गणित ticks it by
+itself), she says the maths the way she would say it to a scribe, one step per line:
+*"एक्स का वर्ग प्लस दो एक्स बराबर आठ"*. Kalam writes **x² + 2x = 8**, and reads back what it wrote,
+in words. Words it understands: letter names (एक्स, वाई, ए, बी …), प्लस, माइनस, गुणा, भाग, बटा
+(fraction), बराबर, का वर्ग, का घन, की घात, का पूरा वर्ग, का वर्गमूल, कोष्ठक खोलो … कोष्ठक बंद,
+डिग्री, प्रतिशत, पाई, साइन / कॉस / टैन, दशमलव, and the same in English ("x squared plus two x
+equals eight"). The answer sheet prints the notation and, under it, her words as she said them.
+Sample maths paper code: **531974**.
+
 ### 6.4 Voice commands (start with "Kalam")
 
 | To | Say |

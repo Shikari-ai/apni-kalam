@@ -38,6 +38,7 @@
 // Replies (CONFIRMING, CONFIRM_ACTION) and the practice round auto-end in both modes.
 
 import { t, parseReply, parseCommand, bareCommand, markUnsure, spokenWithMarks, fmtTime, TURN_COMMANDS, nameFromSpeech } from './lang.js';
+import { toNotation, mathSpeech, hasMath, speakQuestion } from './math.js';
 
 export { fmtTime };
 
@@ -59,6 +60,7 @@ export const DEFAULTS = Object.freeze({
   minutes: 60,
   extra: 0,
   practice: true, // false skips the practice round
+  math: false, // a maths paper: answers become notation (web/math.js), read back in words
   unsureThreshold: 0.6, // word probability below this gets "shayad"
   replySilenceMs: 8000, // CONFIRMING: this much silence counts as an unclear reply
   actionSilenceMs: 16000, // CONFIRM_ACTION: this much silence = "kuch nahi badla"
@@ -171,6 +173,7 @@ export function createMachine(config = {}) {
   const linesOf = (q) => S.lines.filter((l) => l.q === q);
 
   function spokenOf(l) {
+    if (l.math) return `${l.all_unsure || l.unsure?.length ? `${marker()} ` : ''}${mathSpeech(l.math, S.lang)}`;   // what is written, in words
     // A line written "marked unsure" as a whole gets one marker in front.
     if (l.all_unsure) return `${marker()} ${l.text}`;
     return spokenWithMarks(l.text, l.words, l.unsure, marker());
@@ -423,11 +426,12 @@ export function createMachine(config = {}) {
 
   function questionLine() {
     const m = S.marks[S.q - 1];
+    const q = cfg.math ? speakQuestion(S.questions[S.q - 1], S.lang) : S.questions[S.q - 1];   // "x²" said "एक्स का वर्ग"
     if (m != null) {
-      return line('question_marks', { n: S.q, total: S.total, q: S.questions[S.q - 1], marks: m,
+      return line('question_marks', { n: S.q, total: S.total, q, marks: m,
         markWord: m === 1 ? 'mark' : 'marks' });
     }
-    return line('question', { n: S.q, total: S.total, q: S.questions[S.q - 1] });
+    return line('question', { n: S.q, total: S.total, q });
   }
 
   function countLine(q) {
@@ -462,7 +466,8 @@ export function createMachine(config = {}) {
 
   function readbackLine() {
     const p = S.pending;
-    const text = trimEnd(spokenWithMarks(p.text, p.words, p.unsure, marker()));
+    // A maths line is read back from what will be WRITTEN (the notation), so a wrong conversion is heard.
+    const text = p.math ? trimEnd(spokenOf(p)) : trimEnd(spokenWithMarks(p.text, p.words, p.unsure, marker()));
     return line(p.practice ? 'practice_readback' : 'readback', { text });
   }
 
@@ -489,8 +494,18 @@ export function createMachine(config = {}) {
   }
 
   function setPending(u, practice = false) {
-    const unsure = u.unsure ?? markUnsure(u.text, u.words, cfg.unsureThreshold).unsureIdx;
+    let unsure = u.unsure ?? markUnsure(u.text, u.words, cfg.unsureThreshold).unsureIdx;
+    if (cfg.math && Array.isArray(u.words)) {
+      // On maths papers a digit's low confidence is the model choosing between "2" and "दो", not
+      // doubt about the number: she hears every digit in the read-back anyway. (A "?" on every
+      // maths line in the r_maths_paper answer book, 2026-11-30.)
+      unsure = unsure.filter((i) => !/^\d+(?:[.,]\d+)?[।.,?]?$/.test(String(u.words[i]?.w ?? u.words[i]?.word ?? '').trim()));
+    }
     S.pending = { q: S.q, text: u.text, words: u.words, unsure, clipId: u.clipId, tries: 0, practice, t: examT() };
+    if (cfg.math && !practice) {
+      const m = toNotation(u.text);
+      if (m && hasMath(m) && m !== u.text.trim()) S.pending.math = m;
+    }
   }
 
   // ---- timer --------------------------------------------------------------
@@ -710,6 +725,7 @@ export function createMachine(config = {}) {
       reply_clip_id: replyClipId ?? null,
       t: examT(),
       said_t: p.t,
+      ...(p.math ? { math: p.math } : {}),   // the notation; `text` stays her exact words
       ...extra,
     };
     S.lines.push(saved);
@@ -769,7 +785,7 @@ export function createMachine(config = {}) {
   function skipPending(u) {
     const p = S.pending;
     const text = t('skip_text', S.lang, { time: fmtTime(examT()) });
-    saveLine({ ...p, text, words: [], unsure: [] }, u.clipId, { skipped: true, heard: p.text }, [line('skipped')]);
+    saveLine({ ...p, text, words: [], unsure: [], math: undefined }, u.clipId, { skipped: true, heard: p.text }, [line('skipped')]);
   }
 
   function onReply(u) {

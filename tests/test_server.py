@@ -344,7 +344,7 @@ def test_index_and_papers(client):
     assert isinstance(papers, list)
     for p in papers:
         assert set(p) == {"id", "title", "lang", "questions", "marks", "total_marks", "max_marks", "minutes",
-                          "instructions", "source", "code", "updated"}
+                          "instructions", "source", "code", "math", "updated"}
         assert all(isinstance(q, str) for q in p["questions"]) and len(p["marks"]) == len(p["questions"])
     assert client.get("/api/nope").json() == {"error": "not_found"}
 
@@ -888,3 +888,31 @@ def test_student_mode_name_comes_from_her_voice(client):
                                                "extra": 0, "lang": "hi"}).json()["id"]
     client.post(f"/api/sessions/{sid2}/events", json={"type": "student_name", "data": {"name": "मीना"}})
     assert client.get(f"/api/sessions/{sid2}").json()["session"]["student"] == "Meena Kumari"
+
+
+# ---- maths papers (2026-11-30) --------------------------------------------------------
+
+def test_maths_paper_flag_from_title_or_teacher(client):
+    q = [{"text": "हल कीजिए: x² + 2x = 8", "marks": 3}]
+    by_title = client.post("/api/papers", json={"title": "गणित, इकाई परीक्षा", "lang": "hi", "questions": q}).json()["id"]
+    ticked = client.post("/api/papers", json={"title": "Unit Test 4", "lang": "hi", "questions": q, "math": True}).json()["id"]
+    unticked = client.post("/api/papers", json={"title": "Maths Unit Test", "lang": "en", "questions": q, "math": False}).json()["id"]
+    plain = client.post("/api/papers", json={"title": "Science Unit Test", "lang": "hi", "questions": q}).json()["id"]
+    got = {p["id"]: p["math"] for p in client.get("/api/papers").json()}
+    assert got[by_title] is True and got[ticked] is True
+    assert got[unticked] is False, "the teacher's choice wins over the title"
+    assert got[plain] is False
+    assert all(p["math"] is False for p in client.get("/api/papers").json() if p["source"] == "sample" and p["id"] != "maths-hi")
+
+
+def test_cut_loops_keeps_one_copy():
+    from server.asr import cut_loops
+    seg = lambda t: [{"text": t, "words": [], "n_tokens": 5}]
+    out, cut = cut_loops(seg("एक्स स्क्वेयर प्लस 2 एक्स एक्स एक्स एक्स एक्स एक्स"))
+    assert out[0]["text"] == "एक्स स्क्वेयर प्लस 2 एक्स" and cut
+    a = "एक्स बराबर माइनस बी प्लस माइनस बी का वर्ग"
+    out, cut = cut_loops(seg(f"{a} {a.replace('बी', 'बी')}"))
+    assert out[0]["text"] == a
+    for keep in ["x प्लस x प्लस 2", "2 बटा 3 प्लस 1 बटा 3 बराबर 1", "दो दो चार"]:
+        out, cut = cut_loops(seg(keep))
+        assert out[0]["text"] == keep and not cut

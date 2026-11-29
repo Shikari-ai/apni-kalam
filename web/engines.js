@@ -177,7 +177,7 @@ function applyNoServer(err) {
   if (SR) {
     Object.assign(engineInfo.stt, { kind: 'browser', ready: true, loading: false, model: 'Web Speech API', error: null });
     engineInfo.online = true;
-    engineInfo.banner = 'Online demo: audio goes to Google';
+    engineInfo.banner = 'Web preview: speech by Chrome’s built-in recognition (Google, free, no account)';
   } else {
     Object.assign(engineInfo.stt, {
       kind: 'none', ready: false, loading: false, model: null,
@@ -493,6 +493,7 @@ export async function serverTranscribe(wav, o = {}) {
   const timeoutMs = o.timeoutMs ?? Math.max(90000, wavDuration(wav) * 3000);
   const qs = new URLSearchParams({ lang, mode });
   if (prompt) qs.set('prompt', prompt);
+  if (o.math) qs.set('math', '1');            // a maths paper (server: turbo + maths vocabulary)
   // The app's own last spoken line: the server drops a transcript that only repeats it (echo).
   if (o.echo) qs.set('echo', String(o.echo).slice(0, 300));
   const url = api('/api/stt') + '?' + qs.toString();

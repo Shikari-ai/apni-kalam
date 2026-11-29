@@ -69,6 +69,18 @@ VOCAB_PROMPT = {
 }
 
 
+# Maths papers (math=1): numbers and single letters are what plain dictation drops ("एक्स"
+# came back as "एक", 180 as "एक"). The prompt shows the model what a maths answer looks like:
+# digits for numbers, the letter names, the operator words.
+MATH_PROMPT = {
+    "hi": ("एक्स का वर्ग माइनस 3 एक्स बराबर 10। वाई बराबर 4 एक्स प्लस 7। एक्स स्क्वेयर प्लस 5 एक्स इक्वल्स 6। "
+           "पी प्लस क्यू का पूरा वर्ग। 81 का वर्गमूल 9 है। 90 डिग्री। 3 बटा 4। 12 गुणा 6 बराबर 72। 3 की घात 4।"),
+    "en": ("x squared minus 3x equals 10. y equals 4x plus 7. p plus q whole squared. "
+           "The square root of 81 is 9. 90 degrees. 3 by 4. 12 times 6 equals 72."),
+}
+EARS = ("big", "hindi", "small")   # math_bench / experiments: force one model (?ear=)
+
+
 class BadAudio(ValueError):
     pass
 
@@ -883,8 +895,47 @@ def score_code(speech: np.ndarray, lang: str, codes) -> dict:
             "code_ms": int((time.perf_counter() - t0) * 1000)}
 
 
+def cut_loops(segs: list[dict]) -> tuple[list[dict], str]:
+    """Maths dictation loops more than prose ("एक्स एक्स एक्स एक्स", or a whole formula twice).
+    Cut a word said 3+ times in a row back to one, and a run of 3+ words that comes again right
+    after itself back to one copy. Works on the joined words; the result is one segment."""
+    words = [w for s in segs for w in s["words"]] if all(s["words"] for s in segs) else None
+    toks = [w["w"] for w in words] if words else " ".join(s["text"].strip() for s in segs).split()
+    num = {"शून्य": "0", "एक": "1", "दो": "2", "तीन": "3", "चार": "4", "पाँच": "5", "पांच": "5", "छह": "6",
+           "सात": "7", "आठ": "8", "नौ": "9", "दस": "10"}     # "4" and "चार" in two copies of one loop
+    norm = [num.get(t, t) for t in (re.sub(r"[।.,?!]", "", t) for t in toks)]
+    keep = list(range(len(toks)))
+    changed = True
+    while changed:
+        changed = False
+        n = [norm[i] for i in keep]
+        for size in range(max(1, len(n) // 2), 0, -1):          # longest repeat first
+            for st in range(0, len(n) - 2 * size + 1):
+                if n[st:st + size] == n[st + size:st + 2 * size] and (size >= 3 or (size == 1 and st + 2 < len(n) and n[st + 2] == n[st])):
+                    # size 1: only a word said 3+ times; size 2: never (e.g. "x plus x plus" is fine)
+                    run_end = st + size
+                    while n[run_end:run_end + size] == n[st:st + size]:
+                        run_end += size
+                    keep = keep[:st + size] + keep[run_end:]
+                    changed = True
+                    break
+            if changed:
+                break
+    if len(keep) == len(toks):
+        return segs, ""
+    cut = " ".join(toks[i] for i in range(len(toks)) if i not in set(keep))
+    text = " ".join(toks[i] for i in keep)
+    first = dict(segs[0])
+    first["text"] = text
+    first["words"] = [words[i] for i in keep] if words else []
+    first["n_tokens"] = sum(max(1, s["n_tokens"]) for s in segs)
+    return [first], cut
+
+
 def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
-               prompt: str | None = None, echo: str | None = None, codes=None) -> dict:
+               prompt: str | None = None, echo: str | None = None, codes=None,
+               math: bool = False, ear: str | None = None, math_prompt: bool = True,
+               mprompt: str | None = None) -> dict:
     """WAV bytes -> the /api/stt response (see docs/CONTRACT.md)."""
     t0 = time.perf_counter()
     if lang not in LANGS:
@@ -915,6 +966,13 @@ def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
     # expect fixes most mishearings ("कोलम लेक्स्ट सबाल" -> "कलम, नेक्स्ट सवाल"). This
     # vocabulary prompt is ours, so it must not count as "she only repeated the prompt".
     vocab = VOCAB_PROMPT.get(mode, {}).get(lang) if prompt is None else None
+    # Maths papers decode with the maths prompt, never with the client's prompt: the app sends the
+    # question ("हल कीजिए: x² + 2x = 8") and Whisper copied its symbols into her answer ("एक्स
+    # बराबर दो" came back as "x²"; live e2e r_maths_paper, 2026-11-30). The question still serves
+    # the echo check (judge) below.
+    maths_decode = math and mode == "answer" and math_prompt
+    if maths_decode:
+        vocab = (mprompt or "").strip()[:MAX_PROMPT_CHARS] or MATH_PROMPT.get(lang)   # mprompt: math_bench experiments
 
     # Cut the quiet lead-in/tail first: empty audio is where Whisper invents words.
     speech = trim_silence(audio)
@@ -966,12 +1024,14 @@ def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
     on_gpu = big is not None and _state.answer_device == "cuda"
     main_model = big if (big is not None and (on_gpu or mode == "answer")) else model
     # Hindi/Hinglish answers: the Hindi specialist when it is loaded (English papers never).
-    if mode == "answer" and lang == "hi" and _state.hindi_model is not None:
+    if mode == "answer" and lang == "hi" and _state.hindi_model is not None and not math:
         main_model = _state.hindi_model
+    if ear in EARS:
+        main_model = {"big": big, "hindi": _state.hindi_model, "small": _state.model}[ear] or main_model
     # the command double-check is a short command-vocabulary pass: the quickest model does it
     model = big if on_gpu else model
     with _run_lock:
-        segs = run(prompt or vocab, BEAM[mode], main_model)
+        segs = run(vocab if maths_decode else (prompt or vocab), BEAM[mode], main_model)
         if main_model is _state.hindi_model and main_model is not None:
             segs, cut = strip_bulletin(segs)
             if cut:
@@ -997,6 +1057,12 @@ def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
         out["late_words_removed"] = late
         log.info("STT removed late words (voice stopped at %.2f s of %.2f s): %r",
                  v_end, len(speech) / SAMPLE_RATE, late)
+
+    if math:
+        segs, looped = cut_loops(segs)
+        if looped:
+            out["loop_removed"] = looped
+            log.info("STT removed a repeat loop: %r", looped)
 
     nsp = max((s["no_speech_prob"] for s in segs), default=0.0)
     kept, reason = judge(segs, prompt=prompt, echo=echo)

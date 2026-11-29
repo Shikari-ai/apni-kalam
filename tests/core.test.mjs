@@ -1741,3 +1741,46 @@ test('the student hears which paper it is before practice; her confirmed name is
   const fx3 = h3.send({ type: 'calibrated', floorDb: -50 });
   assert.match(fx3.map((e) => e.text || '').join(' '), /Today's paper: Science\. 3 questions\. Time: 45 minutes\./);
 });
+
+// ===========================================================================
+// Maths papers (web/math.js inside the machine)
+// ===========================================================================
+test('maths paper: the answer is written as notation and read back in words', () => {
+  const h = boot({ questions: ['हल कीजिए: x² + 2x = 8', '(a + b)² का विस्तार लिखिए।'], math: true });
+  let fx = h.say('एक्स का वर्ग प्लस 2 एक्स बराबर 8');
+  assert.equal(h.s.pending.math, 'x² + 2x = 8');
+  assert.equal(h.s.pending.text, 'एक्स का वर्ग प्लस 2 एक्स बराबर 8', 'her exact words are kept');
+  assert.match(spoken(fx), /मैंने लिखा: एक्स का वर्ग प्लस 2 एक्स बराबर 8। सही है\?/);
+  h.say('सही है');
+  const l = h.s.lines[0];
+  assert.equal(l.math, 'x² + 2x = 8');
+  assert.equal(l.text, 'एक्स का वर्ग प्लस 2 एक्स बराबर 8');
+  assert.equal(h.logs('line_saved')[0].math, 'x² + 2x = 8', 'the notation is in the session log');
+  fx = h.say('कलम, पढ़ के सुनाओ');
+  assert.match(spoken(fx), /एक्स का वर्ग प्लस 2 एक्स बराबर 8/, 'read-back of the answer says the notation in words');
+});
+
+test('maths paper: questions are read aloud in words, plain answers stay plain', () => {
+  const h = boot({ questions: ['हल कीजिए: x² + 2x = 8', '(a + b)² का विस्तार लिखिए।'], math: true });
+  let fx = h.say('कलम, सवाल दोबारा');
+  assert.match(spoken(fx), /हल कीजिए: एक्स का वर्ग प्लस 2 एक्स बराबर 8/);
+  assert.doesNotMatch(spoken(fx), /x²/);
+  h.say('दोनों तरफ़ से आठ घटाते हैं');
+  assert.equal(h.s.pending.math, undefined, 'a sentence with no maths is not converted');
+});
+
+test('not a maths paper: nothing is converted', () => {
+  const h = boot({ questions: Q });
+  h.say('एक्स का वर्ग प्लस 2 एक्स बराबर 8');
+  assert.equal(h.s.pending.math, undefined);
+});
+
+test('maths paper: a low-confidence digit is not marked unsure, a low-confidence word still is', () => {
+  const h = boot({ questions: ['हल कीजिए: x² + 2x = 8'], math: true });
+  // words: एक्स(0) का(1) वर्ग(2) प्लस(3) 2(4) एक्स(5) बराबर(6) 8(7); 2, 8 and बराबर heard with low confidence
+  h.say('एक्स का वर्ग प्लस 2 एक्स बराबर 8', [4, 6, 7]);
+  assert.deepEqual(h.s.pending.unsure, [6]);
+  const plain = boot({ questions: Q });
+  plain.say('पानी 100 डिग्री पर उबलता है', [1]);
+  assert.deepEqual(plain.s.pending.unsure, [1], 'other papers keep every unsure mark');
+});
