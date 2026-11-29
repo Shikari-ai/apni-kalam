@@ -104,7 +104,7 @@ td b { color: var(--ink); }
       </div>
     </div>
   </div>
-  <div class="foot"><span>Sources: slide 17</span><span>2</span></div>
+  <div class="foot"><span>Sources: slide 18</span><span>2</span></div>
 </section>
 
 <!-- 3 · who -->
@@ -131,7 +131,7 @@ td b { color: var(--ink); }
       <p>No board publishes how many candidates use a scribe. India identifies 0.91% of students as having special needs, against 2.18% in Kerala, which screens actively. Kerala alone had <b>26,518</b> students apply for exam concessions in one SSLC exam.</p>
     </div>
   </div>
-  <div class="foot"><span>Sources: slide 17</span><span>3</span></div>
+  <div class="foot"><span>Sources: slide 18</span><span>3</span></div>
 </section>
 
 <!-- 4 · solution -->
@@ -295,7 +295,7 @@ td b { color: var(--ink); }
     <tr><td><b>No NVIDIA GPU</b> (an old school PC, a MacBook)</td><td>Runs on the CPU by itself, about 7 s from send to read-back on our laptop, still faster than a scribe writing the sentence. Macs: the same docker compose up, on the Mac's own processor. Next: an Indian-language model that is faster on old CPUs.</td></tr>
     <tr><td><b>Cheating fears</b></td><td>Offline, no AI writer, an invigilator present, every word recorded and hash-sealed.</td></tr>
   </table>
-  <div class="foot"><span>Sources: slide 17</span><span>11</span></div>
+  <div class="foot"><span>Sources: slide 18</span><span>11</span></div>
 </section>
 
 <!-- 12 · launch -->
@@ -308,11 +308,35 @@ td b { color: var(--ink); }
     <div class="phase"><div class="when">Apr-Dec 2027<span>Schools' own exams</span></div><p>Unit tests and half-yearlies, which schools set themselves and need no board approval. Special educators and disability NGOs as partners. One-click offline installer, then an Android app with a smaller model.</p></div>
     <div class="phase"><div class="when">2028<span>Boards and more languages</span></div><p>Take the pilot evidence to state boards and CBSE, with the recording and sealed log as the answer of record. Add Tamil, Marathi, Bengali and more after Hindi and English.</p></div>
   </div>
-  <p class="small" style="margin-top:8px">Free for students. Schools use hardware they already have. Running costs (support, hosting the model mirror) to be funded through grants and disability-inclusion CSR, to be explored.</p>
+  <p class="small" style="margin-top:8px">Free for students, on hardware schools already have. Who pays: next slide.</p>
   <div class="foot"><span>Apni Kalam</span><span>12</span></div>
 </section>
 
-<!-- 13 · metrics -->
+<!-- 13 · business model -->
+<section class="s">
+  <div class="k">Business model</div>
+  <h1>Free for every student. Paid for by the bodies that run exams.</h1>
+  <div class="cols3">
+    <div class="card"><h2>Free, open source</h2>
+      <p>Students never pay. Government schools and schools for the blind run it on laptops they already have.
+      Disability-inclusion CSR funds the rollout: hardware where needed, and training for teachers.</p></div>
+    <div class="card"><h2>Who pays</h2>
+      <p><b>Exam bodies.</b> In Aug 2025 the disability department asked UPSC, SSC and NTA to build their own scribe
+      pools; that revision now waits for a "suitable digital system" (on hold to 31 Dec 2026). Also university exam
+      cells, state boards, recruitment and entrance-test centres, private schools and coaching institutes.</p></div>
+    <div class="card"><h2>What they pay for</h2>
+      <p>A yearly licence per exam centre: certified setup, invigilator training, support in exam season,
+      verification of the sealed log when an answer is challenged, and updates and new languages.</p></div>
+  </div>
+  <div class="card" style="margin-top:16px">
+    <p><b>Why the numbers can work:</b> every exam runs on the laptop, so there is no cloud bill per exam; the costs are
+    support and training. Prices will be set during the pilot, and nothing is charged today. A paid launch needs
+    commercially licensed voices (today's Piper voices are CC BY-NC-SA).</p>
+  </div>
+  <div class="foot"><span>Sources: slide 18</span><span>13</span></div>
+</section>
+
+<!-- 14 · metrics -->
 <section class="s">
   <div class="k">How we'll know it worked</div>
   <h1>The test is fidelity: her words, word for word</h1>
@@ -325,7 +349,7 @@ td b { color: var(--ink); }
     <tr><td><b>Cost</b></td><td>₹0 per test</td><td>Against ₹100-1,500 per paper today.</td></tr>
   </table>
   <p class="small">No published study has measured how accurately human scribes write what the candidate said, so the comparison itself would be new evidence.</p>
-  <div class="foot"><span>Sources: slide 17</span><span>13</span></div>
+  <div class="foot"><span>Sources: slide 18</span><span>14</span></div>
 </section>
 
 <!-- 14 · landscape -->
@@ -352,7 +376,7 @@ td b { color: var(--ink); }
       </ul>
     </div>
   </div>
-  <div class="foot"><span>Sources: slide 17</span><span>14</span></div>
+  <div class="foot"><span>Sources: slide 18</span><span>15</span></div>
 </section>
 
 <!-- 15 · run -->
@@ -373,7 +397,7 @@ td b { color: var(--ink); }
       <img class="shot" src="img/teacher.png" alt="Teacher's paper with its exam code shown large">
     </div>
   </div>
-  <div class="foot"><span>Code: github.com/Shikari-ai/apni-kalam</span><span>15</span></div>
+  <div class="foot"><span>Code: github.com/Shikari-ai/apni-kalam</span><span>16</span></div>
 </section>
 
 <!-- 16 · straight answers -->
@@ -389,7 +413,7 @@ td b { color: var(--ink); }
     <tr><td><b>Maths?</b></td><td>Yes: spoken maths is written as notation (x² + 2x = 8) and read back in words; 22-24/25 test sentences right. Diagrams still need a human.</td></tr>
     <tr><td><b>Just a Whisper wrapper?</b></td><td>The safety is the product: read-back before every save, closed-vocabulary exam codes, guards against invented words, echo gate, one-key turns, maths notation, a hash-sealed answer book with her voice on every line.</td></tr>
   </table>
-  <div class="foot"><span>Details: README, "How it works"</span><span>16</span></div>
+  <div class="foot"><span>Details: README, "How it works"</span><span>17</span></div>
 </section>
 
 <!-- 17 · sources -->
@@ -424,7 +448,7 @@ td b { color: var(--ink); }
       <li>Google FLEURS (CC BY 4.0), used for our real-voice test: <a>huggingface.co/datasets/google/fleurs</a></li>
     </ul>
   </div>
-  <div class="foot"><span>Apni Kalam</span><span>17</span></div>
+  <div class="foot"><span>Apni Kalam</span><span>18</span></div>
 </section>
 
 </body>

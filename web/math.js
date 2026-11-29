@@ -101,6 +101,9 @@ for (const [w, v] of [['बर्ग', '²'], ['बर्ब', '²'], ['वर�
   PHRASES.push([['का', w], 'post', v]);
 }
 for (const w of ['बर्ग', 'बर्ब', 'वर्ब', 'स्क्वेयर']) PHRASES.push([['का', 'पूरा', w], 'whole', '2'], [['पूरा', w], 'whole', '2']);
+for (const w of ['स्क्वायर', 'स्क्वेर']) {             // "स्क्वायर रूट ऑफ 144", "144 का स्क्वायर रूट"
+  PHRASES.push([[w, 'रूट', 'ऑफ'], 'rootpre', '√'], [[w, 'रूट'], 'rootpre', '√'], [['का', w, 'रूट'], 'rootpost', '√']);
+}
 
 const BY_FIRST = new Map();
 for (const p of PHRASES) {
@@ -219,19 +222,42 @@ function numberAt(words, i) {
 
 const MATHY = new Set(['num', 'var', 'op', 'frac', 'post', 'whole', 'pow', 'rootpre', 'rootpost', 'lp', 'rp', 'dot', 'sym', 'unit', 'fn']);
 
+// A relation word ("बराबर", "equal") is "=" only with maths beside it. In a sentence it stays a
+// word: "दोनों कोण बराबर हैं" (the two angles are equal), "a square has four equal sides".
+const REL = new Set(['=', '≠', '<', '>']);
+const isDigits = (t) => t && t.k === 'num' && /^\d/.test(t.src);
+const isNumWord = (t) => t && t.k === 'num' && !/^\d/.test(t.src);
+function relationInSentence(toks, i) {
+  const prev = toks[i - 1], next = toks[i + 1];
+  const termL = (x) => x && (['letter', 'var', 'sym', 'rp', 'post', 'postonly', 'whole', 'unit', 'rootpost'].includes(x.k) || isDigits(x));
+  const termR = (x) => x && (['letter', 'var', 'sym', 'lp', 'fn', 'rootpre', 'rootany'].includes(x.k) || isDigits(x));
+  if (termL(prev) || termR(next) || (isNumWord(prev) && isNumWord(next))) return false;
+  const opNear = (x) => x && (['frac', 'pow', 'dot'].includes(x.k) || (x.k === 'op' && !REL.has(x.v)));
+  return ![toks[i - 2], prev, next, toks[i + 2]].some(opNear);
+}
+
 // Letters and weak words count as maths only next to other maths.
 function resolve(toks) {
-  const strong = (t) => t && MATHY.has(t.k) && !(t.k === 'num' && !/^\d/.test(t.src) && t.k === 'num' && false);
+  for (let i = 0; i < toks.length; i++) {
+    if (toks[i].k === 'op' && REL.has(toks[i].v) && relationInSentence(toks, i)) toks[i].k = 'word';
+  }
+  const strong = (t) => t && MATHY.has(t.k);
   for (let pass = 0; pass < 3; pass++) {
     for (let i = 0; i < toks.length; i++) {
       const t = toks[i];
-      const near = [toks[i - 1], toks[i + 1]];
-      if (t.k === 'letter' && near.some((x) => strong(x) && x.k !== 'unit')) t.k = 'var';
-      else if ((t.k === 'opweak' || t.k === 'fracweak') && strong(toks[i - 1]) && strong(toks[i + 1])
-        && ['num', 'var', 'sym', 'rp'].includes(toks[i - 1].k) && ['num', 'var', 'sym', 'lp', 'fn', 'rootpre'].includes(toks[i + 1].k)) {
+      const prev = toks[i - 1], next = toks[i + 1];
+      const near = [prev, next];
+      // a letter is a variable next to maths, or before "square"/"cube" that maths follows ("x square plus 2x")
+      if (t.k === 'letter' && (near.some((x) => strong(x) && x.k !== 'unit') || (next?.k === 'postonly' && strong(toks[i + 2])))) t.k = 'var';
+      else if ((t.k === 'opweak' || t.k === 'fracweak') && strong(prev) && strong(next)
+        && ['num', 'var', 'sym', 'rp'].includes(prev.k) && ['num', 'var', 'sym', 'lp', 'fn', 'rootpre'].includes(next.k)) {
         t.k = t.k === 'opweak' ? 'op' : 'frac';
-      } else if (t.k === 'postonly' && toks[i - 1] && ['num', 'var', 'sym', 'rp'].includes(toks[i - 1].k)) t.k = 'post';
-      else if (t.k === 'rootany') t.k = toks[i - 1] && ['num', 'var', 'sym', 'rp'].includes(toks[i - 1].k) ? 'rootpost' : 'rootpre';
+      } else if (t.k === 'fracweak' && /^[ऀ-ॿ]+$/.test(t.src) && prev?.k === 'letter' && next?.k === 'letter') {
+        t.k = 'frac';                    // "ए बाय बी" = a/b (the English "multiply a by b" stays words)
+      } else if (t.k === 'postonly' && prev && ['num', 'var', 'sym', 'rp'].includes(prev.k)
+        // "x वर्ग प्लस …" is x²; "एक वर्ग की भुजा" (a square's side), "पांच वर्ग सेंटीमीटर", "25 square cm" stay words
+        && (next ? strong(next) : !isNumWord(prev))) t.k = 'post';
+      else if (t.k === 'rootany') t.k = prev && ['num', 'var', 'sym', 'rp'].includes(prev.k) ? 'rootpost' : 'rootpre';
     }
   }
   for (const t of toks) {

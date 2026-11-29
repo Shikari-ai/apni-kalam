@@ -76,3 +76,25 @@ test('spellings the ears really produce (server without prompt, in-browser Whisp
   assert.equal(toNotation('A plus B का पूरा बर्ब बराबर A का बर्ब प्लस 2AB plus B का बर्ब'), '(a + b)² = a² + 2ab + b²');
   assert.equal(toNotation('कोश्ठक खोलो x + 4 कोश्ठक बंद गुणा कोश्ठक खोलो x-2 कोश्ठक बंद बराबर 0'), '(x + 4) × (x − 2) = 0');
 });
+
+test('Hinglish and English maths forms (2026-11-30 check)', () => {
+  for (const [said, want] of [
+    ['x square plus 2x minus 8 equals 0', 'x² + 2x − 8 = 0'],
+    ['p square minus q square equals zero', 'p² − q² = 0'],
+    ['x cube plus y cube', 'x³ + y³'],
+    ['ए बाय बी', 'a/b'],
+    ['ए बता बी', 'a/b'],
+    ['स्क्वायर रूट ऑफ 144 इज़ 12', '√144 इज़ 12'],
+    ['एक्स स्क्वायर प्लस दो एक्स माइनस आठ बराबर शून्य', 'x² + 2x − 8 = 0'],
+  ]) assert.equal(toNotation(said), want, said);
+});
+
+test('geometry sentences keep "equal" and "square" as words', () => {
+  for (const s of ['दोनों कोण बराबर हैं', 'वर्ग की चारों भुजाएँ बराबर होती हैं', 'एक वर्ग की भुजा चार सेंटीमीटर है',
+    'इसका क्षेत्रफल पांच वर्ग सेंटीमीटर है', 'a square has four equal sides', 'all four sides are equal',
+    'area is 25 square cm', 'मुझे बता दो', 'side by side', 'multiply a by b']) {
+    assert.equal(toNotation(s), s, s);
+  }
+  assert.equal(toNotation('दो बटा तीन बराबर चार बटा छह'), '2/3 = 4/6');
+  assert.equal(toNotation('एक्स बराबर दो'), 'x = 2');
+});

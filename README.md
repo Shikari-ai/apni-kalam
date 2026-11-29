@@ -38,6 +38,10 @@ the coding tool was dictated with Wispr Flow (see [BUILD_LOG.md](BUILD_LOG.md)).
 | **Which model runs on a CPU?** | Whisper **small** for replies, commands and the exam code, and **large-v3-turbo** for answers. The 1.5B Hindi large-v2 model loads **only on a GPU**. Measured in full exams on a fresh clone (our laptop's CPU): she waits about **7 s** from sending a sentence to hearing it read back (about 8 s on a maths paper), and about 1.8 s after a *"sahi hai"*. |
 | **Is that wait usable?** | It is the wait for the read-back after a whole sentence; a human scribe takes longer to write the sentence down. On our laptop GPU the same wait is about 2 s for English and maths and about 5 s for Hindi (the most accurate, and slowest, model). |
 | **Does it run on a Mac?** | Yes, with the same `docker compose up`: it runs on the Mac's own processor in CPU mode (Docker cannot reach Apple's GPU). We have not measured a Mac yet. |
+| **Will it run on an old school PC (i3, 4 GB RAM)?** | Not measured yet, and it may be tight. On disk the CPU image is 3.55 GB, of which 1.4 GB is the speech models; the GPU build is 10.1 GB because it carries NVIDIA's CUDA libraries. The running GPU server uses about 1.7 GB of RAM. With Windows, Docker and Chrome on 4 GB that is tight. Next for old PCs: a smaller Indian-language model (AI4Bharat IndicConformer on ONNX), measured on the same clips, and a one-click installer without Docker. |
+| **Isn't Python too slow?** | The speech models do not run in Python. faster-whisper runs them on CTranslate2, a native C++ engine with int8 weights; Python (FastAPI) only passes the audio in and the text out. The wait comes from the model's size, so the next step for old PCs is a smaller model, not a rewrite in another language. |
+| **What about exam-hall noise?** | Three layers. The page's voice detection measures the room's noise floor and moves it up when the room gets louder; the server runs Silero voice detection inside faster-whisper; and in key mode she holds Space, so she decides when a sentence ends. Two full exams with crowd chatter and hiss mixed in (15 dB and 5 dB) pass with no help. Not yet tried in a real noisy hall. |
+| **Who pays for it?** | Students never pay, and government schools run it free. Exam bodies pay: in Aug 2025 UPSC, SSC and NTA were asked to build their own scribe pools, and that revision now waits for a "suitable digital system". Also university exam cells, boards, private schools and coaching institutes: a yearly licence per exam centre for setup, invigilator training, support and checking the sealed log. There is no cloud bill per exam. Pitch deck, slide 13. |
 | **Does any audio go to the cloud?** | **Never.** Apni Kalam is strictly offline and needs no internet after the first build. There is no web version. If its speech server is not running, the page says so and listens to nothing; it never falls back to an online service. |
 | **Were the tests only synthetic voices?** | No. Recognition was measured on **418 real recorded human Hindi clips** (Google FLEURS): 8.4% word errors with the Hindi model. Two full exams were taken with **every answer a real person's recording** (9 men, 9 women): 17 of 18 answers right the first time. **The builder took 3 exams himself with his eyes covered** (12 lines, 4 sent back with *galat*, 15 voice commands); the bugs his first two found were fixed the same night. The other full-exam tests use offline Piper and Windows voices, in quiet and noisy rooms. Trials with blind students are the next step. |
 | **Must she say exactly "sahi hai"?** | No. *haan, haan ji, theek hai, bilkul, yes, ok, likho, likh do, yahi likho* all save the line; *galat, nahi, no, wrong, mat* reject it. A reject word always wins. |
@@ -157,16 +161,21 @@ Space):
 | एक्स, वाई, ए, बी, सी … (or x, y, a, b) | x, y, a, b, c |
 | प्लस · माइनस · गुणा / times · भाग / divided by | + · − · × · ÷ |
 | बराबर / इक्वल्स / equals · बराबर नहीं | = · ≠ |
-| बटा / by / over (*"दो बटा तीन"*) | 2/3 |
-| का वर्ग / स्क्वेयर / squared · का घन / cubed · की घात / to the power | x² · x³ · xⁿ |
+| बटा / बाय / by / over (*"दो बटा तीन"*, *"ए बाय बी"*) | 2/3 · a/b |
+| का वर्ग / स्क्वायर / square / squared · का घन / क्यूब / cubed · की घात / to the power | x² · x³ · xⁿ |
 | … का पूरा वर्ग / whole squared (*"ए प्लस बी का पूरा वर्ग"*) | (a + b)² |
-| का वर्गमूल / square root of · घनमूल | √ · ∛ |
+| का वर्गमूल / स्क्वायर रूट ऑफ / square root of · घनमूल | √ · ∛ |
 | कोष्ठक खोलो … कोष्ठक बंद / open bracket … close bracket | ( … ) |
 | डिग्री · प्रतिशत · पाई · थीटा · साइन, कॉस, टैन · दशमलव / point | ° · % · π · θ · sin, cos, tan · . |
 | numbers in words or digits (*"एक सौ अस्सी"*) | 180 |
 
 Only the maths changes form. Every other word stays as she said it: *"इसलिए एक्स बराबर पाँच"*
 is written *"इसलिए x = 5"*. One step per line works best.
+
+In ordinary sentences these words stay words: *"दोनों कोण बराबर हैं"*, *"एक वर्ग की भुजा चार सेंटीमीटर है"*
+and *"a square has four equal sides"* are written exactly as said; "=" and "²" appear only next to maths.
+For a long formula, say the brackets (*कोष्ठक खोलो … कोष्ठक बंद*), as a human scribe would ask where a
+root or a fraction ends.
 
 ---
 
