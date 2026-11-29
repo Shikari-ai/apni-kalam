@@ -1,0 +1,65 @@
+{
+  "id": "t_delete_line_n",
+  "title": "Key mode, Hindi paper: three lines, then \"कलम, लाइन दो हटाओ\" removes the middle one after her yes; the read-back is numbered",
+  "setup": {
+    "student": "Sana",
+    "paper": "science-hi",
+    "minutes": 30,
+    "extra": 0,
+    "lang": "hi",
+    "turnMode": "key"
+  },
+  "voice": "hi",
+  "room": {
+    "noise": null,
+    "echo_db": -10,
+    "echo_delay_ms": 50
+  },
+  "steps": [
+    {
+      "do": "practice",
+      "name": "सना",
+      "command": "कलम, मदद",
+      "command_alts": ["कलम, मदद करो"],
+      "expect_cmd": "help"
+    },
+    {
+      "do": "answer",
+      "text": "प्रकाश संश्लेषण में पौधे सूरज की रोशनी से अपना भोजन बनाते हैं"
+    },
+    {
+      "do": "answer",
+      "text": "यह काम रात में भी होता है"
+    },
+    {
+      "do": "answer",
+      "text": "इसमें ऑक्सीजन बाहर निकलती है"
+    },
+    {
+      "do": "command",
+      "text": "कलम, लाइन दो हटाओ",
+      "alts": ["कलम, दूसरी लाइन हटाओ", "कलम, लाइन नंबर दो हटाओ"],
+      "expect": "delete",
+      "confirm": "yes"
+    },
+    {
+      "do": "command",
+      "text": "कलम, पढ़ के सुनाओ",
+      "alts": ["कलम, पढ़कर सुनाओ"],
+      "expect": "read"
+    },
+    {
+      "do": "finish",
+      "text": "कलम, एग्ज़ाम ख़त्म",
+      "alts": ["कलम, एग्ज़ाम ख़त्म करो", "कलम, परीक्षा समाप्त"],
+      "expect": "finish",
+      "confirm": "yes"
+    }
+  ],
+  "expect": {
+    "lines_per_q": {
+      "1": 2
+    },
+    "finished_reason": "student"
+  }
+}

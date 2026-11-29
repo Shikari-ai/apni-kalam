@@ -80,6 +80,8 @@ export const LINES = Object.freeze({
 
     // Commands
     confirm_delete: 'आख़िरी लाइन: {line}। हटा दूँ?', // "Aakhri line: {line}. Hata doon?"
+    confirm_delete_n: 'लाइन {n}: {line}। हटा दूँ?', // "Line 2: {line}. Hata doon?"
+    no_such_line: 'इस सवाल में लाइन {n} नहीं है। लाइनें सुनने के लिए बोलिए: कलम, पढ़ के सुनाओ।',
     deleted: 'हटा दिया। आगे बोलिए।',
     no_line_to_delete: 'इस सवाल में अभी कोई लाइन नहीं है।',
     confirm_finish: 'एग्ज़ाम ख़त्म करें?', // "Exam khatam karein?"
@@ -91,12 +93,13 @@ export const LINES = Object.freeze({
     time_left_one_extra: 'एक मिनट बचा है, एक्स्ट्रा टाइम मिलाकर।',
     time_left_sec: '{n} सेकंड बचे हैं।',
     time_not_started: 'टाइमर अभी बंद है। एग्ज़ाम में {n} मिनट मिलेंगे।',
-    help: 'कमांड से पहले कलम बोलिए। कमांड हैं: पढ़ के सुनाओ। लास्ट लाइन हटाओ। अगला सवाल। पिछला सवाल। सवाल तीन। सवाल दोबारा। कितना टाइम बचा। कहाँ हूँ। फिर से बोलो। छोड़ दो। धीरे बोलो। तेज़ बोलो। इंग्लिश में। एग्ज़ाम ख़त्म।',
+    help: 'कमांड से पहले कलम बोलिए। कमांड हैं: पढ़ के सुनाओ। लास्ट लाइन हटाओ। लाइन दो हटाओ। अगला सवाल। पिछला सवाल। सवाल तीन। सवाल दोबारा। कितना टाइम बचा। कहाँ हूँ। फिर से बोलो। छोड़ दो। धीरे बोलो। तेज़ बोलो। इंग्लिश में। एग्ज़ाम ख़त्म।',
     where: 'आप सवाल {n} पर हैं, {total} में से।',
     count_none: 'इस सवाल में अभी कुछ नहीं लिखा।',
     count_one: 'इस सवाल में एक लाइन लिखी है।',
     count_many: 'इस सवाल में {count} लाइन लिखी हैं।',
     read_answer: 'सवाल {n} का जवाब: {lines}',
+    read_line: 'लाइन {i}: {text}',
     read_empty: 'सवाल {n} में अभी कुछ नहीं लिखा।',
     last_question: 'यह आख़िरी सवाल है। एग्ज़ाम ख़त्म करना हो तो बोलिए: कलम, एग्ज़ाम ख़त्म।',
     first_question: 'यह पहला सवाल है।',
@@ -200,6 +203,8 @@ export const LINES = Object.freeze({
     nothing_changed: 'Okay, nothing changed.',
 
     confirm_delete: 'Last line: {line}. Shall I remove it?',
+    confirm_delete_n: 'Line {n}: {line}. Shall I remove it?',
+    no_such_line: 'There is no line {n} in this question. To hear the lines, say: Kalam, read answer.',
     deleted: 'Removed. Go on.',
     no_line_to_delete: 'This question has no lines yet.',
     confirm_finish: 'Finish the exam?',
@@ -211,12 +216,13 @@ export const LINES = Object.freeze({
     time_left_one_extra: 'One minute left, including extra time.',
     time_left_sec: '{n} seconds left.',
     time_not_started: 'The timer has not started. The exam will have {n} minutes.',
-    help: 'Say Kalam before a command. The commands are: read answer. Delete last line. Next question. Previous question. Question three. Repeat question. How much time left. Where am I. Say again. Skip. Slower. Faster. Hindi mein. Finish exam.',
+    help: 'Say Kalam before a command. The commands are: read answer. Delete last line. Delete line two. Next question. Previous question. Question three. Repeat question. How much time left. Where am I. Say again. Skip. Slower. Faster. Hindi mein. Finish exam.',
     where: 'You are on question {n} of {total}.',
     count_none: 'Nothing is written for this question yet.',
     count_one: 'This question has one line written.',
     count_many: 'This question has {count} lines written.',
     read_answer: 'Answer to question {n}: {lines}',
+    read_line: 'Line {i}: {text}',
     read_empty: 'Nothing is written for question {n} yet.',
     last_question: 'This is the last question. To finish, say: Kalam, finish exam.',
     first_question: 'This is the first question.',
@@ -525,6 +531,8 @@ const CONCEPT_WORDS = {
     'सुना', 'सुनाइए', 'सुनादो', 'read', 'रीड'],
   DELETE: ['hatao', 'hataao', 'hatado', 'hata', 'hatau', 'हटाओ', 'हटा', 'हटादो', 'हटाइए', 'mitao', 'mita',
     'मिटाओ', 'मिटा', 'delete', 'डिलीट', 'remove', 'रिमूव', 'erase', 'cut', 'कट', 'kaato', 'काटो'],
+  LINE: ['line', 'lines', 'lain', 'लाइन', 'लाईन', 'लायन', 'लाइनें', 'pankti', 'पंक्ति', 'vakya', 'वाक्य',
+    'sentence', 'सेंटेंस'],
   NEXT: ['agla', 'aglaa', 'agle', 'agli', 'अगला', 'अगले', 'अगली', 'next', 'नेक्स्ट', 'aage', 'aagey', 'आगे'],
   PREV: ['pichhla', 'pichla', 'pichhle', 'pichle', 'pichhli', 'pichli', 'pichhala', 'पिछला', 'पिछले', 'पिछली',
     'previous', 'प्रीवियस', 'peeche', 'piche', 'पीछे'],
@@ -616,12 +624,12 @@ function conceptsOf(word) {
 // Numbers for "sawaal 3": digits, Hindi and English words, ordinals.
 const NUMBER_WORDS = new Map();
 [
-  [1, 'ek एक one वन pehla pahla पहला first'],
-  [2, 'do दो two टू doosra dusra dusara दूसरा second'],
-  [3, 'teen tin तीन three थ्री teesra tisra तीसरा third'],
-  [4, 'char chaar चार four फोर chautha चौथा fourth'],
+  [1, 'ek एक one वन pehla pahla पहला first pehli pahli पहली'],          // पहली etc.: "पहली लाइन" (line is feminine)
+  [2, 'do दो two टू doosra dusra dusara दूसरा second doosri dusri दूसरी'],
+  [3, 'teen tin तीन three थ्री teesra tisra तीसरा third teesri tisri तीसरी'],
+  [4, 'char chaar चार four फोर chautha चौथा fourth chauthi चौथी'],
   [5, 'paanch panch पांच पाँच five फाइव paanchva panchva पांचवा पांचवां fifth'],
-  [6, 'chhe chhah chah che cheh छह छः छे six सिक्स chhatha छठा sixth'],
+  [6, 'chhe chhah chah che cheh छह छः छे six सिक्स chhatha छठा sixth chhathi छठी'],
   [7, 'saat sat सात seven सेवन saatva सातवां seventh'],
   [8, 'aath ath आठ eight एट aathva आठवां eighth'],
   [9, 'nau नौ nine नाइन nauva नौवां ninth'],
@@ -666,6 +674,18 @@ function questionNumber(words, ideas) {
     if (n == null) continue;
     if (words.length === 1) return n;
     const label = (j) => j >= 0 && j < words.length && (ideas[j].has('QUESTION') || NUMBER_LABEL.has(words[j]));
+    if (label(i - 1) || label(i + 1)) return n;
+  }
+  return null;
+}
+
+// "लाइन दो हटाओ", "दूसरी लाइन", "line 2", "लाइन नंबर दो": a number counts as a line number only
+// next to the word for line (or "नंबर"), so in "कलम, हटा दो" the दो ("please") is not line 2.
+function lineNumber(words, ideas) {
+  for (let i = 0; i < words.length; i++) {
+    const n = numberOf(words[i]);
+    if (n == null) continue;
+    const label = (j) => j >= 0 && j < words.length && (ideas[j].has('LINE') || NUMBER_LABEL.has(words[j]));
     if (label(i - 1) || label(i + 1)) return n;
   }
   return null;
@@ -719,7 +739,7 @@ function turnCommandOf(rest) {
 }
 
 // -> null (not a command: it is answer text)
-//  | {cmd, arg} with cmd one of: help, repeat, where, read, delete (arg 'last'),
+//  | {cmd, arg} with cmd one of: help, repeat, where, read, delete (arg 'last' or a line number n),
 //    next, prev, goto (arg n), repeat_question, time, finish, skip, slower,
 //    faster, lang (arg 'hi'|'en'), unknown (arg = the words after the wake word),
 //    think_pause / send / think_resume (one-key turn commands; arg = the words after the wake word)
@@ -741,7 +761,7 @@ export function parseCommand(text) {
 
   // Order matters: the most specific / most consequential idea wins.
   if (has('END') && (has('EXAM') || !has('TIME'))) return cmd('finish');
-  if (has('DELETE')) return cmd('delete', 'last');
+  if (has('DELETE')) return cmd('delete', (has('LINE') && lineNumber(rest, ideas)) || 'last');
   if (has('SKIP')) return cmd('skip');
   if (n != null) return cmd('goto', n);
   if (has('QUESTION') && has('AGAIN')) return cmd('repeat_question');

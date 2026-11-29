@@ -123,6 +123,23 @@ There are two ways to start. Both lead to the same exam.
 **During the exam:** press **Esc** to pause (the clock stops, for example if the student needs a
 break or the room gets noisy). Press **Resume exam** to continue.
 
+**Lock down the exam laptop (recommended for real exams):**
+
+1. **Turn Wi-Fi off** (and unplug any network cable). Apni Kalam needs no internet during an exam,
+   so nothing can be looked up and nothing can leave the laptop.
+2. **Open the browser once normally** at http://localhost:8790 and allow the microphone, so the
+   browser remembers it.
+3. **Start the browser in kiosk mode:** full screen, no tabs, no address bar. Press Win + R and run:
+   - Chrome: `chrome --kiosk http://localhost:8790`
+   - Edge: `msedge --kiosk http://localhost:8790 --edge-kiosk-type=fullscreen`
+
+   Close it after the exam with **Alt + F4**.
+4. A school's IT team can also turn off the browser's developer tools with the browser policy
+   *DeveloperToolsAvailability = 2*. Even without it, every line is sealed: the answer sheet's
+   verification stamp shows any change made after the exam, and every line keeps her recording.
+
+An invigilator stays in the room, as with a human scribe.
+
 ## 6. Student: taking the exam
 
 Everything works by voice, with the eyes closed. One key (the Space bar) is optional help.
@@ -165,6 +182,7 @@ Sample maths paper code: **531974**.
 |---|---|
 | Hear her answer so far | "कलम, पढ़ के सुनाओ" / "Kalam, read answer" |
 | Delete the last line | "कलम, लास्ट लाइन हटाओ" / "Kalam, delete last line" |
+| Delete one line of this question | "कलम, लाइन दो हटाओ" / "दूसरी लाइन हटाओ" / "Kalam, delete line two" (Kalam reads that line and asks first; *"padh ke sunao"* numbers the lines) |
 | Next / previous question | "कलम, अगला सवाल" / "पिछला सवाल" · "Kalam, next question" |
 | Go to a question | "कलम, सवाल तीन" / "Kalam, question three" |
 | Hear the question again | "कलम, सवाल दोबारा" / "Kalam, repeat question" |

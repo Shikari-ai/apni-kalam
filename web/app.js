@@ -2162,7 +2162,7 @@ function renderSheet(sh) {
     if (e.type === 'line_rejected') {
       const [kind, why] = REJECT_WHY[d.reason] || ['Rejected', d.reason || ''];
       notWritten.push([e, kind, d.text, why]);
-    } else if (e.type === 'line_deleted') notWritten.push([e, 'Deleted', d.text, 'she said “Kalam, last line hatao”, then “sahi hai”']);
+    } else if (e.type === 'line_deleted') notWritten.push([e, 'Deleted', d.text, d.n ? `she said “Kalam, line ${d.n} hatao”, then “sahi hai”` : 'she said “Kalam, last line hatao”, then “sahi hai”']);
     else if (e.type === 'line_saved' && d.skipped) notWritten.push([e, 'Skipped', d.heard || '', '“Kalam, chhod do”: a placeholder is written, the recording is kept']);
     else if (e.type === 'stt' && d.dropped) notWritten.push([e, 'Not speech', d.text || '', d.drop_reason || 'filtered by the ear']);
     else if (e.type === 'finished' && d.unconfirmed?.text) notWritten.push([e, 'Unconfirmed', d.unconfirmed.text, 'the exam ended before “sahi hai”']);

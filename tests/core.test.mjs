@@ -724,9 +724,9 @@ test('where, read back with shayad, help, repeat', () => {
   let fx = h.say('Kalam, kahan hoon');
   assert.equal(spoken(fx), 'आप सवाल 1 पर हैं, 3 में से। इस सवाल में 2 लाइन लिखी हैं।');
   fx = h.say('Kalam, padh ke sunao');
-  assert.equal(spoken(fx), 'सवाल 1 का जवाब: Paudhe शायद oxygen chhodte hain. Raat mein nahi.');
+  assert.equal(spoken(fx), 'सवाल 1 का जवाब: लाइन 1: Paudhe शायद oxygen chhodte hain. लाइन 2: Raat mein nahi.');
   fx = h.say('Kalam, phir se bolo');
-  assert.equal(spoken(fx), 'सवाल 1 का जवाब: Paudhe शायद oxygen chhodte hain. Raat mein nahi.');
+  assert.equal(spoken(fx), 'सवाल 1 का जवाब: लाइन 1: Paudhe शायद oxygen chhodte hain. लाइन 2: Raat mein nahi.');
   assert.deepEqual(keys(fx), ['repeat']);
   assert.deepEqual(keys(h.say('Kalam, madad')), ['help']);
   h.say('Kalam, agla sawaal');
@@ -1783,4 +1783,44 @@ test('maths paper: a low-confidence digit is not marked unsure, a low-confidence
   const plain = boot({ questions: Q });
   plain.say('पानी 100 डिग्री पर उबलता है', [1]);
   assert.deepEqual(plain.s.pending.unsure, [1], 'other papers keep every unsure mark');
+});
+
+test('parseCommand: delete a numbered line (line is feminine: पहली, दूसरी)', () => {
+  for (const [said, n] of [['कलम, लाइन दो हटाओ', 2], ['कलम, दूसरी लाइन हटाओ', 2], ['कलम लाइन नंबर तीन हटा दो', 3],
+    ['Kalam, line 2 hatao', 2], ['Kalam, delete line two', 2], ['Kalam, delete the second line', 2],
+    ['कलम, पहली लाइन हटाओ', 1], ['कलम, लाइन 4 डिलीट करो', 4], ['Kalam, remove line three', 3]]) {
+    assert.deepEqual(parseCommand(said), { cmd: 'delete', arg: n }, said);
+  }
+  // "दो" here means "please", not 2; "last line" stays the last line
+  for (const said of ['कलम, हटा दो', 'कलम, लास्ट लाइन हटा दो', 'Kalam, delete last line', 'Kalam remove', 'कलम दो लाइन हटाओ']) {
+    const c = parseCommand(said);
+    assert.equal(c.cmd, 'delete', said);
+    if (said !== 'कलम दो लाइन हटाओ') assert.equal(c.arg, 'last', said);
+  }
+});
+
+test('delete line N: asks with the line number, removes exactly that line, numbers shift', () => {
+  const h = boot();
+  for (const s of ['Paudhe dhoop se khana banate hain', 'Raat mein bhi banate hain', 'Ismein oxygen nikalti hai']) { h.say(s); h.say('sahi hai'); }
+  assert.equal(h.s.lines.length, 3);
+  let fx = h.say('कलम, लाइन दो हटाओ');
+  assert.equal(h.s.name, STATES.CONFIRM_ACTION);
+  assert.equal(spoken(fx), 'लाइन 2: Raat mein bhi banate hain। हटा दूँ?');
+  assert.equal(h.s.lines.length, 3, 'waits for her yes');
+  fx = h.say('सही है');
+  assert.deepEqual(keys(fx), ['deleted']);
+  assert.deepEqual(h.s.lines.map((l) => l.text), ['Paudhe dhoop se khana banate hain', 'Ismein oxygen nikalti hai']);
+  const del = h.logs('line_deleted')[0];
+  assert.equal(del.text, 'Raat mein bhi banate hain');
+  assert.equal(del.n, 2);
+  fx = h.say('Kalam, padh ke sunao');
+  assert.equal(spoken(fx), 'सवाल 1 का जवाब: लाइन 1: Paudhe dhoop se khana banate hain. लाइन 2: Ismein oxygen nikalti hai.');
+  // a line that is not there; and "galat" keeps everything
+  fx = h.say('कलम, लाइन पाँच हटाओ');
+  assert.equal(h.s.name, STATES.LISTENING);
+  assert.equal(spoken(fx), 'इस सवाल में लाइन 5 नहीं है। लाइनें सुनने के लिए बोलिए: कलम, पढ़ के सुनाओ।');
+  h.say('कलम, पहली लाइन हटाओ');
+  fx = h.say('गलत');
+  assert.deepEqual(keys(fx), ['nothing_changed']);
+  assert.equal(h.s.lines.length, 2);
 });

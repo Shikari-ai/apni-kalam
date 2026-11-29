@@ -473,7 +473,8 @@ export function createMachine(config = {}) {
 
   function actionLine() {
     const a = S.action;
-    if (a.kind === 'delete') return line('confirm_delete', { line: trimEnd(spokenOf(a.line)) });
+    if (a.kind === 'delete') return a.n ? line('confirm_delete_n', { n: a.n, line: trimEnd(spokenOf(a.line)) })
+      : line('confirm_delete', { line: trimEnd(spokenOf(a.line)) });
     if (a.kind === 'finish') return line('confirm_finish');
     if (a.kind === 'write_unknown') return line('unknown_command', { text: trimEnd(spokenWithMarks(S.pending.text, S.pending.words, S.pending.unsure, marker())) });
     return line('offer_unsure');
@@ -482,7 +483,10 @@ export function createMachine(config = {}) {
   function readLine(q) {
     const ls = linesOf(q);
     if (!ls.length) return line('read_empty', { n: q });
-    return line('read_answer', { n: q, lines: ls.map((l) => withStop(trimEnd(spokenOf(l)))).join(' ') });
+    // Two or more lines are numbered ("लाइन 1: … लाइन 2: …"), so she can say "लाइन दो हटाओ".
+    const said = (l) => withStop(trimEnd(spokenOf(l)));
+    const lines = ls.length === 1 ? said(ls[0]) : ls.map((l, i) => t('read_line', S.lang, { i: i + 1, text: said(l) })).join(' ');
+    return line('read_answer', { n: q, lines });
   }
 
   function practicePrompt() {
@@ -818,7 +822,7 @@ export function createMachine(config = {}) {
     if (a.kind === 'delete') {
       if (r !== 'yes') return speak([line('nothing_changed')], LISTENING);
       S.lines = S.lines.filter((l) => l.id !== a.line.id);
-      log('line_deleted', { id: a.line.id, q: a.line.q, text: a.line.text, clip_id: a.line.clip_id, reply_clip_id: u.clipId, t: examT() });
+      log('line_deleted', { id: a.line.id, q: a.line.q, n: a.n ?? null, text: a.line.text, clip_id: a.line.clip_id, reply_clip_id: u.clipId, t: examT() });
       return speak([line('deleted')], LISTENING);
     }
     if (a.kind === 'finish') {
@@ -941,7 +945,10 @@ export function createMachine(config = {}) {
       case 'delete': {
         const ls = linesOf(S.q);
         if (!ls.length) return speak([line('no_line_to_delete')], LISTENING);
-        S.action = { kind: 'delete', line: ls[ls.length - 1], tries: 0 };
+        if (Number.isInteger(cmd.arg)) {             // "लाइन दो हटाओ": that line of this question
+          if (cmd.arg < 1 || cmd.arg > ls.length) return speak([line('no_such_line', { n: cmd.arg })], LISTENING);
+          S.action = { kind: 'delete', line: ls[cmd.arg - 1], n: cmd.arg, tries: 0 };
+        } else S.action = { kind: 'delete', line: ls[ls.length - 1], tries: 0 };
         return speak([actionLine()], CONFIRM_ACTION);
       }
       case 'finish':

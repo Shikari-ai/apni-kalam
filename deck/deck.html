@@ -208,7 +208,7 @@ td b { color: var(--ink); }
       <ul>
         <li><b>Student mode</b>: "I am a student" → she says the 6-digit code in one go → straight into the right paper, with its time and language. If it isn't caught, she goes one digit per press.</li>
         <li><b>Teacher paper builder</b>: paste a whole paper; numbering and marks are split out automatically; listen to any question exactly as the student will hear it.</li>
-        <li><b>The exam</b>: questions read aloud, read-back before every save, voice commands, one-key turns, extra time counted in "time left".</li>
+        <li><b>The exam</b>: questions read aloud, read-back before every save, voice commands (delete any line: "लाइन दो हटाओ"), one-key turns, extra time counted in "time left".</li>
         <li><b>Answer book</b>: printable, with per-question marks boxes, unsure words underlined, her voice on every line, a verification stamp and an audit appendix.</li>
         <li><b>Maths papers</b>: "एक्स का वर्ग प्लस दो एक्स बराबर आठ" is written <b>x² + 2x = 8</b> and read back to her in words, so a wrong conversion is heard.</li>
         <li><b>Setup</b>: microphone and headphone pickers, high-contrast exam colours and text sizes, auto-send timing.</li>
@@ -217,7 +217,7 @@ td b { color: var(--ink); }
     <div>
       <div class="card" style="margin-bottom:16px">
         <h2>Speech, all on the device</h2>
-        <p>Each job gets the model that measured best. <b>Hindi-tuned large-v2</b> (vasista22) for Hindi and Hinglish answers (8.4% word errors vs 18.2% for turbo). <b>large-v3-turbo</b> for English answers, the exam code and, with a maths prompt, maths (22-24/25 vs 11/25). <b>small</b> for yes/no and commands on a CPU. All int8, on a 4 GB laptop GPU or the CPU. Piper voices speak for Kalam.</p>
+        <p>Each job gets the model that measured best. <b>Hindi-tuned large-v2</b> (vasista22) for Hindi and Hinglish answers (8.4% word errors on FLEURS, a best case: it was trained on FLEURS; turbo 18.2%). <b>large-v3-turbo</b> for English answers, the exam code and, with a maths prompt, maths (22-24/25 vs 11/25). <b>small</b> for yes/no and commands on a CPU. All int8, on a 4 GB laptop GPU or the CPU. Piper voices speak for Kalam.</p>
       </div>
       <div class="card">
         <h2>Guards against invented words</h2>
@@ -255,7 +255,7 @@ td b { color: var(--ink); }
   <table style="margin-bottom:10px; font-size:12.5px">
     <tr><th style="width:28%">Test</th><th style="width:22%">Result</th><th>What it means</th></tr>
     <tr><td><b>Virtual student</b>: 21 whole exams in Chrome (30 Nov)</td><td><b>21/21 passed</b> unaided, 0 echo</td><td>Quiet and noisy rooms, Hinglish, English, pauses, speech rates, commands, one-key turns, a teacher's paper, maths. <b>Two exams answered only by real human recordings</b> (FLEURS, 9 men, 9 women): 17/18 right first time. A fresh clone from GitHub passed on a CPU too.</td></tr>
-    <tr><td><b>Real person, eyes covered</b>: the builder, 3 exams</td><td>12 lines, 4 sent back with "galat"</td><td>15 voice commands. The first two exams found bugs (stuck on question 1, marks over the limit), fixed that night; he finished the third himself in 8 minutes.</td></tr>
+    <tr><td><b>Real person, eyes covered</b>: the builder, 3 exams</td><td>12 lines, 4 sent back with "galat"</td><td>15 voice commands. The first two exams found bugs (stuck on question 1, marks over the limit), fixed that night; the third was finished unaided in 8 minutes.</td></tr>
     <tr><td><b>Spoken exam code</b>, whole code in one go</td><td><b>24/24</b> right paper; <b>0/16</b> fake codes opened</td><td>Checked only against codes on the laptop. Fallback, one digit per press: 95% right on GPU, with codes that skip the hard 6 and 8.</td></tr>
     <tr><td><b>Maths</b>, 25 spoken sentences</td><td><b>22-24/25</b> right notation</td><td>11/25 before maths mode; ~1.2 s a line. Always missed: the full quadratic formula in one breath.</td></tr>
     <tr><td><b>Real recorded Hindi</b>, FLEURS hi_in</td><td><b>8.4%</b> word errors</td><td>Hindi model on GPU (trained on FLEURS too, so flattering); turbo 18.2%, small 34.6%. About 1 word in 10 is still wrong, which is why every line is read back.</td></tr>
@@ -292,8 +292,8 @@ td b { color: var(--ink); }
     <tr><td><b>Invented text</b> (Whisper "hallucinations" in silence)</td><td>Silence trimming, a hallucination filter and a timing guard drop words placed after her voice stopped; an echo gate keeps Kalam's own voice out (0 echo hits in our runs). She still hears every line before it is written.</td></tr>
     <tr><td><b>Exam-room noise</b> and other voices</td><td>Headset mic picked automatically; voice detection re-adjusts when the room gets louder. Very loud babble is still the weakest case.</td></tr>
     <tr><td><b>Board acceptance</b>: no board rule yet allows speech-to-text.</td><td>Start where no approval is needed (homework, school unit tests), collect pilot evidence, then take it to boards and to DEPwD's "digital system" process.</td></tr>
-    <tr><td><b>No NVIDIA GPU</b> (an old school PC, a MacBook)</td><td>Runs on the CPU by itself, about 7 s from send to read-back on our laptop, still faster than a scribe writing the sentence. Macs: the same docker compose up, on the Mac's own processor. Next: an Indian-language model that is faster on old CPUs.</td></tr>
-    <tr><td><b>Cheating fears</b></td><td>Offline, no AI writer, an invigilator present, every word recorded and hash-sealed.</td></tr>
+    <tr><td><b>No NVIDIA GPU</b> (an old school PC, a MacBook)</td><td>Runs on the CPU by itself, about 7 s from send to read-back, still faster than a scribe writing the sentence. Hindi is less accurate there (about 18% word errors vs 8.4%), so she corrects more; every line is still read back. Macs: the same docker compose up, on the Mac's own processor. Next: an Indian-language model that is faster on old CPUs.</td></tr>
+    <tr><td><b>Cheating fears</b></td><td>Offline with Wi-Fi off, the browser locked in kiosk mode, no AI writer, an invigilator present, every word recorded and hash-sealed.</td></tr>
   </table>
   <div class="foot"><span>Sources: slide 18</span><span>11</span></div>
 </section>
@@ -408,7 +408,7 @@ td b { color: var(--ink); }
     <tr><th style="width:27%">Question</th><th>Answer</th></tr>
     <tr><td><b>Needs an NVIDIA GPU?</b></td><td><b>No.</b> Plain <code>docker compose up</code> is CPU-only on any machine; the GPU file is optional and the server falls back to the CPU by itself. On a CPU: Whisper small for replies and the code (~2 s), turbo for answers (about 7 s from send to read-back). The 1.5B Hindi model loads only on a GPU.</td></tr>
     <tr><td><b>Any audio to the cloud?</b></td><td><b>The product: never</b>, fully offline after the first build. There is no web version. Without its speech server the page says so and listens to nothing: it never falls back to an online service.</td></tr>
-    <tr><td><b>Only synthetic tests?</b></td><td>No: <b>418 real recorded human Hindi clips</b> (FLEURS), 8.4% word errors; two full exams answered by real human recordings (17/18 first time); the builder took 3 exams with his eyes covered. The other full exams use offline voices. Trials with blind students are next.</td></tr>
+    <tr><td><b>Only synthetic tests?</b></td><td>No: <b>418 real recorded human Hindi clips</b> (FLEURS), 8.4% word errors; two full exams answered by real human recordings (17/18 first time); the builder took 3 exams with eyes covered. The other full exams use offline voices. Trials with blind students are next.</td></tr>
     <tr><td><b>Only "sahi hai"?</b></td><td>No: haan, theek hai, bilkul, yes, ok, likho all save; galat, nahi, no, wrong reject. A reject word always wins.</td></tr>
     <tr><td><b>Maths?</b></td><td>Yes: spoken maths is written as notation (x² + 2x = 8) and read back in words; 22-24/25 test sentences right. Diagrams still need a human.</td></tr>
     <tr><td><b>Just a Whisper wrapper?</b></td><td>The safety is the product: read-back before every save, closed-vocabulary exam codes, guards against invented words, echo gate, one-key turns, maths notation, a hash-sealed answer book with her voice on every line.</td></tr>

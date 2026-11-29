@@ -151,6 +151,17 @@ def test_lines_per_question_minus_deleted():
     assert lines[0]["seq"] == 2 and lines[0]["hash"] == "h2" and lines[0]["clip_id"] == "c1"
 
 
+def test_build_lines_delete_line_n_from_the_middle():
+    """The app's "line 2 hatao" payload: q, n, text and clip_id. The clip decides, not "last line of q"."""
+    events = [
+        _ev(1, "line_saved", {"q": 1, "text": "one", "clip_id": "c1"}),
+        _ev(2, "line_saved", {"q": 1, "text": "two", "clip_id": "c2"}),
+        _ev(3, "line_saved", {"q": 1, "text": "three", "clip_id": "c3"}),
+        _ev(4, "line_deleted", {"id": "L2", "q": 1, "n": 2, "text": "two", "clip_id": "c2", "reply_clip_id": "r9", "t": 61}),
+    ]
+    assert [ln["text"] for ln in build_lines(events)] == ["one", "three"]
+
+
 def test_summary_groups_by_question(tmp_path):
     s = Store(tmp_path)
     sid = s.create_session("", "", 30, 0, "hi")["id"]
