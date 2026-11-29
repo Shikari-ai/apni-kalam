@@ -235,7 +235,8 @@ async function startDeviceEar() {
     } else if (i.state === 'ready') {
       Object.assign(engineInfo.stt, { kind: 'device', ready: true, loading: false, model: DEVICE_MODEL_LABEL, error: null, device: 'ready' });
       engineInfo.online = false;
-      engineInfo.banner = bannerDevice;
+      // the GPU the browser actually gave us (Windows may give Chrome the integrated one)
+      engineInfo.banner = bannerDevice + (i.gpu ? `. GPU in use: ${i.gpu}` : '');
     } else if (i.state === 'failed') {
       Object.assign(engineInfo.stt, { device: 'failed' });
       engineInfo.banner = SRbanner;

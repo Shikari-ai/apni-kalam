@@ -64,7 +64,8 @@ export function loadDeviceEar() {
     const f16 = !!adapter?.features?.has?.('shader-f16');
     const m = DEVICE_MODELS[modelKey];
     const dtype = m.dtype[f16 ? 0 : 1];
-    set({ dtype: JSON.stringify(dtype), model: m.label, gpu: adapter?.info?.vendor || '' });
+    const gpuName = [adapter?.info?.vendor, adapter?.info?.architecture].filter(Boolean).join(' ');
+    set({ dtype: JSON.stringify(dtype), model: m.label, gpu: gpuName });
     const tf = await import(/* @vite-ignore */ TF_URL);
     tf.env.allowLocalModels = false;
     // the same hint for ONNX Runtime's own adapter request (it picks the GPU the model runs on)
