@@ -191,7 +191,7 @@ CARDS = {
     "end": f"""<div class="wrap">{MARK}<div class="big">Her exact words. Read back before every line. Sealed with her own voice.</div>
       <div class="row"><span class="pill">Fully offline</span><span class="pill">No API keys</span><span class="pill">Hindi · English · Hinglish</span><span class="pill">Voice-first, one key</span></div>
       <p style="margin-top:50px">Run it: <code>docker compose up</code></p>
-      <p style="margin-top:22px">github.com/Shikari-ai/apni-kalam · Try it in the browser: apni-kalam.pages.dev</p>
+      <p style="margin-top:22px">github.com/Shikari-ai/apni-kalam · Strictly offline: no web version</p>
       <p style="margin-top:22px; color:#F2C14E; font-weight:700">Built by voice with Wispr Flow.</p></div>""",
 }
 

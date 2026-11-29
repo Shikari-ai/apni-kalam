@@ -469,7 +469,7 @@ function earState() {
   if (info?.checked) {
     const s = info.stt;
     if (s.kind === 'server') return s.ready ? 'ok' : s.error ? 'bad' : earIdle() ? 'idle' : 'loading';
-    return s.kind === 'browser' || s.kind === 'device' ? 'online' : 'none';
+    return s.kind === 'browser' ? 'online' : 'none';
   }
   if (health) { const a = health.asr || {}; return a.ready ? 'ok' : a.error ? 'bad' : earIdle() ? 'idle' : 'loading'; }
   if (healthFails > 0) return sttIsBrowser() ? 'online' : 'none';
@@ -533,18 +533,7 @@ function renderEngineInfo(info) {
   if (info) {
     const banner = info.banner;
     $('banner').hidden = !banner;
-    if (banner) $('banner').querySelector('.banner-txt').textContent = banner + (info.stt?.kind === 'device' ? (info.stt?.slow ? '. The real Apni Kalam runs on a local server: under 1 s a sentence on a laptop GPU.' : '. The full app runs offline on the exam laptop: docker compose up.') : '. The real Apni Kalam runs fully offline on the exam laptop (docker compose up) and sends nothing anywhere.');
-    const pb = $('private-btn');
-    if (pb) {
-      // Private mode: the same Whisper model inside this browser, no audio to Google (web/device-ear.js)
-      const dev = info.stt?.device;
-      pb.hidden = !banner || !info.privatePossible || dev === 'loading';
-      pb.textContent = info.stt?.kind === 'device' ? (info.stt?.slow ? 'Use fast mode' : 'Use Chrome speech (faster)') : 'Private mode (beta): no audio leaves this laptop';
-      if (!pb._wired) {
-        pb._wired = true;
-        pb.addEventListener('click', () => mods.engines?.setPrivateEar?.(mods.engines.engineInfo.stt.kind !== 'device'));
-      }
-    }
+    if (banner) $('banner').querySelector('.banner-txt').textContent = banner + '.';
     const s = info.stt, t = info.tts;
     const bits = [
       `Ear: ${esc(s.model || s.kind)}${s.loading ? ' (loading)' : ''}`,

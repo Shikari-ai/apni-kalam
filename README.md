@@ -34,8 +34,8 @@ the coding tool was dictated with Wispr Flow (see [BUILD_LOG.md](BUILD_LOG.md)).
 | **Does it need an NVIDIA GPU?** | **No.** Plain `docker compose up` is CPU-only and works on any machine. The GPU is an optional extra file (`docker-compose.gpu.yml`), and the server falls back to the CPU by itself (`ASR_DEVICE=auto`). |
 | **Which model runs on a CPU?** | Whisper **small** for replies, commands and the exam code, and **large-v3-turbo** for answers. The 1.5B Hindi large-v2 model loads **only on a GPU**. Measured in full exams on a fresh clone (our laptop's CPU): she waits about **7 s** from sending a sentence to hearing it read back (about 8 s on a maths paper), and about 1.8 s after a *"sahi hai"*. |
 | **Is that wait usable?** | It is the wait for the read-back after a whole sentence; a human scribe takes longer to write the sentence down. On our laptop GPU the same wait is about 2 s for English and maths and about 5 s for Hindi (the most accurate, and slowest, model). |
-| **Does it run on a Mac?** | Docker runs it in CPU mode on a Mac (Docker cannot reach Apple's GPU). The web preview runs on any laptop, Macs included, and its Private mode runs Whisper on the Mac's own GPU through WebGPU (we have not measured its speed on a Mac yet). |
-| **Does any audio go to the cloud?** | **The product: never.** It is fully offline and needs no internet after the first build. The web preview at apni-kalam.pages.dev is a separate try-it page with no speech server: by default it uses Chrome's speech (Google), and the banner says so; its **Private mode** runs the same Whisper model inside the browser, so no audio leaves the laptop (open F12 and check). |
+| **Does it run on a Mac?** | Yes, with the same `docker compose up`: it runs on the Mac's own processor in CPU mode (Docker cannot reach Apple's GPU). We have not measured a Mac yet. |
+| **Does any audio go to the cloud?** | **Never.** Apni Kalam is strictly offline and needs no internet after the first build. There is no web version. If its speech server is not running, the page says so and listens to nothing; it never falls back to an online service. |
 | **Were the tests only synthetic voices?** | No. Recognition was measured on **418 real recorded human Hindi clips** (Google FLEURS): 8.4% word errors with the Hindi model. Two full exams were taken with **every answer a real person's recording** (9 men, 9 women): 17 of 18 answers right the first time. **The builder took 3 exams himself with his eyes covered** (12 lines, 4 sent back with *galat*, 15 voice commands); the bugs his first two found were fixed the same night. The other full-exam tests use offline Piper and Windows voices, in quiet and noisy rooms. Trials with blind students are the next step. |
 | **Must she say exactly "sahi hai"?** | No. *haan, haan ji, theek hai, bilkul, yes, ok, likho, likh do, yahi likho* all save the line; *galat, nahi, no, wrong, mat* reject it. A reject word always wins. |
 | **Can it do maths?** | Yes, on maths papers: spoken maths is written as notation (x² + 2x = 8) and read back in words. 22-24 of 25 test sentences right across runs; a full maths exam runs with no human help on the GPU and on a CPU. Diagrams still need a human scribe. |
@@ -45,23 +45,8 @@ the coding tool was dictated with Wispr Flow (see [BUILD_LOG.md](BUILD_LOG.md)).
 
 ## Run it
 
-**Try it in the browser first:** **https://apni-kalam.pages.dev/** is an online
-preview (Chrome or Edge, on Windows, Mac or Linux). It is the same app without its speech
-server, so by default speech goes to Chrome's own recognition (fast, needs internet), and papers
-and exams are saved in your browser only. **Private mode** (the button in the banner) instead runs
-the same Whisper large-v3-turbo model **inside the browser on your laptop's GPU** (WebGPU,
-transformers.js): about 566 MB downloads once, Chrome's recognizer is switched off, and no audio
-leaves the laptop. It is accurate (12 of 12 maths lines right on clips recorded in a real exam) but
-slow on laptop chips: about 30 s a sentence on an Intel Iris Xe. That gap, 30 s in a browser
-against 0.7-1 s for the same model on a local server, is why the product runs its models on a
-local server. Private mode times itself on your laptop while it warms up and shows the measured seconds per
-sentence in the banner, with a one-click way back to fast mode when your GPU is slow. (The page asks
-for the fastest GPU, but Chrome on Windows ignores that request today (crbug.com/369219127), so on a
-dual-GPU Windows laptop Windows decides:
-to give Chrome the NVIDIA card, set Chrome to *High performance* in Settings → System → Display →
-Graphics, then restart Chrome.) The real product below runs fully offline with our own speech models.
-(Maintainers: redeploy the preview with
-`npx wrangler pages deploy web --project-name apni-kalam --branch main`.)
+**Apni Kalam is strictly offline. There is no web version and nothing to sign up for:** it runs on the exam
+laptop itself, and her voice never leaves that laptop.
 
 New to Docker, or setting it up for a school? Follow the step-by-step **[user manual](MANUAL.md)**:
 installing, running an exam, the student's voice commands and keys, printing answer sheets, and fixes
@@ -86,10 +71,10 @@ Then open **http://localhost:8790** in Chrome or Edge and allow the microphone.
   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up --build
   ```
 
-- **On a Mac:** Docker cannot reach Apple's GPU, so the container runs in CPU mode there. We have
-  not measured an Apple-silicon Mac yet. For a quick look on any laptop, use the browser preview.
-  The web preview's Private mode already runs Whisper on any laptop's own GPU through WebGPU, Macs
-  included. A native Apple-silicon server build (MLX or whisper.cpp with Metal) is on the roadmap.
+- **On a Mac:** the same `docker compose up` works. The base image and the speech engine have
+  Apple-silicon (arm64) builds, so it runs natively on the Mac's own processor, in CPU mode, because
+  Docker cannot reach Apple's GPU. We have not measured a Mac yet. A native Apple-silicon build
+  (MLX or whisper.cpp with Metal) is on the roadmap.
 
 Speed on our laptop (RTX 3050 Ti, 4 GB) is in [the numbers table](#5-every-number-in-one-place).
 
@@ -350,14 +335,13 @@ synthetic (Piper and Windows voices), which is the main caveat.
 | Full exams on a fresh clone from GitHub, CPU (`docker compose up --build`, as a judge would) | short exam and maths exam both passed with no human help |
 | Real person, eyes covered (the builder, 29 Nov 2026) | 3 exams by voice and one key: 12 lines written, 4 read-backs rejected with *galat* and said again, 15 voice commands; the first two found bugs (stuck on question 1, marks over the limit, commands waiting for Space), fixed that night; the third he finished himself in 8 minutes |
 | Echo (Kalam hearing itself) | 0 hits in the end-to-end runs |
-| Whisper **in the browser** (Private mode, WebGPU, Intel Iris Xe laptop GPU), the 12 recorded maths clips | large-v3-turbo 4-bit: **12/12** right notation, ~30 s a clip · Whisper small: 0/12 (repeat loops) · Whisper base: 0/12 (writes Urdu or Roman letters), 1.4 s. Model ready 33 s after the first visit (566 MB, cached) |
 
 ## What's inside
 
 | Part | What it is |
 |---|---|
 | `server/` | FastAPI app. `asr.py`: speech recognition (faster-whisper), model routing, the guards, closed-vocabulary code scoring, the maths ear. `tts.py`: Piper voices with an espeak-ng fallback. `store.py`: sessions, clips, hash-chained log. `papers.py`: question papers, exam codes, the maths flag. `fetch_models.py`: pinned, checksummed model download at build time. |
-| `web/` | Plain HTML, CSS and ES modules, with no build step and no framework. `core.js`: the exam state machine (pure, unit-tested). `audio.js`: mic capture, voice detection, echo gate, devices. `lang.js`: every spoken line plus the command and digit parsers. `math.js`: spoken maths to notation and back to words. `paper.js`: the teacher's paste parser. `device-ear.js`: the preview's Private mode (Whisper in the browser, WebGPU). |
+| `web/` | Plain HTML, CSS and ES modules, with no build step and no framework. `core.js`: the exam state machine (pure, unit-tested). `audio.js`: mic capture, voice detection, echo gate, devices. `lang.js`: every spoken line plus the command and digit parsers. `math.js`: spoken maths to notation and back to words. `paper.js`: the teacher's paste parser. |
 | `tests/` | Node and pytest unit tests, the end-to-end "virtual student", and the maths benches (`tests/e2e/math_bench.py`, `math_live_eval.py`). |
 | `docs/` | `CONTRACT.md` (API and design contract), one-key spec. |
 
@@ -390,8 +374,7 @@ and `eval/e2e_report.md`.
   breath can fail (they are read back, so she hears it). Diagrams, graphs, geometry constructions,
   chemical formulas and maps are not supported.
 - Hindi answers take about 4-5 s on our laptop GPU (the accurate Hindi model); CPU-only machines
-  are slower again. No native Apple-silicon server build yet. In-browser Whisper (Private mode) is
-  accurate but takes about 30 s a sentence on an integrated laptop GPU.
+  are slower again. No native Apple-silicon build yet.
 - The Piper voices are CC BY-NC-SA (non-commercial). A commercial launch needs other voices.
 
 ## Settings

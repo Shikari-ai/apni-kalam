@@ -292,7 +292,7 @@ td b { color: var(--ink); }
     <tr><td><b>Invented text</b> (Whisper "hallucinations" in silence)</td><td>Silence trimming, a hallucination filter and a timing guard drop words placed after her voice stopped; an echo gate keeps Kalam's own voice out (0 echo hits in our runs). She still hears every line before it is written.</td></tr>
     <tr><td><b>Exam-room noise</b> and other voices</td><td>Headset mic picked automatically; voice detection re-adjusts when the room gets louder. Very loud babble is still the weakest case.</td></tr>
     <tr><td><b>Board acceptance</b>: no board rule yet allows speech-to-text.</td><td>Start where no approval is needed (homework, school unit tests), collect pilot evidence, then take it to boards and to DEPwD's "digital system" process.</td></tr>
-    <tr><td><b>No NVIDIA GPU</b> (an old school PC, a MacBook)</td><td>Runs on the CPU by itself, about 7 s from send to read-back on our laptop, still faster than a scribe writing the sentence. Next: speech inside the browser on the laptop's own GPU (WebGPU), offline after the first load, Macs included.</td></tr>
+    <tr><td><b>No NVIDIA GPU</b> (an old school PC, a MacBook)</td><td>Runs on the CPU by itself, about 7 s from send to read-back on our laptop, still faster than a scribe writing the sentence. Macs: the same docker compose up, on the Mac's own processor. Next: an Indian-language model that is faster on old CPUs.</td></tr>
     <tr><td><b>Cheating fears</b></td><td>Offline, no AI writer, an invigilator present, every word recorded and hash-sealed.</td></tr>
   </table>
   <div class="foot"><span>Sources: slide 17</span><span>11</span></div>
@@ -365,7 +365,6 @@ td b { color: var(--ink); }
       <ul>
         <li>No keys, no accounts, no internet after the first build.</li>
         <li>Press <b>I am a student</b>, press once more and say a sample code: <b>472913</b> (Science, Hindi), <b>540719</b> (Hinglish), <b>315270</b> (English), <b>531974</b> (Maths). Typing the digits works too.</li>
-        <li>No install? <b>apni-kalam.pages.dev</b> is a web preview of the same flow using Chrome's free built-in speech. The product itself never sends audio anywhere.</li>
         <li>Teachers: <b>Question papers</b> tab to paste a paper and get its code; <b>Answer sheets</b> to see every finished exam.</li>
       </ul>
     </div>
@@ -384,7 +383,7 @@ td b { color: var(--ink); }
   <table>
     <tr><th style="width:27%">Question</th><th>Answer</th></tr>
     <tr><td><b>Needs an NVIDIA GPU?</b></td><td><b>No.</b> Plain <code>docker compose up</code> is CPU-only on any machine; the GPU file is optional and the server falls back to the CPU by itself. On a CPU: Whisper small for replies and the code (~2 s), turbo for answers (about 7 s from send to read-back). The 1.5B Hindi model loads only on a GPU.</td></tr>
-    <tr><td><b>Any audio to the cloud?</b></td><td><b>The product: never</b>, fully offline after the first build. The web preview defaults to Chrome's speech and says so; its <b>Private mode</b> runs the same Whisper model inside the browser on the laptop's GPU (WebGPU), so no audio leaves: 12/12 maths clips right, but ~30 s a sentence on a laptop chip, which is why the product uses a local server.</td></tr>
+    <tr><td><b>Any audio to the cloud?</b></td><td><b>The product: never</b>, fully offline after the first build. There is no web version. Without its speech server the page says so and listens to nothing: it never falls back to an online service.</td></tr>
     <tr><td><b>Only synthetic tests?</b></td><td>No: <b>418 real recorded human Hindi clips</b> (FLEURS), 8.4% word errors; two full exams answered by real human recordings (17/18 first time); the builder took 3 exams with his eyes covered. The other full exams use offline voices. Trials with blind students are next.</td></tr>
     <tr><td><b>Only "sahi hai"?</b></td><td>No: haan, theek hai, bilkul, yes, ok, likho all save; galat, nahi, no, wrong reject. A reject word always wins.</td></tr>
     <tr><td><b>Maths?</b></td><td>Yes: spoken maths is written as notation (x² + 2x = 8) and read back in words; 22-24/25 test sentences right. Diagrams still need a human.</td></tr>
