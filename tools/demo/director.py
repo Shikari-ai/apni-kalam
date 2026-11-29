@@ -120,8 +120,11 @@ def wav_of(text, speed=1.0):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--base", default="http://localhost:8790")
-    ap.add_argument("--out", default=str(ROOT / "deck" / "demo-take"))
+    ap.add_argument("--out", default=None)
+    ap.add_argument("--scene", choices=["science", "maths"], default="science",
+                    help="science: the teacher, the code, a slip and its fix, the answer book; maths: one spoken maths line")
     a = ap.parse_args()
+    a.out = a.out or str(ROOT / "deck" / ("demo-take" if a.scene == "science" else "demo-take-maths"))
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
     marks = []
     clips = {}
@@ -200,7 +203,7 @@ def main():
             return False
 
         try:
-            presynth(SCRIPT)
+            presynth(SCRIPT if a.scene == "science" else MATH_SCRIPT)
             say.pre = presynth
             run_scenes(pg, a, mark, state, kalam_quiet, say, hold_space, wait_state)
         except Exception as exc:
@@ -230,6 +233,10 @@ STUDENT_NAME = "प्रिया शर्मा"
 A1_SLIP = "प्रकाश संश्लेषण में पौधे रात में भोजन बनाते हैं"
 A1_RIGHT = "प्रकाश संश्लेषण में पौधे सूरज की रोशनी से अपना भोजन बनाते हैं, और ऑक्सीजन छोड़ते हैं"
 SCRIPT = [A1_SLIP, A1_RIGHT, "नहीं, गलत है", "सही है", "कलम, एग्ज़ाम ख़त्म", "हाँ, ख़त्म करो"]
+MATHS_CODE = "531974"                       # web/papers/maths-hi.json, question 1: हल कीजिए: x² + 2x = 8
+M1 = "एक्स का वर्ग प्लस दो एक्स माइनस आठ बराबर शून्य"
+M1_READBACK = "एक्स का वर्ग प्लस 2 एक्स माइनस 8 बराबर 0"   # what Kalam says back when the notation is x² + 2x − 8 = 0
+MATH_SCRIPT = [M1, "नहीं, गलत है", "सही है"]
 marks_code = []
 AUDIO_T0 = [0]
 
@@ -237,25 +244,28 @@ AUDIO_T0 = [0]
 def run_scenes(pg, a, mark, state, kalam_quiet, say, hold_space, wait_state):
     if True:
         # ---------------------------------------------------------------- 1. teacher: the paper and its code
-        pg.goto(a.base + "/teacher.html")
-        pg.wait_for_timeout(1500)
-        mark("teacher")
-        pg.click("#new-btn"); pg.wait_for_timeout(600)
-        pg.click("#paste")
-        pg.evaluate("(t) => { const el = document.getElementById('paste'); el.value = t; el.dispatchEvent(new Event('input', {bubbles: true})); }", PAPER)
-        pg.wait_for_timeout(1500)
-        mark("split")
-        pg.click("#split-btn"); pg.wait_for_timeout(2200)
-        pg.mouse.wheel(0, 500); pg.wait_for_timeout(1500); pg.mouse.wheel(0, -500); pg.wait_for_timeout(500)
-        mark("save")
-        pg.click("#save-btn")
-        pg.wait_for_selector("#code-card:not([hidden])", timeout=15000)
-        pg.wait_for_timeout(500)
-        code = pg.text_content("#code-value").replace(" ", "").strip()
-        marks_code.append(code)
-        mark("code", code=code)
-        say.pre([" ".join(DIGITS[int(d)] for d in code)])     # her code, ready before she is asked
-        pg.wait_for_timeout(3500)
+        if a.scene == "science":
+            pg.goto(a.base + "/teacher.html")
+            pg.wait_for_timeout(1500)
+            mark("teacher")
+            pg.click("#new-btn"); pg.wait_for_timeout(600)
+            pg.click("#paste")
+            pg.evaluate("(t) => { const el = document.getElementById('paste'); el.value = t; el.dispatchEvent(new Event('input', {bubbles: true})); }", PAPER)
+            pg.wait_for_timeout(1500)
+            mark("split")
+            pg.click("#split-btn"); pg.wait_for_timeout(2200)
+            pg.mouse.wheel(0, 500); pg.wait_for_timeout(1500); pg.mouse.wheel(0, -500); pg.wait_for_timeout(500)
+            mark("save")
+            pg.click("#save-btn")
+            pg.wait_for_selector("#code-card:not([hidden])", timeout=15000)
+            pg.wait_for_timeout(500)
+            code = pg.text_content("#code-value").replace(" ", "").strip()
+            marks_code.append(code)
+            mark("code", code=code)
+            pg.wait_for_timeout(3500)
+        else:                                      # the maths take: the sample maths paper (web/papers/maths-hi.json)
+            marks_code.append(MATHS_CODE)
+        say.pre([" ".join(DIGITS[int(d)] for d in marks_code[0])])     # her code, ready before she is asked
 
         # The student speaks only after Kalam's "listening" beep, like a real student.
         LAST = [0]
@@ -335,6 +345,19 @@ def run_scenes(pg, a, mark, state, kalam_quiet, say, hold_space, wait_state):
                 if "स्पेस दबाकर" in said:
                     hold_space(); LAST[0] = listens(); n0 = n_kalam()
             return False
+
+        if a.scene == "maths":
+            # ------------------------------------------------------------ maths: one spoken line becomes notation
+            for k in range(3):
+                answer(f"m1{k or ''}", M1, name="m_answer" if k == 0 else None)
+                if M1_READBACK in last_kalam():
+                    break
+                mark(f"m1_wrong{k}", said=last_kalam()[:80])
+                reply(f"m1_no{k}", "नहीं, गलत है")           # Kalam wrote something else: "galat", then again
+            reply("myes", "सही है", name="m_yes")
+            mark("end")
+            pg.wait_for_timeout(1500)
+            return
 
         # ---------------------------------------------------------------- 3. question 1: a slip, "galat", the right answer
         answer("a1", A1_SLIP, name="answer1")

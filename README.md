@@ -2,6 +2,9 @@
 
 **An offline voice exam scribe for blind and low-vision students.**
 
+**Demo video (2:58):** [youtu.be/zaLcVmyvCqk](https://youtu.be/zaLcVmyvCqk). One continuous take of
+the real app on a laptop GPU, a full exam by voice, then a maths paper. Hindi, with English captions.
+
 Today a blind student in India takes every exam through a human scribe: often a junior
 student, sometimes paid up to ₹1,500 a paper, who may come late, may not come at all, or may
 write what he understood instead of what she said. Apni Kalam replaces that scribe with a

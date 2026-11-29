@@ -33,7 +33,9 @@ CHAPTERS = [  # (mark that starts it, title, what it shows)
     ("galat", "She fixes a slip", "“Galat” throws the line away. She says it again."),
     ("finish", "She finishes by voice", "Finishing always asks first."),
     ("sheet", "The answer book", "Her exact words, her own voice behind each line, a sealed record."),
+    ("m_answer", "A maths paper", "Spoken maths becomes notation. Kalam writes; she does the maths."),   # the maths take
 ]
+SHEET_CH = 1 + [c[0] for c in CHAPTERS].index("sheet")
 
 # English for what the student says and for the values inside Kalam's lines
 GLOSS = {
@@ -60,6 +62,11 @@ GLOSS = {
     "मानव हृदय में कितने कक्ष होते हैं?": "How many chambers does the human heart have?",
     "पानी किस तापमान पर उबलता है?": "At what temperature does water boil?",
     "विज्ञान — इकाई परीक्षा (कक्षा 10)": "Science, unit test (Class 10)",
+    "एक्स का वर्ग प्लस दो एक्स माइनस आठ बराबर शून्य": "x squared plus two x minus eight equals zero",
+    "एक्स का वर्ग प्लस 2 एक्स माइनस 8 बराबर 0": "x² + 2x − 8 = 0",
+    "हल कीजिए: एक्स का वर्ग प्लस 2 एक्स बराबर 8": "Solve: x² + 2x = 8",
+    "गणित, कक्षा 10 (नमूना प्रश्नपत्र)": "Maths, Class 10 (sample paper)",
+    "लिख लिया": "Written.",
 }
 DIGIT_EN = {"शून्य": "0", "एक": "1", "दो": "2", "तीन": "3", "चार": "4", "पाँच": "5", "छह": "6", "सात": "7", "आठ": "8", "नौ": "9"}
 
@@ -193,6 +200,9 @@ CARDS = {
       <p style="margin-top:50px">Run it: <code>docker compose up</code></p>
       <p style="margin-top:22px">github.com/Shikari-ai/apni-kalam · Strictly offline: no web version</p>
       <p style="margin-top:22px; color:#F2C14E; font-weight:700">Built by voice with Wispr Flow.</p></div>""",
+    "maths": """<div class="wrap"><div class="k">Another paper · Maths</div><div class="big">Spoken maths becomes notation.</div>
+      <p style="margin-top:30px">Kalam has read question 1 aloud: <b style="color:#fff">“Solve x² + 2x = 8”</b>.
+      She works it out and speaks each line. Kalam writes only what she says: it never solves.</p></div>""",
 }
 
 BAND_CSS = f"""
@@ -302,8 +312,154 @@ def fit(x, dur, work, rate=48000):
     return read_pcm(dst)
 
 
-CARD_SECS = {"title": 3.5, "problem": 6.0, "end": 7.0}
+CARD_SECS = {"title": 2.8, "problem": 5.0, "end": 5.0, "maths": 2.8}
 TRANS = 1.6                                          # a titled scene change, where the film jumps
+
+
+def maths_body(take, base, tr, out_dir):
+    """The maths take (director.py --scene maths), from Kalam's listening beep after question 1 to her
+    "लिख लिया" once the line is written: one continuous piece at normal speed, with the same band."""
+    work = take / "work"; work.mkdir(exist_ok=True)
+    meta = json.loads((take / "take.json").read_text("utf-8"))
+    v0 = meta["video_t0"]
+    T = lambda ms: (ms - v0) / 1000.0
+    marks = {m["name"]: T(m["t"]) for m in meta["marks"]}
+    ev = meta["events"]
+    student_text = {f"/__e2e__/{k}.wav": v for k, v in meta["student_lines"].items()}
+    R = 48000
+
+    beeps = [(T(e["t"]), e.get("kind")) for e in ev if e["type"] == "app_beep"]
+    start = max(t for t, k in beeps if k == "listen" and t <= marks["m_answer"] + 0.2) - 0.45
+    saved = min(t for t, k in beeps if k == "saved" and t >= marks["m_yes"])
+    question = next(e for e in ev if e["type"] == "app_play" and "सवाल 1," in (e.get("text") or ""))
+    q_text = question["text"][question["text"].index("सवाल 1,"):]
+    done = next(e for e in ev if e["type"] == "app_play" and (e.get("text") or "").startswith("लिख लिया") and T(e["t"]) >= saved - 0.5)
+    done_text = "लिख लिया।"                         # only its first sentence: the scene ends there
+    done_x = tts_pcm(base, done_text, work)
+    voiced = np.where(np.abs(done_x[:, 0]) > 0.01)[0]
+    end = T(done["t"]) + (voiced[-1] / R if len(voiced) else 0.8) + 0.5
+
+    # ---- sound, rebuilt from the take's clock (as in main): Kalam's lines, the earcons, her clips
+    mix = np.zeros((int((end + 2) * R), 2), np.float32)
+
+    def place(x, t):
+        at = int(t * R)
+        if 0 <= at < len(mix):
+            n = min(len(x), len(mix) - at); mix[at:at + n] += x[:n]
+    subs, speech, kal_rms = [], [], []
+    for e in ev:
+        t_ = T(e["t"])
+        if e["type"] == "app_play" and e.get("text") and start - 0.1 <= t_ <= end:
+            text = done_text if e is done else e["text"]
+            x = tts_pcm(base, text, work)
+            if e is not done:
+                x = fit(x, (e.get("dur") or 0) / 1000, work)
+            v = x[np.abs(x[:, 0]) > 0.01]
+            if len(v): kal_rms.append(float(np.sqrt(np.mean(v ** 2))))
+            place(x, t_ + 0.02)
+            s1 = t_ + len(x) / R
+            subs.append((t_, s1, "kalam", text, tr(text)[0])); speech.append((t_, s1))
+        elif e["type"] == "app_beep" and e.get("kind") in BEEPS and start - 0.1 <= t_ <= end:
+            place(tones(BEEPS[e["kind"]]), t_ + 0.02); speech.append((t_, t_ + 0.3))
+    target = float(np.median(kal_rms)) * 1.1
+    for e in ev:
+        if e["type"] != "student_say_start" or not (start <= T(e["t"]) <= end):
+            continue
+        key = e["url"].rsplit("/", 1)[1].split(".")[0]
+        clip = read_pcm(take / "student" / f"{key}.wav")
+        v = clip[np.abs(clip[:, 0]) > 0.01]
+        clip *= target / max(1e-6, float(np.sqrt(np.mean(v ** 2))) if len(v) else 1.0)
+        place(clip, T(e["t"]))
+        hi = student_text.get(e["url"], "")
+        s1 = T(e["t"]) + e["dur"] / 1000
+        subs.append((T(e["t"]), s1, "student", hi, gloss(hi) if gloss(hi) != hi else "")); speech.append((T(e["t"]), s1))
+    mix = mix / max(1e-6, float(np.max(np.abs(mix)))) * 0.89
+    write_wav(work / "mix.wav", mix)
+
+    # ---- the cut: one piece; only dead air longer than 2 s would shorten (the wait for Kalam has its ticks)
+    keep = [[start, end]]
+
+    def remove(r0, r1):
+        nonlocal keep
+        out = []
+        for k0, k1 in keep:
+            if r1 <= k0 or r0 >= k1:
+                out.append([k0, k1]); continue
+            if k0 < r0: out.append([k0, r0])
+            if r1 < k1: out.append([r1, k1])
+        keep = out
+    t = start
+    for s0, s1 in sorted(speech) + [(end, end)]:
+        if s0 - t > 2.0:
+            remove(t + 0.5, s0 - 0.5)
+        t = max(t, s1)
+    segs = [(k0, k1) for k0, k1 in keep if k1 - k0 > 0.05]
+
+    def out_time(src):
+        acc = 0.0
+        for k0, k1 in segs:
+            if src < k0: return acc
+            if src <= k1: return acc + (src - k0)
+            acc += k1 - k0
+        return acc
+    total = out_time(end)
+
+    n = len(segs)
+    fc = [f"[0:v]fps={FPS},split={n}" + "".join(f"[v{i}]" for i in range(n)),
+          "[1:a]aresample=48000,apad,asplit=" + str(n) + "".join(f"[a{i}]" for i in range(n))]
+    parts = []
+    for i, (k0, k1) in enumerate(segs):
+        fc.append(f"[v{i}]trim={k0:.3f}:{k1:.3f},setpts=PTS-STARTPTS,format=yuv420p[vv{i}]")
+        fc.append(f"[a{i}]atrim={k0:.3f}:{k1:.3f},asetpts=PTS-STARTPTS[aa{i}]")
+        parts.append(f"[vv{i}][aa{i}]")
+    fc.append("".join(parts) + f"concat=n={n}:v=1:a=1[mv][ma]")
+    main_mp4 = work / "main.mp4"
+    ff("-i", str(take / "video.webm"), "-i", str(work / "mix.wav"), "-filter_complex", ";".join(fc),
+       "-map", "[mv]", "-map", "[ma]", "-c:v", "libx264", "-preset", "medium", "-crf", "16", "-pix_fmt", "yuv420p",
+       "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", str(main_mp4))
+
+    # ---- the band: the question (already read aloud) stays in Kalam's bubble until she speaks again
+    ch_no = 1 + [c[0] for c in CHAPTERS].index("m_answer")
+    ch = (ch_no, CHAPTERS[ch_no - 1][1], CHAPTERS[ch_no - 1][2])
+    osubs = [(-5.0, -1.0, "kalam", q_text, tr(q_text)[0])]
+    osubs += sorted((out_time(s0), out_time(s1), w, hi, en) for s0, s1, w, hi, en in subs)
+    cuts = sorted({0.0, total} | {x for s_ in osubs for x in (s_[0], s_[1] + 0.3)})
+    cuts = [c for c in cuts if 0 <= c <= total]
+    states = []
+    for k in range(len(cuts) - 1):
+        c0, c1 = cuts[k], cuts[k + 1]
+        if c1 - c0 < 0.04: continue
+        mid = (c0 + c1) / 2
+        last = lambda w: next(((h_, e_) for s0, s1, ww, h_, e_ in reversed(osubs) if ww == w and s0 <= mid), None)
+        on = next((ww for s0, s1, ww, h_, e_ in reversed(osubs) if s0 <= mid <= s1 + 0.3), None)
+        states.append((c1 - c0, band_html(ch, last("kalam"), last("student"), on)))
+    pngs, lst = {}, []
+    with sync_playwright() as p:
+        b = p.chromium.launch(channel="chrome")
+        pg = b.new_page(viewport={"width": W, "height": BAND})
+        for dur, page in states:
+            if page not in pngs:
+                f = work / f"band{len(pngs):03d}.png"
+                pg.set_content(page); pg.wait_for_timeout(120)
+                pg.screenshot(path=str(f)); pngs[page] = f
+            lst.append((pngs[page], dur))
+        b.close()
+    with open(work / "band.txt", "w", encoding="utf-8") as f:
+        for png, dur in lst:
+            f.write(f"file '{png.as_posix()}'\nduration {dur:.3f}\n")
+        f.write(f"file '{lst[-1][0].as_posix()}'\n")
+    band_mp4 = work / "band.mp4"
+    ff("-f", "concat", "-safe", "0", "-i", str(work / "band.txt"), "-vf", f"fps={FPS},format=yuv420p", "-c:v", "libx264", "-crf", "14",
+       "-t", f"{total:.3f}", str(band_mp4))
+    body = out_dir / "body-maths.mp4"
+    ff("-i", str(main_mp4), "-i", str(band_mp4), "-filter_complex",
+       f"[0:v][1:v]vstack=inputs=2,format=yuv420p,fade=t=in:st=0:d=0.4,fade=t=out:st={total - 0.4:.3f}:d=0.4[v];"
+       f"[0:a]afade=t=out:st={total - 0.3:.3f}:d=0.3[a]",
+       "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-crf", "16", "-preset", "medium", "-c:a", "aac", "-b:a", "192k", "-shortest", str(body))
+    print(f"maths scene: {start:.1f}-{end:.1f} s of the take -> {total:.1f} s in {len(segs)} piece(s)")
+    for s0, s1, w, hi, en in osubs:
+        print(f"   {s0:6.1f} {w:7s} {hi[:70]} | {en[:60]}")
+    return body, total
 
 
 def main():
@@ -313,8 +469,9 @@ def main():
     ap.add_argument("--plan", action="store_true", help="print the cut plan only")
     ap.add_argument("--base", default="http://localhost:8790", help="the app, for Kalam's voice")
     ap.add_argument("--jump", action="store_true", help="skip from 'code correct' to question 1 (a titled scene change)")
+    ap.add_argument("--maths", default=None, help="the maths take (director.py --scene maths): its scene goes before the end card")
     a = ap.parse_args()
-    take = Path(a.take)
+    take = Path(a.take).resolve()
     work = take / "work"; work.mkdir(exist_ok=True)
     meta = json.loads((take / "take.json").read_text("utf-8"))
     v0 = meta["video_t0"]
@@ -415,6 +572,8 @@ def main():
 
     # ---- the cut list: one continuous take, normal speed; only dead air (> 2 s) shortens
     start, end = marks["teacher"] - 0.2, marks["end"] + 1.2
+    if a.maths:                                   # room for the maths scene in 3 minutes: a shorter look at the seal
+        end = marks["stamp"] + 3.2
     protected = [(marks["teacher"] - 0.2, marks["home"] + 1.5), (marks["sheet"] - 0.5, end)]
     is_prot = lambda t: any(p0 <= t <= p1 for p0, p1 in protected)
     keep = [[start, end]]
@@ -428,6 +587,9 @@ def main():
             if k0 < r0: out.append([k0, r0])
             if r1 < k1: out.append([r1, k1])
         keep = out
+    if a.maths:                                   # still frames only, no sound: the code card once shown, the answer book's header
+        remove(marks["code"] + 1.6, marks["code"] + 2.6)
+        remove(marks["sheet"] + 0.8, marks["sheet"] + 2.0)
     jumps = []
     if a.jump and q1_at:
         ok = [s1 for s0, s1, w, hi, _ in subs if w == "kalam" and "कोड सही है" in hi]
@@ -496,7 +658,7 @@ def main():
         last = lambda w: next(((h_, e_) for s0, s1, ww, h_, e_ in reversed(osubs) if ww == w and s0 <= mid), None)
         on = next((ww for s0, s1, ww, h_, e_ in reversed(osubs) if s0 <= mid <= s1 + 0.3), None)
         kal_l, stu_l = last("kalam"), last("student")
-        if ch[0] == 1 or (ch[0] == len(CHAPTERS) and on is None):
+        if ch[0] == 1 or (ch[0] == SHEET_CH and on is None):
             kal_l = stu_l = None                 # the teacher's screen and the answer book: the caption only
         states.append((c1 - c0, band_html(ch, kal_l, stu_l, on)))
     pngs, lst = {}, []
@@ -544,9 +706,15 @@ def main():
            "-vf", f"fps={FPS},format=yuv420p,fade=t=in:st=0:d=0.6,fade=t=out:st={secs - 0.6}:d=0.6",
            "-c:v", "libx264", "-crf", "16", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-shortest", str(out))
     card("title", CARD_SECS["title"], work / "c1.mp4"); card("problem", CARD_SECS["problem"], work / "c2.mp4"); card("end", CARD_SECS["end"], work / "c3.mp4")
+    pieces = [work / "c1.mp4", work / "c2.mp4", body]
+    if a.maths:
+        card("maths", CARD_SECS["maths"], work / "cm.mp4")
+        body2, _ = maths_body(Path(a.maths).resolve(), a.base, tr, work)
+        pieces += [work / "cm.mp4", body2]
+    pieces.append(work / "c3.mp4")
     out = Path(a.out)
-    ff("-i", str(work / "c1.mp4"), "-i", str(work / "c2.mp4"), "-i", str(body), "-i", str(work / "c3.mp4"),
-       "-filter_complex", "[0:v][0:a][1:v][1:a][2:v][2:a][3:v][3:a]concat=n=4:v=1:a=1[v][a]",
+    ins = [x for p_ in pieces for x in ("-i", str(p_))]
+    ff(*ins, "-filter_complex", "".join(f"[{i}:v][{i}:a]" for i in range(len(pieces))) + f"concat=n={len(pieces)}:v=1:a=1[v][a]",
        "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-crf", "18", "-preset", "slow", "-pix_fmt", "yuv420p",
        "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(out))
     info = subprocess.run([FF, "-i", str(out)], capture_output=True, text=True).stderr.split("Duration: ")[1].split(",")[0]
