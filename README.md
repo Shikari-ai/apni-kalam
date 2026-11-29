@@ -19,6 +19,10 @@ the coding tool was dictated with Wispr Flow (see [BUILD_LOG.md](BUILD_LOG.md)).
 
 ## Run it
 
+New to Docker, or setting it up for a school? Follow the step-by-step **[user manual](MANUAL.md)**:
+installing, running an exam, the student's voice commands and keys, printing answer sheets, and fixes
+for common problems.
+
 ```bash
 docker compose up --build
 ```
