@@ -254,12 +254,12 @@ td b { color: var(--ink); }
   <h1>Tested end to end, without a human in the loop</h1>
   <table style="margin-bottom:10px; font-size:12.5px">
     <tr><th style="width:28%">Test</th><th style="width:22%">Result</th><th>What it means</th></tr>
-    <tr><td><b>Virtual student</b>: 21 whole exams in Chrome (30 Nov)</td><td><b>21/21 passed</b> unaided, 0 echo</td><td>Quiet and noisy rooms, Hinglish, English, pauses, speech rates, commands, one-key turns, a teacher's paper, maths. <b>Two exams answered only by real human recordings</b> (FLEURS, 9 men, 9 women): 17/18 right first time. A fresh clone from GitHub passed on a CPU too.</td></tr>
+    <tr><td><b>Virtual student</b>: 21 whole exams in Chrome (30 Nov)</td><td><b>21/21 passed</b> unaided, 0 echo</td><td>Quiet and noisy rooms, Hinglish, English, pauses, speech rates, commands, one-key turns, a teacher's paper, maths. <b>Two exams answered only by real human recordings</b> (FLEURS, 9 men, 9 women): 17/18 right first time. A fresh clone from GitHub passed on a CPU too. The loudest room (5 dB crowd noise) is the exception: answers always right, but spoken "next question" understood in 2 of 11 runs; she uses the → key there.</td></tr>
     <tr><td><b>Real person, eyes covered</b>: the builder, 3 exams</td><td>12 lines, 4 sent back with "galat"</td><td>15 voice commands. The first two exams found bugs (stuck on question 1, marks over the limit), fixed that night; the third was finished unaided in 8 minutes.</td></tr>
     <tr><td><b>Spoken exam code</b>, whole code in one go</td><td><b>24/24</b> right paper; <b>0/16</b> fake codes opened</td><td>Checked only against codes on the laptop. Fallback, one digit per press: 95% right on GPU, with codes that skip the hard 6 and 8.</td></tr>
     <tr><td><b>Maths</b>, 25 spoken sentences</td><td><b>22-24/25</b> right notation</td><td>11/25 before maths mode; ~1.2 s a line. Always missed: the full quadratic formula in one breath.</td></tr>
     <tr><td><b>Real recorded Hindi</b>, FLEURS hi_in</td><td><b>8.4%</b> word errors</td><td>Hindi model on GPU (trained on FLEURS too, so flattering); turbo 18.2%, small 34.6%. About 1 word in 10 is still wrong, which is why every line is read back.</td></tr>
-    <tr><td><b>Her wait</b>, send to read-back</td><td>GPU ~2 s (English, maths), ~5 s (Hindi) · CPU ~7 s</td><td>Measured in full exams. No GPU needed: it falls back to the CPU by itself. Unit tests: 162 + 72 pass.</td></tr>
+    <tr><td><b>Her wait</b>, send to read-back</td><td>GPU ~2 s (English, maths), ~5 s (Hindi) · CPU ~7 s</td><td>Measured in full exams. No GPU needed: it falls back to the CPU by itself. Unit tests: 167 + 73 pass.</td></tr>
   </table>
   <p class="small">Honest gap: no blind student has used it yet. Trials with a school for the blind come first in the launch plan.</p>
   <div class="foot"><span>Reports: eval/e2e_report.md, eval/digit_lab in the repo</span><span>9</span></div>

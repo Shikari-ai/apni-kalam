@@ -344,7 +344,7 @@ synthetic (Piper and Windows voices), which is the main caveat.
 | Speech-to-text alone, GPU | English answer ~0.7 s · maths line ~1.2 s · Hindi answer ~2.4 s for the model (real FLEURS clips) · *"sahi hai"* ~0.17 s · whole code ~0.5 s |
 | Her wait, send to read-back, one student, GPU | English ~2 s · maths ~2.3 s · Hindi ~5 s (the model plus the command double-check and the guards) |
 | Her wait, send to read-back, CPU (fresh clone, full exams) | Hindi science answer ~6.7 s (speech-to-text 5.6 s) · maths ~7.8 s (7.3 s) · *"sahi hai"* ~1.8 s · whole code ~2 s |
-| Full exams, virtual student, GPU (30 Nov 2026) | **21/21 passed with no human help**, 0 echo hits: clean and noisy rooms, Hinglish, English, long pauses, speech rates, one-key turns, forgotten sends, voice commands, a teacher's paper, the maths paper, and **2 exams answered entirely by real human recordings** (17/18 right the first time). Report: `eval/e2e_report.md` |
+| Full exams, virtual student, GPU (30 Nov 2026) | **21/21 passed with no human help**, 0 echo hits: clean and noisy rooms, Hinglish, English, long pauses, speech rates, one-key turns, forgotten sends, voice commands, a teacher's paper, the maths paper, and **2 exams answered entirely by real human recordings** (17/18 right the first time). Report: `eval/e2e_report.md` The loudest room (crowd noise at 5 dB) is the exception: across 11 runs her answers were written right every time (0-5% word errors), but the spoken *"Kalam, agla sawal"* was understood in only 2, so the second answer stayed in question 1. In a room that loud she moves on with the **→ key**. |
 | Full exams on a fresh clone from GitHub, CPU (`docker compose up --build`, as a judge would) | short exam and maths exam both passed with no human help |
 | Real person, eyes covered (the builder, 29 Nov 2026) | 3 exams by voice and one key: 12 lines written, 4 read-backs rejected with *galat* and said again, 15 voice commands; the first two found bugs (stuck on question 1, marks over the limit, commands waiting for Space), fixed that night; the third was finished unaided in 8 minutes |
 | Echo (Kalam hearing itself) | 0 hits in the end-to-end runs |
@@ -361,8 +361,8 @@ synthetic (Piper and Windows voices), which is the main caveat.
 ## Tests
 
 ```bash
-npm test                                     # 162 front-end tests (node --test)
-python -m pytest tests/test_server.py        # 72 server tests
+npm test                                     # 167 front-end tests (node --test)
+python -m pytest tests/test_server.py        # 73 server tests
 python tests/e2e/run_all.py                  # virtual student: full exams in Chrome
 python tests/e2e/math_bench.py --math        # 25 spoken maths sentences through the speech path
 ```

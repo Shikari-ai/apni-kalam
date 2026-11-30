@@ -253,7 +253,10 @@ and auto-send are set in **Exam setup → Exam options**.
   key is used.
 - Exams, recordings and question papers are kept in a Docker volume called `…_kalam-data`. They
   survive restarts and updates.
-- To back them up, copy them out of the running app:
+- **After every exam, keep a copy outside the app:** open the answer sheet, press **Print or save as
+  PDF**, and save the PDF (the printed copy shows the verification stamp and the log fingerprint).
+- To back up everything (recordings, logs, papers), copy it out of the running app:
   `docker compose cp kalam:/data ./kalam-backup`
-- **Careful:** `docker compose down -v` deletes the volume, and with it **every exam and paper**
-  on this laptop. Plain `docker compose down` is safe.
+- **Never run `docker compose down -v` on an exam laptop.** The `-v` deletes the volume, and with it
+  **every exam, recording and paper** on this laptop, with no way back. Plain `docker compose down`
+  is safe. Make a backup first if anyone needs to reset Docker.

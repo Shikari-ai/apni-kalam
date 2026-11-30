@@ -119,7 +119,8 @@ const UNSUP = Object.fromEntries(Object.entries(SUP).map(([k, v]) => [v, k === '
 const SUP_RE = /[⁰¹²³⁴⁵⁶⁷⁸⁹ⁿˣʸᵐᵃᵇᵏ⁻⁺]+/;
 
 function sup(s) {
-  const t = String(s).replace(/\s+/g, '');
+  const t0 = String(s).replace(/\s+/g, '');
+  const t = /^\(.*\)$/.test(t0) && balancedInside(t0) ? t0.slice(1, -1) : t0;      // x^(n+1) -> xⁿ⁺¹
   return [...t].every((c) => SUP[c]) ? [...t].map((c) => SUP[c]).join('') : `^(${t})`;
 }
 
@@ -276,7 +277,10 @@ function build(toks) {
   const items = [];
   let pendRoot = null, pendFn = null, pendPow = false, pendFrac = false, pendDot = false, pendNeg = false;
   const lastTerm = () => (items.length && items[items.length - 1].k === 'term' ? items[items.length - 1] : null);
-  const wrap = (s) => (/^[\w\d.πθαβ²³⁰¹⁴⁵⁶⁷⁸⁹ⁿ√∛]+$/u.test(s) || /^\([^()]*\)$/.test(s) || /^\(.*\)$/.test(s) && balancedInside(s) ? s : `(${s})`);
+  const wrap = (s) => {
+    const core = s.replace(/[²³⁰¹⁴⁵⁶⁷⁸⁹ⁿ⁺⁻ˣʸᵐᵃᵇᵏ]+$/u, '');      // "(a + b)²" is already one term
+    return /^[\w\d.πθαβ²³⁰¹⁴⁵⁶⁷⁸⁹ⁿ√∛]+$/u.test(s) || /^\(.*\)$/.test(core) && balancedInside(core) ? s : `(${s})`;
+  };
 
   function addTerm(s, joinable = true) {
     if (pendRoot) { s = pendRoot + wrap(s); pendRoot = null; }
@@ -284,9 +288,11 @@ function build(toks) {
     if (pendNeg) { s = `−${s}`; pendNeg = false; }
     const last = lastTerm();
     if (last && pendPow) { last.s += sup(s); pendPow = false; return; }
-    if (last && pendFrac) { last.s = `${wrap(last.s)}/${wrap(s)}`; pendFrac = false; return; }
+    if (last && pendFrac) { last.s = `${wrap(last.s)}/${wrap(s)}`; last.den = !/\s/.test(s); pendFrac = false; return; }
     if (last && pendDot && /^\d+$/.test(last.s) && /^\d+$/.test(s)) { last.s += `.${s}`; pendDot = false; return; }
     pendPow = pendFrac = pendDot = false;
+    // a letter right after a fraction's denominator joins it: "बटा दो ए" -> /2a
+    if (last && joinable && last.den && /^[a-zπθαβ]/u.test(s) && !/\s/.test(s)) { last.s += s; return; }
     // juxtaposition: 2 x -> 2x, a b -> ab, π r -> πr (two plain numbers stay apart)
     if (last && joinable && last.join && !/^[\d−]/.test(s) && !/\s/.test(last.s)) { last.s += s; return; }
     items.push({ k: 'term', s, join: joinable });
@@ -321,14 +327,20 @@ function build(toks) {
         items.push({ k: 'op', s: t.v });
         break;
       }
-      case 'lp': items.push({ k: 'open' }); break;
+      // A bracket keeps what came before it ("माइनस (x + 1)", "बटा (c − d)", "की घात (n + 1)",
+      // "वर्गमूल …") for the whole bracket, not for the first term inside it.
+      case 'lp':
+        items.push({ k: 'open', pend: { pendRoot, pendFn, pendPow, pendFrac, pendNeg } });
+        pendRoot = pendFn = null; pendPow = pendFrac = pendNeg = false;
+        break;
       case 'rp': {
         let j = items.length - 1;
         while (j >= 0 && items[j].k !== 'open') j--;
         if (j < 0) { items.push({ k: 'word', s: t.src }); break; }
         const span = items.splice(j);
-        span.shift();
-        items.push({ k: 'term', s: `(${render(span)})`, join: true });
+        const open = span.shift();
+        ({ pendRoot, pendFn, pendPow, pendFrac, pendNeg } = open.pend);
+        addTerm(`(${render(span)})`);
         break;
       }
       default: items.push({ k: 'word', s: t.src });

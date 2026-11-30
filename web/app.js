@@ -2688,6 +2688,15 @@ function wireUi() {
   });
   document.addEventListener('keydown', onKeyDown);
   document.addEventListener('keyup', onKeyUp);
+  // Focus lost while Space is held (an invigilator clicked another window, alt-tab): the keyup
+  // never comes. Drop the held press (nothing is sent or paused; her words stay in the open turn)
+  // instead of leaving the key stuck down; push-to-talk ends as if released.
+  const dropHeldKey = () => {
+    if (gesture?.pressing && press.src === 'key') { clearPress(); renderSoon(); }
+    if (pushToTalk) { pushToTalk = false; audio?.endNow?.(); }
+  };
+  window.addEventListener('blur', dropHeldKey);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) dropHeldKey(); });
 }
 
 // The newest answer sheet. Shown on its own only when the Recent exams card is not (no session list).
