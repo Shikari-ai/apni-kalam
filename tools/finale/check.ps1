@@ -1,0 +1,39 @@
+# Apni Kalam: a two-minute check before a demo (Windows, PowerShell).
+#
+#   powershell -ExecutionPolicy Bypass -File tools\finale\check.ps1
+#
+# Checks the app answers, which ears and voices are loaded, the GPU temperature, free disk and RAM,
+# that every model file is present (fetch_models --verify), and runs the fast unit tests.
+# Prints OK / PROBLEM lines; for each PROBLEM see tools\finale\FIXIT.md.
+$root = Resolve-Path (Join-Path $PSScriptRoot '..\..')
+Set-Location $root
+$bad = 0
+function Ok($m) { Write-Host "OK       $m" }
+function Bad($m) { Write-Host "PROBLEM  $m" -ForegroundColor Yellow; $script:bad++ }
+
+try {
+    $h = Invoke-RestMethod -Uri 'http://localhost:8790/api/health' -TimeoutSec 5
+    if ($h.asr.ready) { Ok ("app answers; ears: {0}, answers: {1}, Hindi: {2}, device: {3}" -f $h.asr.model, $h.asr.answer_model, $h.asr.hindi_model, $h.asr.answer_device) }
+    else { Bad 'app answers but the ears are not ready (still loading? wait a minute)' }
+    if ($h.tts.ready) { Ok ("voice: {0}" -f $h.tts.engine) } else { Bad 'Kalam''s voice is not ready' }
+    if ($h.asr.answer_device -eq 'cuda' -and -not $h.asr.hindi_model) { Bad 'GPU build without the Hindi model (Hindi answers less accurate)' }
+} catch { Bad 'the app does not answer on http://localhost:8790 (run tools\finale\start.ps1)' }
+
+try {
+    $t = (nvidia-smi --query-gpu=temperature.gpu,memory.used,memory.total --format=csv,noheader 2>$null)
+    if ($t) { $c = [int]($t.Split(',')[0]); if ($c -le 83) { Ok "GPU $t" } else { Bad "GPU is hot: $t (let it cool, check the fan)" } }
+} catch { }
+
+$d = Get-PSDrive -Name ($root.Path.Substring(0, 1))
+if ($d.Free -gt 5GB) { Ok ("disk: {0:N1} GB free" -f ($d.Free / 1GB)) } else { Bad ("disk: only {0:N1} GB free" -f ($d.Free / 1GB)) }
+$os = Get-CimInstance Win32_OperatingSystem
+$free = $os.FreePhysicalMemory * 1KB
+if ($free -gt 3GB) { Ok ("RAM: {0:N1} GB free" -f ($free / 1GB)) } else { Bad ("RAM: only {0:N1} GB free (close other programs)" -f ($free / 1GB)) }
+
+python server\fetch_models.py --verify *> $env:TEMP\kalam_verify.txt
+if ($LASTEXITCODE -eq 0) { Ok 'all model files present (fetch_models --verify)' } else { Bad "a model file is missing: see $env:TEMP\kalam_verify.txt" }
+
+$n = node --test tests/core.test.mjs tests/math.test.mjs tests/paper.test.mjs tests/guess.test.mjs tests/audio.test.mjs 2>&1 | Select-String -Pattern '^. (pass|fail) '
+if ($n -match 'fail 0') { Ok ("unit tests: " + ($n -join ', ')) } else { Bad ("unit tests: " + ($n -join ', ')) }
+
+if ($bad -eq 0) { Write-Host "`nAll good." } else { Write-Host "`n$bad problem(s): see tools\finale\FIXIT.md" }
