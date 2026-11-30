@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import random
 import re
 import shutil
@@ -102,9 +103,33 @@ def to_notation(texts: list[str]) -> list[str]:
         return texts
 
 
+# How picky the virtual student is (E2E_STUDENT). "strict" (the default since 30 Nov): she says "sahi
+# hai" only to a read-back that is word for word what she said, spacing aside ("चंद्र शेखर" and
+# "चंद्रशेखर" sound the same), as a real student would. "lenient" (the old rule): up to ACCEPT_WER of
+# the words, or ACCEPT_CER of the characters, may be wrong. The lenient rule let "भाप" (steam) be saved
+# as "भाव" (feeling) and still counted the exam as passed; reports say which rule a run used.
+STUDENT = os.environ.get("E2E_STUDENT", "strict").strip().lower()
+STUDENT_RULE = ("strict: accepts a read-back only if it is word for word what she said (spacing aside)"
+                if STUDENT != "lenient" else
+                f"lenient: accepts a read-back with up to {int(ACCEPT_WER * 100)}% of the words wrong")
+
+
+def _sound_key(text: str) -> str:
+    """How a line sounds read aloud, for the strict student: folded letters with word gaps and the
+    short "a" removed, so "चंद्र शेखर" = "चंद्रशेखर" and "अंतर-परस्पर" = "अंतर परस्पर", while
+    "भाप" (b-p) and "भाव" (b-v) stay different."""
+    return "".join(tn.folded_tokens(text)).replace("a", "")
+
+
 def sounds_right(said: str, heard: str) -> bool:
-    """Would she accept this read-back of what she said? (folded WER or CER small enough)"""
+    """Would she accept this read-back of what she said?"""
     c = tn.compare(said, heard)
+    if STUDENT != "lenient":
+        if c["err_folded"] == 0 or _sound_key(said) == _sound_key(heard):
+            return True
+        # numbers read back as she said them ("20%" / "बीस प्रतिशत", "1963" / "एक हजार नौ सौ तिरेसठ")
+        a2, b2 = to_notation([said, heard])
+        return _sound_key(a2) == _sound_key(b2)
     return c["err_folded"] / max(1, c["ref_words_folded"]) <= ACCEPT_WER or c["err_chars"] / max(1, c["ref_chars"]) <= ACCEPT_CER
 
 
@@ -1634,6 +1659,7 @@ def main() -> int:
     result["console_errors"] = [c for c in console if c["type"] == "error"]
     result["console_warnings"] = [c for c in console if c["type"] == "warning"][:30]
     result["page_errors"] = page_errors
+    result["student_rule"] = STUDENT_RULE
     result["passed"], result["fail_reasons"] = verdict(sc, result)
     # trace for debugging
     if stu:
