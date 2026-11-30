@@ -264,7 +264,7 @@
       Object.assign(out, {
         ready: true, screen: s.screen, state: s.state, shown: s.shown, q: s.q, total: s.total,
         pending: s.pending ? { text: s.pending.text, math: s.pending.math ?? null, practice: !!s.pending.practice, tries: s.pending.tries, clipId: s.pending.clipId ?? null, unsure: s.pending.unsure || [] } : null,
-        action: core.action ? { kind: core.action.kind, tries: core.action.tries, cmd: core.action.cmd?.cmd ?? null } : null,
+        action: core.action ? { kind: core.action.kind, tries: core.action.tries, cmd: core.action.cmd?.cmd ?? null, arg: core.action.cmd?.arg ?? null } : null,
         practice: core.practice ? { step: core.practice.step, done: !!core.practice.done } : null,
         lines: (s.lines || []).map((l) => ({ id: l.id, q: l.q, text: l.text, unsure: l.unsure || [], clip_id: l.clip_id, reply_clip_id: l.reply_clip_id, all_unsure: !!l.all_unsure, t: l.t, via: l.via || null })),
         heard: s.heard, saying: s.saying, listening: s.listening, speaking: s.speaking, transcribing: s.transcribing,

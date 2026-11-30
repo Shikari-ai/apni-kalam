@@ -1902,3 +1902,13 @@ test('loud room: a garbled text that parsed as a weak command (vague, or a quest
   fx = h.send({ type: 'utterance', text: 'कलम, सवाल दोबारा', words: words('कलम, सवाल दोबारा'), clipId: 'w3', guess: same });
   assert.notEqual(h.s.name, STATES.CONFIRM_ACTION);
 });
+
+test('loud room: "go to the question she is already on" is weak, so a scored "next" is asked about', () => {
+  const h = boot();
+  const guess = { cmd: 'next', arg: null, phrase: 'कलम, अगला सवाल', p: 0.63, gap: -1.51 };
+  const fx = h.send({ type: 'utterance', text: 'कलम एक सवाल', words: words('कलम एक सवाल'), clipId: 'c1x', guess });
+  assert.equal(h.s.name, STATES.CONFIRM_ACTION);
+  assert.match(spoken(fx), /कलम, अगला सवाल\?/);
+  h.say('हाँ');
+  assert.equal(h.s.q, 2);
+});

@@ -965,10 +965,22 @@ const GUESS_PHRASES = {
     ['where', 'Kalam, where am I'], ['repeat', 'Kalam, say again'], ['help', 'Kalam, help'], ['finish', 'Kalam, finish exam'],
     ['skip', 'Kalam, skip'], ['para', 'Kalam, new paragraph'], ['slower', 'Kalam, slower'], ['faster', 'Kalam, faster']],
 };
-export function commandPhrases(lang = 'hi') {
+const GOTO_WORDS = {
+  hi: ['एक', 'दो', 'तीन', 'चार', 'पाँच', 'छह', 'सात', 'आठ', 'नौ', 'दस'],
+  en: ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'],
+};
+export function commandPhrases(lang = 'hi', total = 0) {
   // Hindi commands are said on English papers too ("Kalam, agla sawaal"), so those are scored as well.
   const sets = lang === 'en' ? ['en', 'hi'] : ['hi'];
-  return sets.flatMap((l) => GUESS_PHRASES[l].map(([cmd, phrase]) => ({ cmd, arg: cmd === 'delete' ? 'last' : null, phrase, lang: l })));
+  const out = sets.flatMap((l) => GUESS_PHRASES[l].map(([cmd, phrase]) => ({ cmd, arg: cmd === 'delete' ? 'last' : null, phrase, lang: l })));
+  // "कलम, सवाल दो": go to a question of this paper (up to 10). Without these, a garbled "सवाल दो"
+  // came out as its nearest phrase, "सवाल दोबारा" or "पढ़ के सुनाओ" (5 dB e2e, 30 Nov).
+  for (const l of sets) {
+    for (let n = 1; n <= Math.min(Number(total) || 0, 10); n++) {
+      out.push({ cmd: 'goto', arg: n, phrase: l === 'hi' ? `कलम, सवाल ${GOTO_WORDS.hi[n - 1]}` : `Kalam, question ${GOTO_WORDS.en[n - 1]}`, lang: l });
+    }
+  }
+  return out;
 }
 
 // The first word sounds like "Kalam" give or take one sound ("पलम", "कनम", "वालं"), or the words
@@ -981,13 +993,17 @@ export function mayBeCommand(text) {
   const ws = tokens(text);
   if (!ws.length || ws.length > 6) return false;
   // a radio-news line out of a short noisy clip ("प्रधानमंत्री") is the model's glitch, not her words
-  return wakeish(ws[0]) || QUESTION_WORD.test(ws.join(' ')) || NEWSREADER.test(ws.join(' '));
+  // "सवाल" as the noise leaves it: सवार, सभा, सबाल, सवाइ (5 dB e2e, 30 Nov)
+  const s = ws.join(' ');
+  return wakeish(ws[0]) || QUESTION_WORD.test(s) || /सवार|सभा|सबाल|सबाद|सवाइ|सबाइ/u.test(s) || NEWSREADER.test(s);
 }
 
-// Thresholds from the 30 Nov 5 dB babble clips: the six garbled "next question" clips scored
-// p 0.73-1.00 at gap -0.58 to -1.56; her answers and her name scored gap -1.48 to -2.94 or p < 0.70.
-export const GUESS_MIN_P = 0.7;
-export const GUESS_MIN_GAP = -1.6;
+// Thresholds from the 30 Nov 5 dB babble clips. First set (6 garbled "next question" clips): p 0.73-1.00
+// at gap -0.58 to -1.56. The 11-run check then showed real "next" clips at p 0.63-0.91 and gap down to
+// -1.85 that 0.7 / -1.6 turned away; her long answers sit at gap -2.6 to -2.9. Nothing moves without her
+// yes, so a looser guess costs at most one extra question.
+export const GUESS_MIN_P = 0.6;
+export const GUESS_MIN_GAP = -1.9;
 
 /** The server's phrase scores -> {cmd, arg, phrase, p, gap} when one command clearly wins, else null.
  *  scores = [[index, logP, logP per token]], freePerTok = the free decode's logP per token. */

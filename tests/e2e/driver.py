@@ -932,7 +932,10 @@ class Student:
                 if a.get("kind") == "guess" and not res.get("guess_replied"):
                     # Kalam scored a command out of the noise and asks "did you say ...?": yes only if
                     # it is the command she meant (a real student would); then it counts as issued.
-                    right = a.get("cmd") == expect
+                    # "सवाल दो" said for "next": a guessed go-to-the-next-question is the same move
+                    q_now = s.get("q") or 0
+                    right = a.get("cmd") == expect or (a.get("cmd") == "goto" and (
+                        (expect == "next" and a.get("arg") == q_now + 1) or (expect == "prev" and a.get("arg") == q_now - 1)))
                     self.reply(right, voice=st.get("confirm_voice"), why=f"did you say {a.get('cmd')}? ({'yes' if right else 'no'})")
                     res.setdefault("guesses", []).append({"guess": a.get("cmd"), "right": right})
                     if right:

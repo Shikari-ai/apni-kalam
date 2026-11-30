@@ -39,3 +39,18 @@ test('her answer is not a command: the commands fit far worse than her own words
   const [ph2, sc2] = scored({ next: -3.28, delete: -3.33 });    // her name: no clear winner
   assert.equal(pickCommandGuess(ph2, sc2, -1.81), null);
 });
+
+test('go-to phrases for the paper\'s questions are scored too (up to 10)', () => {
+  const ph = commandPhrases('hi', 3);
+  assert.deepEqual(ph.filter((p) => p.cmd === 'goto').map((p) => [p.arg, p.phrase]), [[1, 'कलम, सवाल एक'], [2, 'कलम, सवाल दो'], [3, 'कलम, सवाल तीन']]);
+  assert.equal(commandPhrases('hi', 40).filter((p) => p.cmd === 'goto').length, 10);
+  assert.equal(commandPhrases('hi').filter((p) => p.cmd === 'goto').length, 0);
+});
+
+test('the 11-run check: a real "next" at p 0.91, gap -1.85 is now guessed; noisy forms of सवाल open the gate', () => {
+  const phrases = commandPhrases('hi', 3);
+  const sc = phrases.map((p, i) => [i, 0, p.cmd === 'next' ? -3.2 : p.cmd === 'prev' ? -3.5 : -3.9]);
+  const g = pickCommandGuess(phrases, sc, -1.35);
+  assert.equal(g?.cmd, 'next');
+  for (const t of ['अवधिनाथ सभा', 'कलम सवार थे', 'वालं सबाइबू']) assert.equal(mayBeCommand(t), true, t);
+});

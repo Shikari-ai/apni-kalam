@@ -1302,7 +1302,10 @@ async function processWav(wav, mode, clip = null) {
   // winner goes to the machine as a guess, and Kalam asks "did you say ...?" before acting.
   let guess = null;
   const total = S()?.total ?? 0;
-  const weak = !cmd || cmd.cmd === 'unknown' || cmd.cmd === 'repeat_question' || (cmd.cmd === 'goto' && !(cmd.arg >= 1 && cmd.arg <= total));
+  // weak: no command, a garbled "Kalam ...", the vague "repeat question", or a question that does not
+  // exist or is the one she is already on ("कलम एक सवाल" on question 1)
+  const weak = !cmd || cmd.cmd === 'unknown' || cmd.cmd === 'repeat_question'
+    || (cmd.cmd === 'goto' && (!(cmd.arg >= 1 && cmd.arg <= total) || cmd.arg === S()?.q));
   if (!practice && mode === 'answer' && wav && !res.dropped && weak) guess = await guessCommand(wav, text, cmd, lang, clip);
   const kind = practice ? 'practice' : cmd ? 'command' : mode;
   const clipId = wav ? await uploadClip(wav, kind) : null;
@@ -1332,7 +1335,7 @@ async function guessCommand(wav, text, cmd, lang, clip) {
   const loud = !!lvl.noisy || (typeof clip?.floorDb === 'number' && clip.floorDb >= -40);
   if (!loud && !(cmd && cmd.cmd === 'unknown')) return null;
   if ((clip?.ms ?? 0) > 6000) return null;
-  const phrases = L.commandPhrases(lang);
+  const phrases = L.commandPhrases(lang, S()?.total ?? 0);
   if (!QUIET) audio?.startTicking?.(WORK_TICK_MS);
   try {
     const q = new URLSearchParams({ lang, mode: 'cmd', phrases: JSON.stringify(phrases.map((ph) => [ph.phrase, ph.lang])) });

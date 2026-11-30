@@ -718,8 +718,9 @@ export function createMachine(config = {}) {
     // galat) treats the clip exactly as it would have been without the guess.
     // A weak parse (no command, a garbled "Kalam ...", the vague "repeat question", or a question that
     // does not exist, "सवाल उन्नीस" on a 3-question paper) gives way to a different scored command.
-    const weak = !cmd || cmd.cmd === 'unknown' || cmd.cmd === 'repeat_question' || (cmd.cmd === 'goto' && !(cmd.arg >= 1 && cmd.arg <= S.total));
-    if (u.guess && weak && !(cmd && cmd.cmd === u.guess.cmd)) {
+    const weak = !cmd || cmd.cmd === 'unknown' || cmd.cmd === 'repeat_question'
+      || (cmd.cmd === 'goto' && (!(cmd.arg >= 1 && cmd.arg <= S.total) || cmd.arg === S.q));
+    if (u.guess && weak && !(cmd && cmd.cmd === u.guess.cmd && (cmd.arg ?? null) === (u.guess.arg ?? null))) {
       S.action = { kind: 'guess', cmd: { cmd: u.guess.cmd, arg: u.guess.arg ?? null }, phrase: u.guess.phrase, u: { ...u, guess: null }, prefix, meta, tries: 0 };
       log('heard', { kind: 'command_guess', q: S.q, text: u.text, guess: u.guess.cmd, arg: u.guess.arg ?? null, p: u.guess.p ?? null, gap: u.guess.gap ?? null, clip_id: u.clipId, t: examT() });
       return speak([actionLine()], CONFIRM_ACTION);
