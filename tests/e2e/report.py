@@ -109,6 +109,20 @@ LIMITS = """\
 """
 
 
+
+def same_words(said: str, heard: str) -> bool:
+    """Word for word (driver.same_words: spacing, punctuation and same-sounding spellings aside)."""
+    from driver import same_words as sw
+    return sw(said, heard or "")
+
+
+def line_exact(line: dict) -> bool:
+    """Is this saved line word for word what she said? Older results have no "exact" field, and
+    their wer_folded == 0 is fuzzy (it passed "विवाहित" for "वैवाहिक"), so recompute those."""
+    if "exact" in line:
+        return bool(line["exact"])
+    return same_words(line.get("said") or "", line.get("saved") or "")
+
 def pct(x):
     return "-" if x is None else f"{x * 100:.0f}%"
 
@@ -172,20 +186,20 @@ def write(run_dir: Path, results: list[dict], bench: dict | None, env: dict) -> 
     real = [r for r in results if (r.get("id") or "").startswith("s_real")]
     if real:
         ans = [s for r in real for s in r.get("steps") or [] if s.get("do") == "answer"]
-        first = sum(1 for s in ans if s.get("attempts") == 1 and not s.get("galat"))
+        first = sum(1 for s in ans if (s.get("heard") or [None])[0] and same_words(s["text"], s["heard"][0]))
         lines = [l for r in real for l in ((r.get("metrics") or {}).get("saved_lines") or [])]
-        exact = sum(1 for l in lines if (l.get("wer_folded") or 0) == 0)
+        exact = sum(1 for l in lines if line_exact(l))
         L.append(f"Real human voices (`{'`, `'.join(r['id'] for r in real)}`): every answer is a real person's recording from "
                  f"Google FLEURS hi_in (CC BY 4.0, men and women); replies and commands are synthetic. **{first} of {len(ans)} "
-                 f"answers accepted at the first read-back** (virtual student, {real[0].get('student_rule') or 'rule not recorded'}); "
-                 f"**{exact} of {len(lines)} saved word for word.**\n")
+                 f"answers read back word for word the first time**; **{exact} of {len(lines)} saved word for word** "
+                 f"(virtual student: {real[0].get('student_rule') or 'rule not recorded'}).\n")
     # Word for word, across every scenario but maths (whose digits-vs-words count as WER): "passed" is about the
     # exam running unaided, not about every word being right, so say how many saved lines are exact.
     allv = [l for r in results if not (r.get("id") or "").startswith("r_maths")
             for l in ((r.get("metrics") or {}).get("saved_lines") or [])]
     if allv:
-        ex = sum(1 for l in allv if (l.get("wer_folded") or 0) == 0)
-        L.append(f"**Saved lines exactly right, word for word (folded): {ex} of {len(allv)} ({100 * ex // len(allv)}%)**, maths "
+        ex = sum(1 for l in allv if line_exact(l))
+        L.append(f"**Saved lines exactly right, word for word: {ex} of {len(allv)} ({100 * ex // len(allv)}%)**, maths "
                  f"excluded. \"Passed\" means the exam ran unaided with the right lines under each question and an intact seal; "
                  f"it does not mean every word was right.\n")
     fails = [(r["id"], r.get("fail_reasons") or []) for r in results if not r.get("passed")]

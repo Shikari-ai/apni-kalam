@@ -109,27 +109,28 @@ def to_notation(texts: list[str]) -> list[str]:
 # the words, or ACCEPT_CER of the characters, may be wrong. The lenient rule let "भाप" (steam) be saved
 # as "भाव" (feeling) and still counted the exam as passed; reports say which rule a run used.
 STUDENT = os.environ.get("E2E_STUDENT", "strict").strip().lower()
-STUDENT_RULE = ("strict: accepts a read-back only if it is word for word what she said (spacing aside)"
+STUDENT_RULE = ("strict: accepts a read-back only if it is word for word what she said "
+                "(spacing, punctuation and same-sounding spellings aside)"
                 if STUDENT != "lenient" else
                 f"lenient: accepts a read-back with up to {int(ACCEPT_WER * 100)}% of the words wrong")
 
 
-def _sound_key(text: str) -> str:
-    """How a line sounds read aloud, for the strict student: folded letters with word gaps and the
-    short "a" removed, so "चंद्र शेखर" = "चंद्रशेखर" and "अंतर-परस्पर" = "अंतर परस्पर", while
-    "भाप" (b-p) and "भाव" (b-v) stay different."""
-    return "".join(tn.folded_tokens(text)).replace("a", "")
+def same_words(said: str, heard: str) -> bool:
+    """Word for word what she said (textnorm.same_words), numbers in either form: "20%" /
+    "बीस प्रतिशत", "1963" / "एक हजार नौ सौ तिरेसठ". Used by the strict student and the exact counts.
+    (Until 30 Nov 17:00 the strict student compared with WER's fuzzy fold, which passed "विवाहित"
+    for "वैवाहिक" and "थलचट" for "तलछट"; this is the fix.)"""
+    if tn.same_words(said, heard):
+        return True
+    a2, b2 = to_notation([said, heard])
+    return tn.same_words(a2, b2)
 
 
 def sounds_right(said: str, heard: str) -> bool:
     """Would she accept this read-back of what she said?"""
-    c = tn.compare(said, heard)
     if STUDENT != "lenient":
-        if c["err_folded"] == 0 or _sound_key(said) == _sound_key(heard):
-            return True
-        # numbers read back as she said them ("20%" / "बीस प्रतिशत", "1963" / "एक हजार नौ सौ तिरेसठ")
-        a2, b2 = to_notation([said, heard])
-        return _sound_key(a2) == _sound_key(b2)
+        return same_words(said, heard)
+    c = tn.compare(said, heard)
     return c["err_folded"] / max(1, c["ref_words_folded"]) <= ACCEPT_WER or c["err_chars"] / max(1, c["ref_chars"]) <= ACCEPT_CER
 
 
@@ -1333,6 +1334,7 @@ def compute_metrics(stu: Student, sheet: dict) -> dict:
         c = tn.compare(u["text"], l.get("text") or "")
         saved_counts.append(c)
         saved_rows.append({"said": u["text"], "saved": l.get("text"), "wer_folded": round(c["err_folded"] / max(1, c["ref_words_folded"]), 3),
+                           "exact": same_words(u["text"], l.get("text") or ""),
                            "unsure": l.get("unsure"), "all_unsure": l.get("all_unsure")})
     raw_counts = [tn.compare(u["text"], (u.get("stt") or {}).get("text") or "") for u in utts if u["kind"] == "answer" and u.get("stt")]
     m["wer_saved"] = tn.rates(saved_counts)

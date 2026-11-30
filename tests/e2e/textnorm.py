@@ -124,6 +124,94 @@ def folded_tokens(s: str) -> list[str]:
     return [f for f in (fold(t) for t in tokens(s)) if f]
 
 
+# ---- word for word (the strict student and the "exact" counts) --------------------
+# fold() above is for WER and is deliberately loose: it merges aspirates (थलचट = तलछट), vowel
+# length (काम = कम) and, through fuzzy_equal, lets a quarter of a word's letters differ
+# (वैवाहिक = विवाहित). None of that is "word for word". same_words() lets only these differ:
+# spacing and punctuation, nukta, chandrabindu/anusvara, and spellings that sound the same
+# (गये/गए, नयी/नई, हिन्दी/हिंदी, सम्बन्ध/संबंध, दुःख/दुख). An English word written in the other
+# script ("internet" / "इंटरनेट") is matched on its folded form, since a read-back sounds the same.
+
+_NASAL_CLUSTER = re.compile("[ङञणनम]्(?=[क-ह])")
+_Y_VOWEL = re.compile("(?<=.)य([ेी])")
+_VISARGA_MID = re.compile("ः(?=[क-ह])")
+
+
+def spelling_key(token: str) -> str:
+    """One normalized token with same-sounding spelling variants folded (Devanagari level)."""
+    t = _NASAL_CLUSTER.sub("ं", token)
+    t = _Y_VOWEL.sub(lambda m: "ए" if m.group(1) == "े" else "ई", t)
+    return _VISARGA_MID.sub("", t)
+
+
+def _is_latin(token: str) -> bool:
+    return any("a" <= c <= "z" for c in token)
+
+
+def _hindi_numbers() -> dict[str, int]:
+    """Hindi number words 0-99, from the app's own table (web/math.js HI_ONES), plus spellings
+    the ears write ("तिरेसठ")."""
+    from pathlib import Path
+    js = (Path(__file__).resolve().parents[2] / "web" / "math.js").read_text("utf-8")
+    block = js[js.index("const HI_ONES = ["): js.index("];", js.index("const HI_ONES = ["))]
+    table = {normalize(w): i for i, w in enumerate(re.findall(r"'([^']+)'", block))}
+    for w, n in (("तिरेसठ", 63), ("पांच", 5), ("छः", 6), ("पन्द्रह", 15), ("पचीस", 25), ("अट्ठारह", 18)):
+        table[normalize(w)] = n
+    return table
+
+
+_HI_NUM: dict[str, int] | None = None
+_HI_SCALE = {"सौ": 100, "हजार": 1000, "लाख": 100000, "करोड": 10000000}
+
+
+def number_words_to_digits(text: str) -> str:
+    """Runs of Hindi number words as digits: "एक हजार नौ सौ तिरेसठ में" -> "1963 में", "उन्नीस सौ
+    तिरेसठ" -> "1963", "बीस प्रतिशत" -> "20 प्रतिशत". Scoring only (the app writes what it heard)."""
+    global _HI_NUM
+    if _HI_NUM is None:
+        _HI_NUM = _hindi_numbers()
+    out, total, cur, run = [], 0, 0, False
+
+    def flush():
+        nonlocal total, cur, run
+        if run:
+            out.append(str(total + cur))
+        total, cur, run = 0, 0, False
+    for t in tokens(str(text or "").replace("%", " प्रतिशत ")):
+        if t in _HI_NUM and (not run or cur % 100 == 0):
+            cur += _HI_NUM[t]
+            run = True
+        elif t in _HI_SCALE and (run or t in ("सौ", "हजार")):     # "सौ" alone is 100
+            run = True
+            if _HI_SCALE[t] >= 1000:
+                total += (cur or 1) * _HI_SCALE[t]
+                cur = 0
+            else:
+                cur = (cur or 1) * _HI_SCALE[t]
+        else:
+            flush()
+            out.append(t)
+    flush()
+    return " ".join(out)
+
+
+def same_words(a: str, b: str) -> bool:
+    """Are these the same words, as an examiner reading the answer sheet would judge? A number
+    may be in digits or words on either side ("1963" / "एक हजार नौ सौ तिरेसठ", "20%" / "बीस प्रतिशत")."""
+    def eq(x: str, y: str) -> bool:
+        if spelling_key(x) == spelling_key(y):
+            return True
+        return _is_latin(x) != _is_latin(y) and fuzzy_equal(fold(x), fold(y))
+
+    for x, y in ((a, b), (number_words_to_digits(a), number_words_to_digits(b))):
+        tx, ty = tokens(x), tokens(y)
+        if "".join(map(spelling_key, tx)) == "".join(map(spelling_key, ty)):
+            return True                    # spacing aside ("चंद्र शेखर" = "चंद्रशेखर")
+        if word_ed(tx, ty, eq) == 0:
+            return True
+    return False
+
+
 # ---- edit distances -------------------------------------------------------------
 
 def char_ed(a: str, b: str) -> int:
