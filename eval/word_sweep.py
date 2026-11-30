@@ -227,6 +227,19 @@ def report():
           f"| A real problem (wrong with 2+ voices) | {len(problem)} | {len(problem) / n:.1%} |"]
     for v in vnames:
         md.append(f"| Right, voice {v} | {per_voice[v]} | {per_voice[v] / n:.1%} |")
+    kinds = Counter()
+    for r in problem:
+        heard = [x[1] for x in r["v"].values() if not x[0]]
+        if all(not h for h in heard):
+            kinds["dropped (not heard at all)"] += 1
+        elif any(h and tn.fold(h) == tn.fold(r["word"]) for h in heard):
+            kinds["sound-alike spelling (nasal, vowel length, aspirate: पड़ने -> पढने)"] += 1
+        elif any(h and tn.fuzzy_equal(tn.fold(h), tn.fold(r["word"])) for h in heard):
+            kinds["near miss, a letter or two (मैक्रों -> मैक्रो)"] += 1
+        else:
+            kinds["a different word, or a compound split (पोंछना -> पूछना, छाननेवाले -> छाने वाले)"] += 1
+    md += ["", "What the problem words became:", ""]
+    md += [f"- {k}: {v} ({v / n:.1%} of all words)" for k, v in kinds.most_common()]
     md += ["", "By part of speech (problem words / words):", ""]
     md += [f"- {p}: {b} / {a} ({b / a:.0%})" for p, (a, b) in sorted(by_pos.items(), key=lambda x: -x[1][0])]
     md += ["", "Most common confusions (dictionary word -> what came back):", ""]
