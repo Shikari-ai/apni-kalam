@@ -126,6 +126,25 @@ def same_words(said: str, heard: str) -> bool:
     return tn.same_words(a2, b2)
 
 
+# Fix one word ("भाव नहीं भाप", 30 Nov): when a read-back is wrong by exactly one word, the strict
+# student names the wrong word and says the right one instead of "galat" (at most twice per line).
+# E2E_FIX=0 turns it off (she says galat, as before).
+FIX_ON = os.environ.get("E2E_FIX", "1").strip() != "0"
+FIX_MAX = 2
+
+
+def one_word_swap(said: str, heard: str) -> tuple[str, str] | None:
+    """(wrong word as heard, right word as said) when the read-back differs from what she said in
+    exactly one word; else None."""
+    import difflib
+    a = [tn.spelling_key(t) for t in tn.tokens(tn.number_words_to_digits(said))]
+    b = [tn.spelling_key(t) for t in tn.tokens(tn.number_words_to_digits(heard))]
+    ops = [o for o in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes() if o[0] != "equal"]
+    if len(ops) != 1 or ops[0][0] != "replace" or ops[0][2] - ops[0][1] != 1 or ops[0][4] - ops[0][3] != 1:
+        return None
+    return b[ops[0][3]], a[ops[0][1]]
+
+
 def sounds_right(said: str, heard: str) -> bool:
     """Would she accept this read-back of what she said?"""
     if STUDENT != "lenient":
@@ -418,12 +437,29 @@ class Student:
             k["effect"] = None
             self.notes.append(f"hold {attempt + 1} ({why}) did not send (state {self.snap.get('state')}, turn {self.snap.get('turn')}, "
                               f"registered {k['registered']})")
-            if self.snap.get("state") != "LISTENING":
+            if self.snap.get("state") not in ("LISTENING", "PRACTICE"):
                 return None
             self.idle(800)
         return None
 
     # ---- speaking --------------------------------------------------------------------
+    def ensure_clip(self, text: str, kind: str = "reply", voice: str | None = None, speed: float | None = None) -> str:
+        """A clip made on the spot (a line she could not script ahead: "भाव नहीं भाप"), same voice,
+        level and padding as make_clips.py; kept in the clip folder and the manifest."""
+        voice = voice or self.voice
+        speed = float(speed if speed is not None else self.speed)
+        key = clip_key(text, voice, speed)
+        if key not in self.manifest:
+            import numpy as np
+            import make_clips as mc
+            pad = np.zeros(int(0.15 * mc.SAMPLE_RATE), np.float32)
+            x = np.concatenate([pad, mc.to_level(mc.synth(text, voice, speed), mc.SPEECH_DBFS), pad])
+            path = CLIPS_DIR / f"{key}.wav"
+            mc.write_wav(path, x)
+            self.manifest[key] = {"text": text, "voice": voice, "speed": speed, "kind": kind, "file": path.name,
+                                  "dur": round(len(x) / mc.SAMPLE_RATE, 3), "runtime": True}
+        return key
+
     def say(self, text: str, kind: str, voice: str | None = None, speed: float | None = None, intent: str = "",
             record: bool = True) -> dict:
         voice = voice or self.voice
@@ -763,13 +799,15 @@ class Student:
                 break
             state = s.get("state")
             if state == "PRACTICE":
+                # Key mode: practice is a key turn too (speak, hold Space), as in the exam (30 Nov).
+                speak = self.speak_sentence if self.key_mode else self.speak_turn
                 if (s.get("practice") or {}).get("step") == "name":
-                    self.speak_turn(st["name"], "practice", intent="name")
+                    speak(st["name"], "practice", intent="name")
                 else:
                     if cmd_tries:
                         self.retries += 1
-                    self.speak_turn(cmd_texts[min(cmd_tries, len(cmd_texts) - 1)], "command", intent="practice_command",
-                                    expect=st.get("expect_cmd"))
+                    speak(cmd_texts[min(cmd_tries, len(cmd_texts) - 1)], "command", intent="practice_command",
+                          expect=st.get("expect_cmd"))
                     cmd_tries += 1
             elif state == "CONFIRMING" and (s.get("pending") or {}).get("practice"):
                 res["name_heard"] = s["pending"]["text"]
@@ -864,6 +902,17 @@ class Student:
                 if good and self.uses_voice and has_turn_phrase(heard, self.all_turn_phrases):
                     good = False
                     res.setdefault("turn_words_in_readback", []).append(heard)
+                if not good and FIX_ON and STUDENT != "lenient" and not st.get("math")                         and (self.sc.get("setup") or {}).get("lang", "hi") == "hi" and res.get("fix_tries", 0) < FIX_MAX:
+                    sw = one_word_swap(text, heard)
+                    if sw:
+                        res["fix_tries"] = res.get("fix_tries", 0) + 1
+                        utter = f"{sw[0]} नहीं {sw[1]}"
+                        self.ensure_clip(utter)
+                        self.human_delay()
+                        u = self.speak_turn(utter, "reply", intent="word_fix", delay=False)
+                        res.setdefault("fixes", []).append({"said": utter, "heard": (u.get("stt") or {}).get("text"),
+                                                            "line_before": heard})
+                        continue
                 if not good:
                     res["galat"] += 1
                 self.reply(good, why="read-back" if good else "misheard")
