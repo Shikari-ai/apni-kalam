@@ -634,6 +634,40 @@ def _drop_invented_lead_in(segs: list[dict], end: float) -> tuple[list[dict], st
     return out, " ".join(w["w"] for w in run)
 
 
+# Fourth rule, for a loud room: there "her voice end" is useless (a laptop's GPU fan kept the
+# level up for all 18 s of a tester's practice clip, 30 Nov), so the rules above never fire, and
+# "कलम मदद" came back as "कलम मदद प्रधानमंत्री नरेन्द्र मोदी इस महीने की उनतीस तारीख को": nine
+# words in 0.38 s, six of them zero seconds long. A trailing run of 5+ words, every one faster
+# than 60 ms a syllable, with 3+ of zero length, is removed wherever her voice seems to end.
+NOISY_SQUEEZE_MIN_WORDS = 5
+NOISY_SQUEEZE_MIN_ZERO = 3
+NOISY_SQUEEZE_S_PER_SYLLABLE = 0.06
+
+
+def drop_noisy_squeeze(segs: list[dict]) -> tuple[list[dict], str | None]:
+    """The fourth timing rule (see above). Returns (segments, removed text or None)."""
+    flat = [w for s in segs for w in (s.get("words") or [])]
+    run = 0
+    while run < len(flat):
+        w = flat[len(flat) - 1 - run]
+        if (w["end"] - w["start"]) / syllables(w["w"]) >= NOISY_SQUEEZE_S_PER_SYLLABLE:
+            break
+        run += 1
+    tail = flat[len(flat) - run:] if run else []
+    if run < NOISY_SQUEEZE_MIN_WORDS or sum(1 for w in tail if w["end"] - w["start"] < 0.005) < NOISY_SQUEEZE_MIN_ZERO:
+        return segs, None
+    cut = {id(w) for w in tail}
+    out = []
+    for s in segs:
+        words = s.get("words") or []
+        head = [w for w in words if id(w) not in cut]
+        if not words or len(head) == len(words):
+            out.append(s)
+        elif head:
+            out.append({**s, "words": head, "text": " ".join(w["w"] for w in head)})
+    return out, " ".join(w["w"] for w in tail)
+
+
 # Phrases the Hindi specialist (trained partly on All India Radio news, Shrutilipi) invents
 # in silence: "प्रादेशिक समाचारों के इस बुलेटिन में आपका फिर से स्वागत है", "इसी के साथ ये
 # समाचार बुलेटिन समाप्त हुआ, नमस्कार". A segment is dropped only when it carries these
@@ -1147,6 +1181,9 @@ def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
     # in the clip the model heard are invented. The newsreader cutter above stays as a
     # second layer; this one needs no phrase list.
     segs, late, v_end = drop_late_words(segs, speech)
+    segs, squeezed = drop_noisy_squeeze(segs)            # a loud room, where "her voice end" is useless
+    if squeezed:
+        late = list(late) + [squeezed]
     if late:
         out["late_words_removed"] = late
         log.info("STT removed late words (voice stopped at %.2f s of %.2f s): %r",

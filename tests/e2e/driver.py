@@ -417,7 +417,7 @@ class Student:
             k["effect"] = None
             self.notes.append(f"hold {attempt + 1} ({why}) did not send (state {self.snap.get('state')}, turn {self.snap.get('turn')}, "
                               f"registered {k['registered']})")
-            if self.snap.get("state") != "LISTENING":
+            if self.snap.get("state") not in ("LISTENING", "PRACTICE"):
                 return None
             self.idle(800)
         return None
@@ -762,13 +762,15 @@ class Student:
                 break
             state = s.get("state")
             if state == "PRACTICE":
+                # Key mode: practice is a key turn too (speak, hold Space), as in the exam (30 Nov).
+                speak = self.speak_sentence if self.key_mode else self.speak_turn
                 if (s.get("practice") or {}).get("step") == "name":
-                    self.speak_turn(st["name"], "practice", intent="name")
+                    speak(st["name"], "practice", intent="name")
                 else:
                     if cmd_tries:
                         self.retries += 1
-                    self.speak_turn(cmd_texts[min(cmd_tries, len(cmd_texts) - 1)], "command", intent="practice_command",
-                                    expect=st.get("expect_cmd"))
+                    speak(cmd_texts[min(cmd_tries, len(cmd_texts) - 1)], "command", intent="practice_command",
+                          expect=st.get("expect_cmd"))
                     cmd_tries += 1
             elif state == "CONFIRMING" and (s.get("pending") or {}).get("practice"):
                 res["name_heard"] = s["pending"]["text"]

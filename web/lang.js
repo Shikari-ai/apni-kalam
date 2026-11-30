@@ -39,16 +39,17 @@ export const LINES = Object.freeze({
     join_wait: 'थोड़ा रुकिए, सुनने वाला सिस्टम तैयार हो रहा है।',
 
     // Practice round (timer stopped)
-    practice_intro: 'पहले थोड़ा अभ्यास करते हैं। टाइमर अभी बंद है। हर बीप के बाद बोलिए। अपना नाम बोलिए।',
+    practice_intro: 'पहले थोड़ा अभ्यास करते हैं। टाइमर अभी बंद है। हर बीप के बाद बोलिए। अपना नाम बोलिए।{send}',
+    practice_send: ' फिर भेजने के लिए स्पेस दबाकर रखिए।', // key mode: "Phir bhejne ke liye Space dabaa kar rakhiye."
     practice_readback: 'मैंने लिखा: {text}। सही है तो बोलिए, सही है। नहीं तो बोलिए, गलत।',
-    practice_say_name: 'बीप के बाद अपना नाम बोलिए।',
-    practice_name_retry: 'ठीक है। दोबारा अपना नाम बोलिए।',
+    practice_say_name: 'बीप के बाद अपना नाम बोलिए।{send}',
+    practice_name_retry: 'ठीक है। दोबारा अपना नाम बोलिए।{send}',
     practice_good: 'बहुत बढ़िया।',
-    practice_try_command: 'अब एक कमांड आज़माइए। बोलिए: कलम, मदद।', // "Kalam, madad"
-    practice_say_command: 'बीप के बाद बोलिए: कलम, मदद।',
-    practice_command_retry: 'पहले कलम बोलिए, फिर मदद। जैसे: कलम, मदद।',
+    practice_try_command: 'अब एक कमांड आज़माइए। बोलिए: कलम, मदद।{send}', // "Kalam, madad"
+    practice_say_command: 'बीप के बाद बोलिए: कलम, मदद।{send}',
+    practice_command_retry: 'पहले कलम बोलिए, फिर मदद। जैसे: कलम, मदद।{send}',
     practice_cmd_good: 'बहुत बढ़िया, कमांड चल गया।',
-    practice_only_name: 'यह अभ्यास है। अभी अपना नाम बोलिए।',
+    practice_only_name: 'यह अभ्यास है। अभी अपना नाम बोलिए।{send}',
     practice_skip: 'कोई बात नहीं।',
 
     // Exam start and questions
@@ -170,16 +171,17 @@ export const LINES = Object.freeze({
     join_try_english: 'This digit keeps coming out wrong. Try saying it slowly and clearly, or type it on the keyboard.',
     join_wait: 'Please wait, the listening system is getting ready.',
 
-    practice_intro: 'First, a short practice. The timer is off. Speak after each beep. Please say your name.',
+    practice_intro: 'First, a short practice. The timer is off. Speak after each beep. Please say your name.{send}',
+    practice_send: ' Then hold Space to send.',
     practice_readback: 'I wrote: {text}. If it is right, say yes. If not, say no.',
-    practice_say_name: 'After the beep, say your name.',
-    practice_name_retry: 'Okay. Say your name again.',
+    practice_say_name: 'After the beep, say your name.{send}',
+    practice_name_retry: 'Okay. Say your name again.{send}',
     practice_good: 'Very good.',
-    practice_try_command: 'Now try a command. Say: Kalam, help.',
-    practice_say_command: 'After the beep, say: Kalam, help.',
-    practice_command_retry: 'Say Kalam first, then help. Like this: Kalam, help.',
+    practice_try_command: 'Now try a command. Say: Kalam, help.{send}',
+    practice_say_command: 'After the beep, say: Kalam, help.{send}',
+    practice_command_retry: 'Say Kalam first, then help. Like this: Kalam, help.{send}',
     practice_cmd_good: 'Very good, the command worked.',
-    practice_only_name: 'This is practice. Please say your name now.',
+    practice_only_name: 'This is practice. Please say your name now.{send}',
     practice_skip: 'No problem.',
 
     exam_start: 'Practice done. The exam starts now. The timer is running. Speak your answer after the beep. When the answer is complete, say: Kalam, next question.',

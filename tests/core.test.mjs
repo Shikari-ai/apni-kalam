@@ -936,7 +936,7 @@ test('parseCommand: one-key turn commands "Kalam, ruko / likho / suno", strict',
   assert.equal(parseCommand('Kalam, phir se bolo').cmd, 'repeat');
 });
 
-test('key mode is the default: the answer listen is a key turn; replies and practice stay plain', () => {
+test('key mode is the default: answers and practice are key turns; replies stay plain', () => {
   const m = createMachine({ questions: Q });
   assert.equal(m.state.turnMode, 'key');
   assert.equal(m.state.holdMs, 1000);
@@ -945,7 +945,9 @@ test('key mode is the default: the answer listen is a key turn; replies and prac
   const h = exam();
   h.send({ type: 'start' }); h.step({ type: 'tts_done' });
   let fx = h.send({ type: 'calibrated' });
-  assert.deepEqual(lastListen(fx), { type: 'listen', mode: 'answer' }, 'practice auto-ends');
+  // Practice is a key turn too: a tester's GPU fan never went quiet, the practice mic ran 30 s (30 Nov).
+  assert.deepEqual(lastListen(fx), keyListen(false), 'practice: hold Space to send');
+  assert.match(spoken(fx), /स्पेस दबाकर रखिए/, 'the practice prompt says how to send');
   h.say('Priya'); h.say('sahi hai');
   fx = h.say('कलम, मदद');
   assert.deepEqual(lastListen(fx), keyListen(false));
@@ -1152,10 +1154,15 @@ test('turn commands outside a key-mode answer mean what they always did', () => 
   const a = boot({ turnMode: 'auto' });
   assert.deepEqual(keys(a.say('Kalam, ruko')), ['unknown_command']);
   assert.equal(a.s.name, STATES.CONFIRM_ACTION);
-  // Practice: "Kalam, likho" is not a command there either.
+  // Practice in key mode: "Kalam, likho" sends, as it does for an answer (a hold works too).
   const p = exam();
   p.send({ type: 'start' }); p.step({ type: 'tts_done' }); p.send({ type: 'calibrated' });
-  assert.deepEqual(keys(p.say('Kalam, likho')), ['practice_readback']);
+  assert.deepEqual(caps(p.say('Kalam, likho')), ['send']);
+  assert.equal(p.s.name, STATES.PRACTICE);
+  // Auto mode practice: plain text, as before.
+  const ap = exam({ turnMode: 'auto' });
+  ap.send({ type: 'start' }); ap.step({ type: 'tts_done' }); ap.send({ type: 'calibrated' });
+  assert.deepEqual(keys(ap.say('Kalam, likho')), ['practice_readback']);
 });
 
 test('a sent sentence with nothing in it: two low buzzes, then a fresh sentence', () => {
@@ -1388,11 +1395,13 @@ test('double tap while confirming repeats the read-back; the line stays pending,
   assert.equal(h.s.lines.length, 1);
 });
 
-test('double tap is ignored elsewhere: practice, yes/no questions, while speaking or sending, auto mode', () => {
+test('double tap: practice = hear the instruction again; ignored at yes/no questions, while speaking or sending, auto mode', () => {
   const p = exam();
   p.send({ type: 'start' }); p.step({ type: 'tts_done' }); p.send({ type: 'calibrated' });
   assert.equal(p.s.name, STATES.PRACTICE);
-  assert.deepEqual(p.step({ type: 'key_double' }), []);
+  const pfx = p.step({ type: 'key_double' });
+  assert.deepEqual(keys(pfx), ['practice_say_name']);
+  assert.deepEqual(caps(pfx), ['discard'], 'what she said so far is dropped; she starts again');
   const h = boot();
   h.say('Kalam, exam khatam');
   assert.equal(h.s.name, STATES.CONFIRM_ACTION);
@@ -1928,4 +1937,41 @@ test('parseReply: "गलत। गलत।" (the ear echoing its reply prompt 
   for (const [s, want] of [['गलत, गलत', 'no'], ['नहीं, नहीं, नहीं,', 'no'], ['गलत।', 'no'], ['सही है। सही है।', 'yes'], ['हाँ हाँ', 'yes']]) {
     assert.equal(parseReply(s), want, s);
   }
+});
+
+// Regression (a tester at his laptop, GPU fan on, 30 Nov): the practice mic waited for silence that
+// never came, 30 s per try. In key mode practice is a key turn: speak, hold Space to send.
+test('practice in key mode: hold sends the name, tap pauses, silence before speaking re-prompts', () => {
+  const p = exam();
+  p.send({ type: 'start' }); p.step({ type: 'tts_done' }); p.send({ type: 'calibrated' });
+  assert.equal(p.s.name, STATES.PRACTICE);
+  // tap: pause, and the state stays the practice round
+  let fx = p.send({ type: 'key_tap' });
+  assert.deepEqual(caps(fx), ['pause']);
+  assert.equal(p.s.name, STATES.PRACTICE);
+  p.send({ type: 'key_tap' });                                   // resume
+  assert.equal(p.s.name, STATES.PRACTICE);
+  fx = p.send({ type: 'key_hold' });                             // send
+  assert.deepEqual(caps(fx), ['send']);
+  assert.deepEqual(beeps(fx), ['sent']);
+  fx = p.say('Harsh');
+  assert.deepEqual(keys(fx), ['practice_readback']);
+  assert.equal(p.s.name, STATES.CONFIRMING);
+  fx = p.send({ type: 'key_hold' });                             // a hold is "sahi hai" here too
+  assert.equal(p.logs('student_name')[0].name, 'Harsh');
+  assert.deepEqual(keys(fx), ['practice_good', 'practice_try_command']);
+  // sent, but the ear heard nothing: low buzz, a fresh try
+  p.send({ type: 'key_hold' });
+  fx = p.step({ type: 'utterance', text: '', words: [], clipId: null });
+  assert.deepEqual(beeps(fx), ['error', 'listen']);
+  assert.equal(p.s.name, STATES.PRACTICE);
+  // nothing said at all for 10 s: the prompt again (the empty recording is dropped)
+  fx = p.step({ type: 'silence', ms: 10000, speechMs: 0 });
+  assert.deepEqual(keys(fx), ['practice_say_command']);
+  assert.deepEqual(caps(fx), ['discard']);
+  // "Kalam, madad" sent with a hold passes the command step and starts the exam
+  p.step({ type: 'tts_done' });
+  p.send({ type: 'key_hold' });
+  fx = p.say('कलम, मदद');
+  assert.ok(keys(fx).includes('exam_start'));
 });

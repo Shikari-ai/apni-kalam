@@ -1221,7 +1221,7 @@ function onUtterance(clip) {
   if (!exam && join.mode === 'listening' && !$('join').hidden) { joinUtterance(clip); return; }
   // A sent key-mode sentence the machine waits for is never stray, even when the app spoke just
   // before sending it (the auto-send says "Bhej raha hoon" first, and speaking closes `listening`).
-  const awaited = clip?.reason === 'send' && stateName() === 'LISTENING' && S().waitingFor === 'transcript';
+  const awaited = clip?.reason === 'send' && ['LISTENING', 'PRACTICE'].includes(stateName()) && S().waitingFor === 'transcript';
   if (!machine || finished || (!listening && !awaited) || stateName() === 'PAUSED') return;   // stray audio: ignore
   const mode = listening?.mode || 'answer';
   listening = null;
@@ -1238,7 +1238,7 @@ function onUtterance(clip) {
 let turnGen = 0;          // bumps on each new sentence and each send: late checks are ignored
 let checking = 0;         // command checks in flight
 async function onSegmentClip(clip) {
-  if (!machine || finished || !listening?.key || stateName() !== 'LISTENING' || transcribing) return;
+  if (!machine || finished || !listening?.key || !['LISTENING', 'PRACTICE'].includes(stateName()) || transcribing) return;
   const serverEar = stt ? stt.kind === 'server' : !!health;   // the browser ear (online demo): keys only
   if (!serverEar || !(clip?.speechMs > 0 && clip.speechMs <= CMD_SEGMENT_MS)) return;   // long = dictation
   const gen = turnGen;
@@ -1535,10 +1535,11 @@ function displayState() {
   const s = stateName();
   if (finished || s === 'FINISHED') return 'FINISHED';
   if (s === 'PAUSED') return 'PAUSED';
-  if (transcribing || (s === 'LISTENING' && S().turn?.sending)) return 'WORKING';
+  const turnState = s === 'LISTENING' || s === 'PRACTICE';   // key mode: practice is a key turn too
+  if (transcribing || (turnState && S().turn?.sending)) return 'WORKING';
   if (calibrating || s === 'CALIBRATING') return 'CALIBRATING';
   if (speaking) return 'SPEAKING';
-  if (s === 'LISTENING' && S().turn?.paused) return 'THINKING';   // key mode: her think-pause
+  if (turnState && S().turn?.paused) return 'THINKING';   // key mode: her think-pause
   if (s === 'PRACTICE') return listening ? 'LISTENING' : 'PRACTICE';
   return BADGES[s] ? s : 'SPEAKING';
 }
@@ -2518,8 +2519,9 @@ async function playAll(btn) {
 // A press while Kalam is talking only stops the talking. Key repeat is ignored.
 const keyTurns = () => (S().turnMode || exam?.turnMode) === 'key';
 const holdTime = () => S().holdMs || exam?.holdMs || 1000;
-// An answer turn the key steers: listening for her answer, not already sent.
-const keyTurnOpen = () => stateName() === 'LISTENING' && !!S().turn && !S().turn.sending && !transcribing;
+// An answer turn the key steers: listening for her answer (or her practice name / command, core.js
+// enter), not already sent.
+const keyTurnOpen = () => ['LISTENING', 'PRACTICE'].includes(stateName()) && !!S().turn && !S().turn.sending && !transcribing;
 // A read-back waits for her "sahi hai", or a yes/no question waits (the mic is open for her
 // reply): a double tap hears the read-back again, a hold is "sahi hai" (core.js onKeyHold).
 const keyConfirmOpen = () => ['CONFIRMING', 'CONFIRM_ACTION'].includes(stateName()) && !!listening && !transcribing && !speaking;
