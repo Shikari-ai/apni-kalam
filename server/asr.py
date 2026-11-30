@@ -1162,7 +1162,10 @@ def cut_loops(segs: list[dict]) -> tuple[list[dict], str]:
 
 
 def _out_of_memory(exc: BaseException) -> bool:
-    return "out of memory" in str(exc).lower()
+    """A GPU that ran out of memory, or was left broken by it ("invalid device ordinal" came right
+    after an out-of-memory error, e2e 1 Dec): worth one more try, never a crash."""
+    m = str(exc).lower()
+    return "out of memory" in m or "cuda" in m or "cudaerror" in m
 
 
 def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
@@ -1310,7 +1313,15 @@ def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
     # the command double-check is a short command-vocabulary pass: the quickest model does it
     model = big if on_gpu else model
     with _run_lock:
-        segs = run(vocab if maths_decode else (prompt or vocab), BEAM[mode], main_model)
+        try:
+            segs = run(vocab if maths_decode else (prompt or vocab), BEAM[mode], main_model)
+        except RuntimeError as exc:
+            if not _out_of_memory(exc):
+                raise
+            # Every retry failed: say "not heard" (she says it again; her clip is already saved),
+            # never an HTTP 500.
+            log.error("STT: GPU failed on every try: %s", exc)
+            return done(text="", dropped=True, drop_reason="gpu_busy")
         if main_model is _state.hindi_model and main_model is not None:
             segs, cut = strip_bulletin(segs)
             segs, stray = strip_stray_tail(segs)
@@ -1328,7 +1339,12 @@ def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
         if mode == "answer" and len(speech) / SAMPLE_RATE <= ALT_MAX_SECONDS:
             # A command is one short sentence: at most 32 tokens, and only its first sentence (in
             # heavy noise this listen can loop "कलम, पिछला सवाल। कलम, पिछला सवाल। ...", e2e d_).
-            alt = run(VOCAB_PROMPT["command"].get(lang), 1, model, max_new_tokens=ALT_MAX_TOKENS)
+            try:
+                alt = run(VOCAB_PROMPT["command"].get(lang), 1, model, max_new_tokens=ALT_MAX_TOKENS)
+            except RuntimeError as exc:          # the command double-check is optional
+                if not _out_of_memory(exc):
+                    raise
+                alt = []
             alt_text = first_sentence(" ".join(s["text"].strip() for s in alt).strip()) or None
 
     # Timing guard (any model, any mode): words that start well after her voice stopped

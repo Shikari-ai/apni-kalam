@@ -1018,4 +1018,5 @@ def test_paper_keywords_are_cleaned_and_shown():
 def test_out_of_memory_is_recognised():
     from server.asr import _out_of_memory
     assert _out_of_memory(RuntimeError("CUDA failed with error out of memory"))
+    assert _out_of_memory(RuntimeError("parallel_for failed: cudaErrorInvalidDevice: invalid device ordinal"))
     assert not _out_of_memory(RuntimeError("some other failure"))
