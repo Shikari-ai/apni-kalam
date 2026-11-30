@@ -38,8 +38,9 @@ import numpy as np
 log = logging.getLogger("kalam.asr")
 
 SAMPLE_RATE = 16000
-MODES = ("answer", "reply", "command", "digits", "code", "cmd")   # digits: the exam code, one digit per press;
+MODES = ("answer", "reply", "command", "digits", "code", "cmd", "fix")   # digits: the exam code, one digit per press;
 # cmd: closed-vocabulary scores of the given command phrases (a garbled command in a loud room)
+# fix: "भाव नहीं भाप" while `line` is read back -> which word to replace, and with what (score_fix)
 LANGS = ("hi", "en")
 BEAM = {"answer": 5, "reply": 1, "command": 1}   # short replies want speed; answers want accuracy
 
@@ -634,6 +635,40 @@ def _drop_invented_lead_in(segs: list[dict], end: float) -> tuple[list[dict], st
     return out, " ".join(w["w"] for w in run)
 
 
+# Fourth rule, for a loud room: there "her voice end" is useless (a laptop's GPU fan kept the
+# level up for all 18 s of a tester's practice clip, 30 Nov), so the rules above never fire, and
+# "कलम मदद" came back as "कलम मदद प्रधानमंत्री नरेन्द्र मोदी इस महीने की उनतीस तारीख को": nine
+# words in 0.38 s, six of them zero seconds long. A trailing run of 5+ words, every one faster
+# than 60 ms a syllable, with 3+ of zero length, is removed wherever her voice seems to end.
+NOISY_SQUEEZE_MIN_WORDS = 5
+NOISY_SQUEEZE_MIN_ZERO = 3
+NOISY_SQUEEZE_S_PER_SYLLABLE = 0.06
+
+
+def drop_noisy_squeeze(segs: list[dict]) -> tuple[list[dict], str | None]:
+    """The fourth timing rule (see above). Returns (segments, removed text or None)."""
+    flat = [w for s in segs for w in (s.get("words") or [])]
+    run = 0
+    while run < len(flat):
+        w = flat[len(flat) - 1 - run]
+        if (w["end"] - w["start"]) / syllables(w["w"]) >= NOISY_SQUEEZE_S_PER_SYLLABLE:
+            break
+        run += 1
+    tail = flat[len(flat) - run:] if run else []
+    if run < NOISY_SQUEEZE_MIN_WORDS or sum(1 for w in tail if w["end"] - w["start"] < 0.005) < NOISY_SQUEEZE_MIN_ZERO:
+        return segs, None
+    cut = {id(w) for w in tail}
+    out = []
+    for s in segs:
+        words = s.get("words") or []
+        head = [w for w in words if id(w) not in cut]
+        if not words or len(head) == len(words):
+            out.append(s)
+        elif head:
+            out.append({**s, "words": head, "text": " ".join(w["w"] for w in head)})
+    return out, " ".join(w["w"] for w in tail)
+
+
 # Phrases the Hindi specialist (trained partly on All India Radio news, Shrutilipi) invents
 # in silence: "प्रादेशिक समाचारों के इस बुलेटिन में आपका फिर से स्वागत है", "इसी के साथ ये
 # समाचार बुलेटिन समाप्त हुआ, नमस्कार". A segment is dropped only when it carries these
@@ -980,6 +1015,115 @@ def score_phrases(speech: np.ndarray, lang: str, phrases) -> dict:
             "cmd_ms": int((time.perf_counter() - t0) * 1000)}
 
 
+FIX_MAX_CANDIDATES = 60
+FIX_BATCH = 2          # the 1.5B Hindi decoder shares a 4 GB laptop GPU with two other models (8 ran out of memory)
+FIX_ORIG_TOP = 12      # candidates also scored against her original line
+FIX_MIN_P = 0.85       # below this share of the candidates' probability, no change: she says it again
+
+
+def _encode(m, speech: np.ndarray):
+    import ctranslate2
+    from faster_whisper.audio import pad_or_trim
+    feats = m.feature_extractor(speech)
+    n_frames = min(int(feats.shape[-1]) - 1, 3000)
+    mel = np.ascontiguousarray(np.expand_dims(pad_or_trim(feats[:, :3000]), 0))
+    return np.array(m.model.encode(ctranslate2.StorageView.from_array(mel), to_cpu=True)), n_frames
+
+
+def _align_logp(m, enc, n_frames: int, start: list, lists: list) -> list[float]:
+    """log P(tokens | audio) for each token list (ctranslate2 align), a few at a time."""
+    import ctranslate2
+    out = []
+    for j in range(0, len(lists), FIX_BATCH):
+        part = lists[j:j + FIX_BATCH]
+        batch = ctranslate2.StorageView.from_array(np.ascontiguousarray(np.repeat(enc, len(part), axis=0)))
+        for r in m.model.align(batch, start, part, n_frames):
+            out.append(float(np.sum(np.log([max(float(p), 1e-9) for p in r.text_token_probs] or [1e-9]))))
+    return out
+
+
+def score_fix(speech: np.ndarray, lang: str, line: str, orig: np.ndarray | None = None, avoid=()) -> dict:
+    """"भाव नहीं भाप": fix one word of the line being read back (see wordfix.py).
+
+    1. Her correction clip is encoded once (the Hindi model for Hindi, else the answer model) and
+       decoded with 5 hypotheses: is it "<wrong> <नहीं / की जगह> <right>"?
+    2. Which word of `line` she named: found by its letters (wordfix.locate); if the ear did not
+       catch it, no fix (Kalam asks her again).
+    3. The right word: what the ear heard, plus dictionary sound-alikes of the wrong word (never the
+       wrong word itself). Each candidate is scored as "<wrong> नहीं <candidate>" against her clip,
+       and the best FIX_ORIG_TOP also as her whole line with the candidate in place against her
+       ORIGINAL recording of the line (`orig`), when the app sends it: two recordings of the same
+       word, and the line's context ("पानी भाप बनकर", not "पानी भाग बनकर"). The two log
+       probabilities add up; the best total wins.
+    Returns {text, fix: {i, from, to, p, gap, top, n} | None, fix_reason, fix_ms}."""
+    from . import lexicon, wordfix
+    t0 = time.perf_counter()
+    hindi = lang == "hi" and _state.hindi_model is not None
+    m = _state.hindi_model if hindi else (_state.answer_model or _state.model)
+    if m is None:
+        raise RuntimeError("asr_loading")
+    enc, n_frames = _encode(m, speech)
+    tok = _tokenizer(m, lang)
+    start = list(tok.sot_sequence) + [tok.no_timestamps]
+    import ctranslate2
+    res = m.model.generate(ctranslate2.StorageView.from_array(enc), [start], beam_size=5, num_hypotheses=5,
+                           max_length=60, suppress_blank=True)
+    hyps = [tok.decode([t for t in ids if t < tok.eot]).strip() for ids in res[0].sequences_ids]
+    out = {"text": hyps[0] if hyps else "", "fix": None, "fix_reason": None}
+
+    def finish(reason=None):
+        out["fix_reason"] = reason
+        out["fix_ms"] = int((time.perf_counter() - t0) * 1000)
+        return out
+
+    # Only the ear's first hearing decides whether this IS a correction ("गलत नहीं है" is a yes
+    # even if a lower guess reads "गलती नहीं है"); its other guesses only add candidates.
+    top = wordfix.parse_fix(hyps[0], strict=False) if hyps else None
+    if not top:
+        return finish("no_correction")
+    marker = top[1]
+    words = str(line).split()
+    # The wrong word must be heard, and found in her line by its letters. (Guessing it from the
+    # audio alone fixed the wrong word: "जो" -> "जोर", 30 Nov.) Otherwise Kalam asks again.
+    i = wordfix.locate(top[0], line)
+    if i is None:
+        return finish("word_not_in_line")
+    parsed = [top] + [p for p in (wordfix.parse_fix(h, strict=False) for h in hyps[1:]) if p]
+    wrong = lexicon.norm(words[i])
+    heard = [p[2] for p in parsed if p[2]]
+    cands = wordfix.candidates(wrong, heard, FIX_MAX_CANDIDATES, avoid)
+    if not cands:
+        return finish("no_candidates")
+    fix_sc = _align_logp(m, enc, n_frames, start, [tok.encode(f" {wrong} {marker} {c}") + [tok.eot] for c in cands])
+    order = sorted(range(len(cands)), key=lambda k: -fix_sc[k])
+    total = {k: fix_sc[k] for k in order}
+    if orig is not None and len(orig) >= SAMPLE_RATE // 4:
+        top = order[:FIX_ORIG_TOP]
+        oenc, onf = _encode(m, orig)
+        lines = []
+        for k in top:
+            w2 = list(words)
+            w2[i] = wordfix.swap(words[i], cands[k])          # keep her punctuation around the word
+            lines.append(tok.encode(" " + " ".join(w2)) + [tok.eot])
+        orig_sc = _align_logp(m, oenc, onf, start, lines)
+        total = {k: fix_sc[k] + o for k, o in zip(top, orig_sc)}
+        out["orig_scored"] = len(top)
+    ranked = sorted(total, key=lambda k: -total[k])
+    best = ranked[0]
+    vals = np.array([total[k] for k in ranked])
+    p = float(1.0 / np.sum(np.exp(vals - vals[0])))
+    gap = float(vals[0] - vals[1]) if len(vals) > 1 else 99.0
+    pick = {"i": i, "from": wrong, "to": cands[best], "p": round(p, 3), "gap": round(gap, 2),
+            "top": [[cands[k], round(total[k], 2)] for k in ranked[:5]], "n": len(cands)}
+    if p < FIX_MIN_P:
+        # Not clear enough to change her line: Kalam asks her to say it again (30 Nov: the wrong picks
+        # scored 0.76-0.81, the right ones 0.86-1.0).
+        out["fix_guess"] = pick
+        return finish("unsure")
+    out["fix"] = pick
+    return finish()
+
+
 def cut_loops(segs: list[dict]) -> tuple[list[dict], str]:
     """Maths dictation loops more than prose ("एक्स एक्स एक्स एक्स", or a whole formula twice).
     Cut a word said 3+ times in a row back to one, and a run of 3+ words that comes again right
@@ -1020,7 +1164,8 @@ def cut_loops(segs: list[dict]) -> tuple[list[dict], str]:
 def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
                prompt: str | None = None, echo: str | None = None, codes=None,
                math: bool = False, ear: str | None = None, math_prompt: bool = True,
-               mprompt: str | None = None, phrases=None) -> dict:
+               mprompt: str | None = None, phrases=None, line: str | None = None, orig: bytes | None = None,
+               avoid: str | None = None) -> dict:
     """WAV bytes -> the /api/stt response (see docs/CONTRACT.md)."""
     t0 = time.perf_counter()
     if lang not in LANGS:
@@ -1061,6 +1206,19 @@ def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
 
     # Cut the quiet lead-in/tail first: empty audio is where Whisper invents words.
     speech = trim_silence(audio)
+
+    if mode == "fix":          # "भाव नहीं भाप" while her line is read back: fix that one word
+        orig_audio = None
+        if orig:
+            try:
+                orig_audio = trim_silence(decode_wav(orig))
+            except BadAudio:
+                orig_audio = None
+        with _run_lock:
+            r = score_fix(speech, lang, line or "", orig_audio, [w for w in (avoid or "").split(",") if w.strip()])
+        log.info("STT fix: %r -> %s (%s) ms=%s", r["text"], r["fix"] and (r["fix"]["from"], r["fix"]["to"], r["fix"]["p"]),
+                 r["fix_reason"], r["fix_ms"])
+        return done(dropped=False, drop_reason=None, **r)
 
     if mode == "cmd":          # a short clip that may be a command lost in noise: score the command phrases
         with _run_lock:
@@ -1147,6 +1305,9 @@ def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
     # in the clip the model heard are invented. The newsreader cutter above stays as a
     # second layer; this one needs no phrase list.
     segs, late, v_end = drop_late_words(segs, speech)
+    segs, squeezed = drop_noisy_squeeze(segs)            # a loud room, where "her voice end" is useless
+    if squeezed:
+        late = list(late) + [squeezed]
     if late:
         out["late_words_removed"] = late
         log.info("STT removed late words (voice stopped at %.2f s of %.2f s): %r",

@@ -952,3 +952,52 @@ def test_cut_loops_keeps_one_copy():
     for keep in ["x प्लस x प्लस 2", "2 बटा 3 प्लस 1 बटा 3 बराबर 1", "दो दो चार"]:
         out, cut = cut_loops(seg(keep))
         assert out[0]["text"] == keep and not cut
+
+
+# Regression (a tester's practice clip, GPU fan on, 30 Nov): "कलम मदद" + an invented newsreader line
+# squeezed into 0.38 s; the fan kept "her voice" going to the clip's end, so the voice-end rules missed it.
+def test_drop_noisy_squeeze_cuts_a_crammed_tail_without_a_voice_end():
+    from server.asr import drop_noisy_squeeze
+
+    def seg(spec):
+        return {"text": " ".join(w for w, *_ in spec), "words": [{"w": w, "p": 0.9, "start": a, "end": b} for w, a, b in spec]}
+
+    spec = [("कलम", 0.3, 1.74), ("मदद", 1.74, 2.44), ("प्रधानमंत्री", 2.68, 2.86), ("नरेन्द्र", 2.86, 2.98), ("मोदी", 2.98, 3.06),
+            ("इस", 3.06, 3.06), ("महीने", 3.06, 3.06), ("की", 3.06, 3.06), ("उनतीस", 3.06, 3.06), ("तारीख", 3.06, 3.06), ("को", 3.06, 3.06)]
+    kept, cut = drop_noisy_squeeze([seg(spec)])
+    assert kept[0]["text"] == "कलम मदद" and cut == "प्रधानमंत्री नरेन्द्र मोदी इस महीने की उनतीस तारीख को"
+    # Real speech stays: normal word lengths, or a fast ending with fewer than 3 zero-length words.
+    real = [("पौधे", 0.0, 0.4), ("सूरज", 0.4, 0.8), ("की", 0.8, 0.95), ("रोशनी", 0.95, 1.4), ("से", 1.4, 1.5), ("खाना", 1.5, 1.9)]
+    assert drop_noisy_squeeze([seg(real)]) == ([seg(real)], None)
+    fast = real + [("बनाते", 1.9, 1.92), ("हैं", 1.92, 1.92), ("और", 1.92, 1.95), ("बढ़ते", 1.95, 1.97), ("हैं", 1.97, 1.97)]
+    assert drop_noisy_squeeze([seg(fast)])[1] is None
+    assert drop_noisy_squeeze([]) == ([], None)
+
+
+# Fix one word ("भाव नहीं भाप", 30 Nov): the pure parts of server/wordfix.py and server/lexicon.py.
+def test_wordfix_parse_locate_swap():
+    from server import wordfix as F
+    assert F.parse_fix("भाव नहीं भाप") == ("भाव", "नहीं", "भाप")
+    assert F.parse_fix("भाव नहीं, भाप") == ("भाव", "नहीं", "भाप")
+    assert F.parse_fix("भाव नहीं बल्कि भाप है") == ("भाव", "नहीं", "भाप")
+    assert F.parse_fix("आलन की जगह आलिंद") == ("आलन", "की जगह", "आलिंद")
+    assert F.parse_fix("bhaav nahi bhaap") == ("bhaav", "nahi", "bhaap")
+    for reply in ("गलत नहीं है", "सही नहीं है", "नहीं, गलत है", "नहीं", "गलत है", "ये सही नहीं", "सही है"):
+        assert F.parse_fix(reply) is None and F.parse_fix(reply, strict=False) is None, reply
+    assert F.parse_fix("भाव नहीं") is None and F.parse_fix("भाव नहीं", strict=False) == ("भाव", "नहीं", "")
+    line = "वाष्पीकरण से पानी भाव बनकर ऊपर जाता है और बादल बनते हैं"
+    assert F.locate("भाव", line) == 3 and F.locate("भाग", line) == 3 and F.locate("कमल", line) is None
+    assert F.locate("थलचट", "पूरी नदी में थलचट फैला देगी") == 3
+    assert F.swap("भाव,", "भाप") == "भाप," and F.swap("भाव", "भाप") == "भाप" and F.swap("(भाव)।", "भाप") == "(भाप)।"
+
+
+def test_lexicon_sound_alikes_when_installed():
+    from server import lexicon as L, wordfix as F
+    assert L.sound_key("तलछट") == L.sound_key("थलचट") == "TLCT" and L.sound_key("भाप") != L.sound_key("भाव")
+    if not L.available():
+        pytest.skip("Hindi word list not installed (python server/fetch_models.py)")
+    assert L.known("भाप") and L.known("संश्लेषण") and not L.known("संश्वेषण")
+    for wrong, right in (("थलचट", "तलछट"), ("संश्वेषण", "संश्लेषण"), ("गृह", "ग्रह"), ("भाव", "भाप"), ("कम", "काम")):
+        c = F.candidates(wrong, wrong)
+        assert right in c and wrong not in c, (wrong, right)
+    assert "भा" not in F.candidates("भाव", ["भाव", "भा"]), "no fragments from the ear's lower guesses"

@@ -118,7 +118,8 @@ def health():
 async def stt(request: Request, lang: str = "hi", mode: str = "answer",
               prompt: str | None = None, echo: str | None = None,
               math: int = 0, ear: str | None = None, math_prompt: int = 1, mprompt: str | None = None,
-              phrases: str | None = None):
+              phrases: str | None = None, line: str | None = None,
+              session: str | None = None, clip: str | None = None, avoid: str | None = None):
     if lang not in asr.LANGS:
         return error("bad_lang", 400, detail=f"lang must be one of {asr.LANGS}")
     if mode not in asr.MODES:
@@ -143,8 +144,16 @@ async def stt(request: Request, lang: str = "hi", mode: str = "answer",
                 return error("bad_phrases", 400)
             if not isinstance(cands, list) or not cands:
                 return error("bad_phrases", 400)
+        orig = None
+        if mode == "fix":
+            if not (line or "").strip():                 # the line being read back, as plain text
+                return error("bad_line", 400)
+            # her original recording of that line (already on this laptop), scored too
+            path = store.clip_path(session or "", clip or "") if session and clip else None
+            orig = path.read_bytes() if path else None
         return await run_in_threadpool(asr.transcribe, body, lang, mode, prompt, echo, codes,
-                                       bool(math), ear, bool(math_prompt), mprompt, cands)
+                                       bool(math), ear, bool(math_prompt), mprompt, cands, (line or "")[:2000], orig,
+                                       (avoid or "")[:500])
     except asr.BadAudio as exc:
         return error("bad_audio", 400, detail=str(exc))
 

@@ -10,6 +10,7 @@ What it makes sure exists:
     <MODELS_DIR>/faster-whisper-small/      stock Whisper small (CTranslate2) for speech-to-text
     <MODELS_DIR>/piper/<voice>.onnx(.json)  one Hindi and one English Piper voice
     <MODELS_DIR>/piper/voices.json          which voice speaks which language (read by server/tts.py)
+    <MODELS_DIR>/lexicon/hi_IN.dic|.aff     the Hindi word list for fixing one word (server/lexicon.py)
 
 Every file is pinned to a commit of its official Hugging Face repo and checked
 by size and SHA-256, so a corrupt or changed download is never used. Any
@@ -316,12 +317,43 @@ def ensure_piper(allow_download=True):
     return all(table.values())
 
 
+# ---- Hindi word list for "fix one word" (server/lexicon.py): the Hindi Hunspell dictionary ----
+# LibreOffice dictionaries (GPL; originally the janabhaaratii / Aspell Hindi list), pinned commit.
+# Optional: without it, a correction can only use the word the ear heard.
+LEXICON_DIR = MODELS / "lexicon"
+LEXICON_REV = "2bb5f4cd04b2a0a3cba85ce9879c99ace1b10221"
+LEXICON_URL = "https://raw.githubusercontent.com/LibreOffice/dictionaries/{rev}/hi_IN/{file}"
+LEXICON_FILES = {
+    "hi_IN.dic": (5004835, "1e01f962a02638ef73e3f8de3c44bfd854f7059d31c9fa96cff0b73a2840f9d9"),
+    "hi_IN.aff": (12671, "3ab96772dc3d1cdbec4141798efb8b7a091b92c9acbeb5dfd3c4998a5c508302"),
+}
+
+
+def ensure_lexicon(allow_download=True):
+    LEXICON_DIR.mkdir(parents=True, exist_ok=True)
+    ok = True
+    for name, (size, sha) in LEXICON_FILES.items():
+        dest = LEXICON_DIR / name
+        if file_ok(dest, size, sha):
+            continue
+        if not allow_download:
+            ok = False
+            continue
+        try:
+            if not download(LEXICON_URL.format(rev=LEXICON_REV, file=name), dest, size, sha):
+                ok = False
+        except Exception as e:
+            log(f"lexicon: {name} failed: {e}")
+            ok = False
+    return ok
+
+
 def main():
     verify_only = "--verify" in sys.argv[1:]
     log(f"models dir {MODELS}" + (" (verify only)" if verify_only else ""))
     results = {}
     for label, step in (("asr", ensure_whisper), ("asr_answers", ensure_turbo), ("asr_hindi", ensure_hindi),
-                        ("tts", ensure_piper)):
+                        ("tts", ensure_piper), ("lexicon", ensure_lexicon)):
         try:
             results[label] = step(allow_download=not verify_only)
         except Exception as e:  # never let one step stop the other, or the build
