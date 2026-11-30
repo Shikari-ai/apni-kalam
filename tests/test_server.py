@@ -542,6 +542,31 @@ def test_strip_bulletin_cuts_lone_samapt_after_a_finished_sentence():
         assert kept[0]["text"] == real and cut == []
 
 
+# Regression (strict e2e, real FLEURS voice, 2026-11-30): a breath after her last word came back as
+# "…अभिमानी होते हैं। समाप्त" (and "शून्य", "स्प्ब" on other tries), one word stretched over ~1 s.
+def test_strip_stray_tail_cuts_a_stretched_unsure_last_word():
+    from server.asr import strip_stray_tail
+
+    def seg(spec):        # [(word, p, start, end), ...]
+        return {"text": " ".join(w for w, *_ in spec), "words": [{"w": w, "p": p, "start": a, "end": b} for w, p, a, b in spec]}
+
+    head = [("अभिमानी", 0.99, 5.82, 6.32), ("होते", 0.99, 6.32, 6.68), ("हैं।", 0.87, 6.68, 6.82)]
+    for junk, p in (("समाप्त", 0.80), ("शून्य", 0.76), ("स्प्ब", 0.81)):
+        kept, cut = strip_stray_tail([seg(head + [(junk, p, 6.82, 7.82)])])
+        assert kept[0]["text"] == "अभिमानी होते हैं।" and cut == junk
+    # ... also when the stray word is a segment of its own
+    kept, cut = strip_stray_tail([seg(head), seg([("समाप्त", 0.8, 6.82, 7.82)])])
+    assert [s["text"] for s in kept] == ["अभिमानी होते हैं।"] and cut == "समाप्त"
+    # Her own words stay: a short real last word (the one real case in 1,047 decodes), a clear
+    # one, and a stretched unsure word that continues her sentence instead of following it.
+    for spec in (head[:2] + [("हो", 0.99, 6.4, 6.6), ("गया", 0.75, 6.6, 6.68)],
+                 head + [("धन्यवाद।", 0.97, 6.9, 7.8)],
+                 [("दूसरा", 0.99, 0.0, 0.4), ("युद्ध", 0.99, 0.4, 0.8), ("समाप्त", 0.7, 0.8, 1.8)]):
+        kept, cut = strip_stray_tail([seg(spec)])
+        assert kept[0]["text"] == seg(spec)["text"] and cut is None
+    assert strip_stray_tail([]) == ([], None)
+
+
 # ---- server timing guard (docs/ONE_KEY_V2.md): synthetic tone + silence -----------
 
 def voice_clip(lead=0.45, voice=2.0, tail=3.0, noise=0.0005, seed=0):
