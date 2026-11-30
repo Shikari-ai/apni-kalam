@@ -550,7 +550,8 @@ const CONCEPT_WORDS = {
     'anuchchhed', 'anuched', 'अनुच्छेद'],
   LINE: ['line', 'lines', 'lain', 'लाइन', 'लाईन', 'लायन', 'लाइनें', 'pankti', 'पंक्ति', 'vakya', 'वाक्य',
     'sentence', 'सेंटेंस'],
-  NEXT: ['agla', 'aglaa', 'agle', 'agli', 'अगला', 'अगले', 'अगली', 'next', 'नेक्स्ट', 'aage', 'aagey', 'आगे'],
+  // नेक्स / nex: "next" with its final t lost in noise ("कलम, नेक्स सवाल", e2e d_ 15 dB, 30 Nov)
+  NEXT: ['agla', 'aglaa', 'agle', 'agli', 'अगला', 'अगले', 'अगली', 'next', 'नेक्स्ट', 'नेक्स', 'नेक्सट', 'nex', 'aage', 'aagey', 'आगे'],
   PREV: ['pichhla', 'pichla', 'pichhle', 'pichle', 'pichhli', 'pichli', 'pichhala', 'पिछला', 'पिछले', 'पिछली',
     'previous', 'प्रीवियस', 'peeche', 'piche', 'पीछे'],
   QUESTION: ['sawaal', 'sawal', 'saval', 'savaal', 'swaal', 'swal', 'सवाल', 'question', 'questions',

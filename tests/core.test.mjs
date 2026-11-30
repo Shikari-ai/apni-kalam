@@ -192,7 +192,7 @@ test('parseCommand: every command in Devanagari, Latin and English', () => {
     ['where', ['कलम, कहाँ हूँ', 'कलम कहां हूं', 'Kalam kahan hoon', 'Kalam, where am I?', 'kalam main kahaan hun']],
     ['read', ['कलम, पढ़ के सुनाओ', 'कलम पढ़कर सुनाओ', 'Kalam padh ke sunao', 'Kalam, parh ke sunao', 'Kalam, read answer', 'Column, padho']],
     ['delete', ['कलम, लास्ट लाइन हटाओ', 'कलम आख़िरी लाइन हटाओ', 'Kalam last line hatao', 'Kalam, hata do', 'Kalam, delete last line', 'Kalam remove']],
-    ['next', ['कलम, अगला सवाल', 'कलम अगले सवाल', 'Kalam agla sawaal', 'Kalam agla sawal', 'Kalam, aglaa saval', 'Kalam, next question', 'कलम नेक्स्ट क्वेश्चन', 'Kalam, agla sawwal']],
+    ['next', ['कलम, अगला सवाल', 'कलम अगले सवाल', 'Kalam agla sawaal', 'Kalam agla sawal', 'Kalam, aglaa saval', 'Kalam, next question', 'कलम नेक्स्ट क्वेश्चन', 'Kalam, agla sawwal', 'कलम, नेक्स सवाल।', 'Kalam, nex question']],
     ['prev', ['कलम, पिछला सवाल', 'Kalam pichhla sawaal', 'Kalam pichla sawal', 'Kalam, previous question', 'कलम प्रीवियस क्वेश्चन']],
     ['repeat_question', ['कलम, सवाल दोबारा', 'कलम सवाल दो बारा', 'Kalam sawaal dobara', 'Kalam, sawal dubara', 'Kalam, repeat question', 'Kalam, question again', 'Kalam, sawaal padh ke sunao', 'Kalam sawaal']],
     ['time', ['कलम, कितना टाइम बचा', 'कलम कितना समय बचा है', 'Kalam kitna time bacha', 'Kalam, kitna time bacha hai?', 'Kalam, how much time left', 'Kalam time']],
