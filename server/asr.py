@@ -1161,6 +1161,10 @@ def cut_loops(segs: list[dict]) -> tuple[list[dict], str]:
     return [first], cut
 
 
+def _out_of_memory(exc: BaseException) -> bool:
+    return "out of memory" in str(exc).lower()
+
+
 def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
                prompt: str | None = None, echo: str | None = None, codes=None,
                math: bool = False, ear: str | None = None, math_prompt: bool = True,
@@ -1215,7 +1219,13 @@ def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
             except BadAudio:
                 orig_audio = None
         with _run_lock:
-            r = score_fix(speech, lang, line or "", orig_audio, [w for w in (avoid or "").split(",") if w.strip()])
+            try:
+                r = score_fix(speech, lang, line or "", orig_audio, [w for w in (avoid or "").split(",") if w.strip()])
+            except RuntimeError as exc:
+                if not _out_of_memory(exc):
+                    raise
+                log.warning("STT fix: GPU out of memory; she is asked to say it again")
+                r = {"text": "", "fix": None, "fix_reason": "busy", "fix_ms": 0}
         log.info("STT fix: %r -> %s (%s) ms=%s", r["text"], r["fix"] and (r["fix"]["from"], r["fix"]["to"], r["fix"]["p"]),
                  r["fix_reason"], r["fix_ms"])
         return done(dropped=False, drop_reason=None, **r)
@@ -1240,6 +1250,26 @@ def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
                     **{k: v for k, v in r.items()})
 
     def run(initial_prompt, beam, m=None, **extra):
+        # A 4 GB laptop GPU holds three models; a long hint (a paper's key words) or a fix just before
+        # can run it out of memory, and that answer was lost (HTTP 500, e2e 1 Dec). Decode again
+        # without the hint, then with a narrower search, rather than lose her words.
+        try:
+            return run_once(initial_prompt, beam, m, **extra)
+        except RuntimeError as exc:
+            if not _out_of_memory(exc):
+                raise
+            log.warning("STT: GPU out of memory (hint %d chars, beam %d): again without the hint",
+                        len(initial_prompt or ""), beam)
+            out["oom_retry"] = True
+        try:
+            return run_once(None, beam, m, **extra)
+        except RuntimeError as exc:
+            if not _out_of_memory(exc):
+                raise
+            log.warning("STT: GPU out of memory again: beam 1")
+            return run_once(None, 1, m, **extra)
+
+    def run_once(initial_prompt, beam, m=None, **extra):
         if (m or model) is _state.hindi_model:
             # skip long silent stretches when the decoder starts inventing (needs word timestamps)
             extra["hallucination_silence_threshold"] = 1.0

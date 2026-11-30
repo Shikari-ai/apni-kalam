@@ -1804,7 +1804,9 @@ def verdict(sc: dict, r: dict) -> tuple[bool, list[str]]:
     if ex.get("pause_not_recorded"):
         for st in r.get("steps") or []:
             for p, cm in zip(st.get("pauses") or [], st.get("clip_ms") or []):
-                if cm and p.get("quiet_ms") and cm >= p["quiet_ms"]:
+                # Only a long pause proves it: a 20 s pause recorded makes the clip longer than 20 s.
+                # The 4 s pauses of a retry are shorter than her ~10 s of speech (false alarm, 1 Dec).
+                if cm and (p.get("quiet_ms") or 0) >= 10000 and cm >= p["quiet_ms"]:
                     why.append(f"the sent clip ({cm} ms) is longer than the think-pause ({p['quiet_ms']} ms): the pause was recorded")
     if ex.get("voice_controls"):
         vc = r.get("voice_controls") or []

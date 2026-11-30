@@ -105,9 +105,11 @@ function questionHint() {
   const q = S()?.q;
   const item = exam?.paper?.questions?.[(q || 1) - 1];
   const text = typeof item === 'string' ? item : (item?.text || '');
-  // The teacher's key words first ("भाप, आलिंद, ..."): the server keeps the first 400 characters.
-  const kw = Array.isArray(exam?.paper?.keywords) ? exam.paper.keywords.join(', ') : '';
-  return ((kw ? kw.slice(0, 250) + '। ' : '') + String(text).slice(0, 300)).slice(0, 400);
+  // The teacher's key words first ("भाप, आलिंद, ..."), at most 150 characters: a longer hint ran the
+  // 4 GB laptop GPU out of memory (e2e 1 Dec; the server now decodes again without it if that happens).
+  let kw = Array.isArray(exam?.paper?.keywords) ? exam.paper.keywords.join(', ') : '';
+  if (kw.length > 150) kw = kw.slice(0, 150).replace(/,[^,]*$/, '');   // whole words only
+  return ((kw ? kw + '। ' : '') + String(text).slice(0, 220)).slice(0, 400);
 }
 
 // The command double-check (which damaged wake words still count) is lang.js commandFromAlt.

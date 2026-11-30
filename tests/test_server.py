@@ -1012,3 +1012,10 @@ def test_paper_keywords_are_cleaned_and_shown():
     p = clean({"title": "T", "questions": ["q"], "keywords": "भाप, आलिंद"})
     assert p["keywords"] == ["भाप", "आलिंद"]
     assert clean({"title": "T", "questions": ["q"]})["keywords"] == []
+
+
+# Regression (e2e 1 Dec): a long hint ran the 4 GB GPU out of memory and the answer was lost (HTTP 500).
+def test_out_of_memory_is_recognised():
+    from server.asr import _out_of_memory
+    assert _out_of_memory(RuntimeError("CUDA failed with error out of memory"))
+    assert not _out_of_memory(RuntimeError("some other failure"))
