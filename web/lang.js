@@ -448,6 +448,15 @@ const FILLER = setOf([
 
 // 'yes' | 'no' | 'unclear' | 'long'
 export function parseReply(text) {
+  // "गलत। गलत।" for a spoken "सही है" in 5 dB crowd noise (e2e d_, 30 Nov, twice): the ear repeating
+  // its own reply prompt ("सही है। गलत है। ..."), not her answer. A rejection said as two or more
+  // identical separate sentences is unclear, so Kalam asks again instead of throwing her line away.
+  // ("गलत, गलत" is one sentence and stays a no; "Sahi hai. Sahi hai." stays a yes.)
+  const sentences = String(text ?? '').split(/[।॥.!?]+/u).map((s) => tokens(s).join(' ')).filter(Boolean);
+  if (sentences.length >= 2 && new Set(sentences).size === 1) {
+    const one = tokens(sentences[0]);
+    if (one.some((w) => REJECT.has(w)) && !one.some((w) => ACCEPT.has(w))) return 'unclear';
+  }
   const words = tokens(text);
   if (!words.length) return 'unclear';
   const no = words.some((w) => REJECT.has(w));

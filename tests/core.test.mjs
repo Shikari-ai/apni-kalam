@@ -1912,3 +1912,10 @@ test('loud room: "go to the question she is already on" is weak, so a scored "ne
   h.say('हाँ');
   assert.equal(h.s.q, 2);
 });
+
+test('parseReply: "गलत। गलत।" (the ear echoing its reply prompt in loud noise) is unclear, so Kalam asks again', () => {
+  for (const s of ['गलत। गलत।', 'गलत। गलत। गलत।', 'Galat. Galat.']) assert.equal(parseReply(s), 'unclear', s);
+  for (const [s, want] of [['गलत, गलत', 'no'], ['नहीं, नहीं, नहीं,', 'no'], ['गलत।', 'no'], ['सही है। सही है।', 'yes'], ['हाँ हाँ', 'yes']]) {
+    assert.equal(parseReply(s), want, s);
+  }
+});

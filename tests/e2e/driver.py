@@ -900,7 +900,15 @@ class Student:
                 res["ok"] = True
                 break
             if res.get("confirmed") and state == "LISTENING":
-                res["ok"] = True
+                # Her yes can be misheard as no in a loud room ("ठीक है, कुछ नहीं बदला"): like a real
+                # student, check that it happened (exam over, line gone), else say the command again.
+                undone = expect == "finish" or (expect == "delete" and len(s.get("lines") or []) >= len(lines0))
+                if undone and res["tries"] < len(texts):
+                    self.notes.append(f"{expect} not done after her yes; she says it again")
+                    res["confirmed"] = False
+                    res["issued"] = False
+                    continue
+                res["ok"] = not undone
                 break
             if state == "LISTENING":
                 if self.key_mode and self.think_paused(s):
