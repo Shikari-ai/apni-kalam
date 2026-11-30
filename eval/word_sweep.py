@@ -104,23 +104,48 @@ class Ear:
         mels = np.stack([pad_or_trim(self.m.feature_extractor(c)[:, :3000]) for c in clips]).astype(np.float32)
         feats = ctranslate2.StorageView.from_array(np.ascontiguousarray(mels))
         enc = self.m.model.encode(feats, to_cpu=False)
-        res = self.m.model.generate(enc, [self.start] * len(clips), beam_size=5, max_length=120, suppress_blank=True)
+        # max_length as the app (faster-whisper's 448): 120 cut the last words of a 10-word clip
+        # (Devanagari takes several tokens a word), which counted as the ear missing them.
+        res = self.m.model.generate(enc, [self.start] * len(clips), beam_size=5, max_length=448, suppress_blank=True)
         return [self.tok.decode([t for t in r.sequences_ids[0] if t < self.tok.eot]).strip() for r in res]
 
 
+def _key(word: str) -> str:
+    """A word as the strict check sees it: normalised (nukta, chandrabindu, punctuation) and with
+    same-sounding spellings folded (textnorm.spelling_key), its pieces joined."""
+    return "".join(tn.spelling_key(t) for t in tn.tokens(word))
+
+
 def score(ref: list[str], hyp: str) -> list[tuple[bool, str]]:
-    """Per ref word: (heard right, what came back in its place)."""
-    a = [tn.spelling_key(t) for t in ref]
-    hyp_toks = tn.tokens(hyp)
-    b = [tn.spelling_key(t) for t in hyp_toks]
-    out = [(False, "")] * len(a)
-    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
-        if tag == "equal":
-            for k in range(i2 - i1):
-                out[i1 + k] = (True, hyp_toks[j1 + k])
-        elif tag == "replace":
-            for k in range(i2 - i1):
-                out[i1 + k] = (False, hyp_toks[j1 + k] if j1 + k < j2 else "")
+    """Per ref word: (heard right, what came back in its place). The words come back in order,
+    but one may be split ("अंधविश वासी") or the ear may drop or add one: each ref word is looked
+    for as 1-3 consecutive hyp words, a few words ahead of the last match."""
+    toks = tn.tokens(hyp)
+    keys = [tn.spelling_key(t) for t in toks]
+
+    def find(k, start, span=4):
+        for i in range(start, min(len(keys), start + span)):
+            for n in (1, 2, 3):
+                if i + n <= len(keys) and "".join(keys[i:i + n]) == k:
+                    return i, n
+        return None
+
+    out, pos = [], 0
+    for j, w in enumerate(ref):
+        hit = find(_key(w), pos)
+        if hit:
+            out.append((True, " ".join(toks[hit[0]:hit[0] + hit[1]])))
+            pos = hit[0] + hit[1]
+            continue
+        # Wrong: if the next word follows right after one hyp word, that word took its place
+        # (a substitution, "पड़ने" -> "पढने"); otherwise it was dropped.
+        nxt = find(_key(ref[j + 1]), pos + 1, 1) if j + 1 < len(ref) else None
+        enough = len(toks) - pos >= len(ref) - j          # a hyp word left for every word still to come
+        if pos < len(toks) and (nxt or enough or j + 1 == len(ref)):
+            out.append((False, toks[pos]))
+            pos += 1
+        else:
+            out.append((False, ""))
     return out
 
 
@@ -129,34 +154,53 @@ def run(a):
     done = set()
     if ROWS.exists():
         for line in open(ROWS, encoding="utf-8"):
-            done.add(json.loads(line)["word"])
+            done.update(w for w, _ in json.loads(line)["words"])
     todo = [w for w in words if w[0] not in done][: a.limit or None]
     print(f"{len(words)} words, {len(done)} done before, {len(todo)} to do now", flush=True)
     voices = {k: load_voice(p) for k, p in VOICES.items() if p.is_file()}
     print("voices:", list(voices), flush=True)
     ear = Ear()
     t0 = time.time()
+    from concurrent.futures import ThreadPoolExecutor
+
+    def speak_block(c0):
+        """All voices' clips for one block (the CPU makes the next block while the GPU decodes)."""
+        block = todo[c0:c0 + PER_CLIP * a.batch]
+        groups = [block[i:i + PER_CLIP] for i in range(0, len(block), PER_CLIP)]
+        return block, groups, {vn: [synth(v, ", ".join(w for w, _ in g) + "।") for g in groups] for vn, v in voices.items()}
+
+    starts = list(range(0, len(todo), PER_CLIP * a.batch))
+    pool = ThreadPoolExecutor(max_workers=1)
+    nxt = pool.submit(speak_block, starts[0]) if starts else None
     with open(ROWS, "a", encoding="utf-8") as f:
-        for c0 in range(0, len(todo), PER_CLIP * a.batch):
-            block = todo[c0:c0 + PER_CLIP * a.batch]
-            groups = [block[i:i + PER_CLIP] for i in range(0, len(block), PER_CLIP)]
-            per_word = defaultdict(dict)
-            for vname, v in voices.items():
-                clips = [synth(v, ", ".join(w for w, _ in g) + "।") for g in groups]
-                hyps = ear.decode(clips)
-                for g, h in zip(groups, hyps):
-                    for (w, pos), (ok, got) in zip(g, score([w for w, _ in g], h)):
-                        per_word[(w, pos)][vname] = [ok, got]
-            for (w, pos), r in per_word.items():
-                f.write(json.dumps({"word": w, "pos": pos, "v": r}, ensure_ascii=False) + "\n")
+        for si, c0 in enumerate(starts):
+            block, groups, clips_by_voice = nxt.result()
+            nxt = pool.submit(speak_block, starts[si + 1]) if si + 1 < len(starts) else None
+            # one row per clip with the raw hearing per voice: scoring is redone offline (report())
+            hyps_by_voice = {vname: ear.decode(clips) for vname, clips in clips_by_voice.items()}
+            for gi, g in enumerate(groups):
+                f.write(json.dumps({"words": [[w, pos] for w, pos in g],
+                                    "hyp": {vn: hyps_by_voice[vn][gi] for vn in hyps_by_voice}}, ensure_ascii=False) + "\n")
             f.flush()
             n = c0 + len(block)
             el = time.time() - t0
             print(f"{n}/{len(todo)} words  {el / 60:.1f} min  ~{(len(todo) - n) * el / max(1, n) / 60:.0f} min left", flush=True)
 
 
+def word_rows() -> list[dict]:
+    """Per word {word, pos, v: {voice: [right, heard]}}, scored now from the saved clip hearings."""
+    out = []
+    for line in open(ROWS, encoding="utf-8"):
+        c = json.loads(line)
+        ref = [w for w, _ in c["words"]]
+        per = {vn: score(ref, h) for vn, h in c["hyp"].items()}
+        for k, (w, pos) in enumerate(c["words"]):
+            out.append({"word": w, "pos": pos, "v": {vn: list(per[vn][k]) for vn in per}})
+    return out
+
+
 def report():
-    rows = [json.loads(l) for l in open(ROWS, encoding="utf-8")]
+    rows = word_rows()
     n = len(rows)
     if not n:
         print("no rows")
