@@ -105,7 +105,9 @@ function questionHint() {
   const q = S()?.q;
   const item = exam?.paper?.questions?.[(q || 1) - 1];
   const text = typeof item === 'string' ? item : (item?.text || '');
-  return String(text).slice(0, 300);
+  // The teacher's key words first ("भाप, आलिंद, ..."): the server keeps the first 400 characters.
+  const kw = Array.isArray(exam?.paper?.keywords) ? exam.paper.keywords.join(', ') : '';
+  return ((kw ? kw.slice(0, 250) + '। ' : '') + String(text).slice(0, 300)).slice(0, 400);
 }
 
 // The command double-check (which damaged wake words still count) is lang.js commandFromAlt.

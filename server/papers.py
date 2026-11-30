@@ -3,7 +3,8 @@
 A paper, as the API gives it (docs/CONTRACT.md):
     {id, title, lang: "hi"|"en", questions: [text, ...], marks: [int|null, ...] (same length),
      total_marks: int|null (sum of the rows), max_marks: int|null (what the paper states, 0-1000),
-     minutes: int|null, instructions: str, source: "sample"|"teacher",
+     minutes: int|null, instructions: str, keywords: [str, ...] (the subject's key words, a hint for
+     the ear), source: "sample"|"teacher",
      code: "472913" (the 6-digit exam code students say to open this paper), updated: ms since epoch}
 `questions` stays a list of plain strings, so every older paper, session and printout reads
 unchanged; marks run alongside it. Teacher papers live in DATA_DIR/papers/<id>.json (the Docker
@@ -26,6 +27,8 @@ MAX_QUESTION_CHARS = 3000
 MAX_TITLE_CHARS = 200
 MAX_INSTRUCTIONS_CHARS = 3000
 MAX_MARKS = 1000
+MAX_KEYWORDS = 60
+MAX_KEYWORD_CHARS = 40
 _ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,80}$")
 _CODE = re.compile(r"^[1-9][0-9]{5}$")      # 6 digits, never a leading zero (easier to say)
 # The digits a NEW exam code may use: no 6 and no 8. Said alone, "छह" was heard as "चार" and "आठ"
@@ -78,6 +81,18 @@ def is_math(p: dict) -> bool:
     return bool(MATH_TITLE.search(str(p.get("title") or "")))
 
 
+def clean_keywords(v) -> list[str]:
+    """The paper's key words ("भाप, आलिंद, निलय" or a list): the ear hears them as a hint, so subject
+    words it would otherwise mishear ("भाप" as "भाव") come out right. Unique, in order, 60 at most."""
+    parts = v if isinstance(v, list) else re.split(r"[,،;\n।]+", str(v or ""))
+    out = []
+    for w in parts:
+        w = " ".join(str(w or "").split())[:MAX_KEYWORD_CHARS]
+        if w and w not in out:
+            out.append(w)
+    return out[:MAX_KEYWORDS]
+
+
 def clean(raw: dict) -> dict:
     """Validate and normalise a paper from the teacher page. Raises PaperError."""
     if not isinstance(raw, dict):
@@ -118,6 +133,7 @@ def clean(raw: dict) -> dict:
         if not 1 <= minutes <= 600:
             raise PaperError("bad_minutes")
     instructions = str(raw.get("instructions") or "").strip()[:MAX_INSTRUCTIONS_CHARS]
+    keywords = clean_keywords(raw.get("keywords"))
     # The maximum marks the paper itself states ("Max. Marks: 40"), optional, kept as its own number.
     # The rows may add up to less (marks not typed in yet) but never to more: no question above the
     # whole paper, and no total above it (a tester saved 300 + 100 marks on a 100-mark paper).
@@ -132,7 +148,7 @@ def clean(raw: dict) -> dict:
         if sum(m for m in marks if m is not None) > max_marks:
             raise PaperError("marks_over_max")
     return {"title": title, "lang": lang, "questions": questions, "marks": marks,
-            "minutes": minutes, "instructions": instructions, "max_marks": max_marks,
+            "minutes": minutes, "instructions": instructions, "max_marks": max_marks, "keywords": keywords,
             "math": is_math({"title": title, "math": raw.get("math") if isinstance(raw.get("math"), bool) else None})}
 
 
@@ -156,7 +172,8 @@ def _view(p: dict, pid: str, source: str, updated: int | None = None) -> dict:
             "questions": texts, "marks": marks, "total_marks": sum(known) if known else None,
             "max_marks": max_marks,
             "minutes": p.get("minutes") if isinstance(p.get("minutes"), int) else None,
-            "instructions": str(p.get("instructions") or ""), "source": source,
+            "instructions": str(p.get("instructions") or ""), "keywords": clean_keywords(p.get("keywords")),
+            "source": source,
             "code": norm_code(p.get("code")), "math": is_math(p), "updated": updated}
 
 

@@ -38,7 +38,7 @@ models/  (gitignored) local model cache copied in for fast dev builds
 - `GET /api/sessions/{id}` → `{ session, lines: [...line_saved minus deleted, per question], log: [...], head_hash, clips: {clip_id: sha256} }`.
 - `GET /api/sessions/{id}/clips/{clip_id}` → `audio/wav`.
 - `GET /api/papers` → list of papers, teacher papers first (newest first), then the samples in `web/papers/*.json`:
-  `{id, title, lang, questions: [str], marks: [int|null] (same length), total_marks (sum of the rows), max_marks (int|null: the maximum the paper states, 0-1000), minutes, instructions, source: "sample"|"teacher", updated}`.
+  `{id, title, lang, questions: [str], marks: [int|null] (same length), total_marks (sum of the rows), max_marks (int|null: the maximum the paper states, 0-1000), minutes, instructions, keywords: [str] (the subject's key words, up to 60; the app puts them in front of the question in the answer hint), source: "sample"|"teacher", updated}`.
   `questions` stays plain strings, so older papers, sessions and printouts read unchanged; marks run alongside.
 - `GET /api/papers/{id}` → one paper. `POST /api/papers` `{title, lang, questions: [{text, marks}], minutes?, max_marks?, instructions?}` → `{id}`;
   `PUT /api/papers/{id}` (same body) and `DELETE /api/papers/{id}` for teacher papers only (samples are read-only, 404).

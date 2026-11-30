@@ -266,6 +266,7 @@ function collect() {
     minutes: intOrNull($('pminutes').value),
     max_marks: intOrNull($('pmax').value),
     instructions: $('instructions').value.trim(),
+    keywords: $('keywords').value.split(/[,،;\n।]+/).map((w) => w.trim()).filter(Boolean),
     math: $('pmath').checked,
     questions: rows().map((li) => ({
       text: li.querySelector('.q-text').value.trim(),
@@ -766,6 +767,7 @@ function openPaper(p, { asNew = false } = {}) {
   const max = p.max_marks ?? p.maxMarks;
   $('pmax').value = Number.isInteger(max) ? String(max) : '';
   $('instructions').value = p.instructions || '';
+  $('keywords').value = (p.keywords || []).join(', ');
   $('pmath').checked = !!p.math; mathTouched = true;
   autogrow($('instructions'));
   for (const id of ['title', 'pminutes', 'pmax', 'instructions']) fromPaste(id, false);
@@ -790,7 +792,7 @@ function newPaper() {
   if (dirty && !confirm('The paper in the editor is not saved. Start a new one anyway?')) return;
   stopListening();
   editingId = null; editingLocal = false; savedAt = null;
-  for (const id of ['title', 'pminutes', 'pmax', 'instructions', 'paste']) $(id).value = '';
+  for (const id of ['title', 'pminutes', 'pmax', 'instructions', 'keywords', 'paste']) $(id).value = '';
   $('pmath').checked = false; mathTouched = false;
   for (const id of ['title', 'pminutes', 'pmax', 'instructions']) fromPaste(id, false);
   $('q-list').innerHTML = '';
@@ -830,7 +832,8 @@ function paperFile(p) {
   const qs = (p.questions || []).map((q, i) => (typeof q === 'string'
     ? { text: q, marks: Number.isInteger(p.marks?.[i]) ? p.marks[i] : null } : q));
   return { format: 'apni-kalam-paper', version: 1, title: p.title, lang: p.lang, minutes: p.minutes ?? null,
-    max_marks: Number.isInteger(p.max_marks) ? p.max_marks : null, instructions: p.instructions || '', math: !!p.math, questions: qs };
+    max_marks: Number.isInteger(p.max_marks) ? p.max_marks : null, instructions: p.instructions || '',
+    keywords: Array.isArray(p.keywords) ? p.keywords : [], math: !!p.math, questions: qs };
 }
 function download(file) {
   const name = (file.title || 'paper').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 60) || 'paper';
@@ -884,6 +887,7 @@ function init() {
   $('title').addEventListener('input', () => { if (!mathTouched) $('pmath').checked = MATH_TITLE.test($('title').value); });
   $('pmath').addEventListener('change', () => { mathTouched = true; markDirty(); refresh(); });
   $('instructions').addEventListener('input', () => autogrow($('instructions')));
+  $('keywords').addEventListener('input', () => { markDirty(); refresh(); });
   $('plang').addEventListener('change', () => { setLang($('plang').value); markDirty(); refresh(); });
   $('paper-search').addEventListener('input', renderList);
   $('lib-more').addEventListener('click', () => { showAll = true; renderList(); $('paper-list').querySelector('.paper-item:nth-child(3) .edit')?.focus(); });

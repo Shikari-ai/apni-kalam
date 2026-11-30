@@ -355,7 +355,7 @@ def test_index_and_papers(client):
     assert isinstance(papers, list)
     for p in papers:
         assert set(p) == {"id", "title", "lang", "questions", "marks", "total_marks", "max_marks", "minutes",
-                          "instructions", "source", "code", "math", "updated"}
+                          "instructions", "keywords", "source", "code", "math", "updated"}
         assert all(isinstance(q, str) for q in p["questions"]) and len(p["marks"]) == len(p["questions"])
     assert client.get("/api/nope").json() == {"error": "not_found"}
 
@@ -1001,3 +1001,14 @@ def test_lexicon_sound_alikes_when_installed():
         c = F.candidates(wrong, wrong)
         assert right in c and wrong not in c, (wrong, right)
     assert "भा" not in F.candidates("भाव", ["भाव", "भा"]), "no fragments from the ear's lower guesses"
+
+
+def test_paper_keywords_are_cleaned_and_shown():
+    from server.papers import clean, clean_keywords
+    assert clean_keywords("भाप, आलिंद,  निलय ,भाप\nवाष्पीकरण।") == ["भाप", "आलिंद", "निलय", "वाष्पीकरण"]
+    assert clean_keywords(["प्रकाश संश्लेषण", " ", "x" * 99])[1] == "x" * 40
+    assert len(clean_keywords(",".join(f"w{i}" for i in range(100)))) == 60
+    assert clean_keywords(None) == [] and clean_keywords("") == []
+    p = clean({"title": "T", "questions": ["q"], "keywords": "भाप, आलिंद"})
+    assert p["keywords"] == ["भाप", "आलिंद"]
+    assert clean({"title": "T", "questions": ["q"]})["keywords"] == []
