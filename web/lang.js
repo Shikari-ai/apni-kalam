@@ -39,16 +39,17 @@ export const LINES = Object.freeze({
     join_wait: 'थोड़ा रुकिए, सुनने वाला सिस्टम तैयार हो रहा है।',
 
     // Practice round (timer stopped)
-    practice_intro: 'पहले थोड़ा अभ्यास करते हैं। टाइमर अभी बंद है। हर बीप के बाद बोलिए। अपना नाम बोलिए।',
+    practice_intro: 'पहले थोड़ा अभ्यास करते हैं। टाइमर अभी बंद है। हर बीप के बाद बोलिए। अपना नाम बोलिए।{send}',
+    practice_send: ' फिर भेजने के लिए स्पेस दबाकर रखिए।', // key mode: "Phir bhejne ke liye Space dabaa kar rakhiye."
     practice_readback: 'मैंने लिखा: {text}। सही है तो बोलिए, सही है। नहीं तो बोलिए, गलत।',
-    practice_say_name: 'बीप के बाद अपना नाम बोलिए।',
-    practice_name_retry: 'ठीक है। दोबारा अपना नाम बोलिए।',
+    practice_say_name: 'बीप के बाद अपना नाम बोलिए।{send}',
+    practice_name_retry: 'ठीक है। दोबारा अपना नाम बोलिए।{send}',
     practice_good: 'बहुत बढ़िया।',
-    practice_try_command: 'अब एक कमांड आज़माइए। बोलिए: कलम, मदद।', // "Kalam, madad"
-    practice_say_command: 'बीप के बाद बोलिए: कलम, मदद।',
-    practice_command_retry: 'पहले कलम बोलिए, फिर मदद। जैसे: कलम, मदद।',
+    practice_try_command: 'अब एक कमांड आज़माइए। बोलिए: कलम, मदद।{send}', // "Kalam, madad"
+    practice_say_command: 'बीप के बाद बोलिए: कलम, मदद।{send}',
+    practice_command_retry: 'पहले कलम बोलिए, फिर मदद। जैसे: कलम, मदद।{send}',
     practice_cmd_good: 'बहुत बढ़िया, कमांड चल गया।',
-    practice_only_name: 'यह अभ्यास है। अभी अपना नाम बोलिए।',
+    practice_only_name: 'यह अभ्यास है। अभी अपना नाम बोलिए।{send}',
     practice_skip: 'कोई बात नहीं।',
 
     // Exam start and questions
@@ -83,6 +84,8 @@ export const LINES = Object.freeze({
     confirm_delete_n: 'लाइन {n}: {line}। हटा दूँ?', // "Line 2: {line}. Hata doon?"
     no_such_line: 'इस सवाल में लाइन {n} नहीं है। लाइनें सुनने के लिए बोलिए: कलम, पढ़ के सुनाओ।',
     did_you_mean: 'शोर में ठीक से नहीं सुना। क्या आपने कहा: {phrase}?', // "Shor mein theek se nahi suna. Kya aapne kaha: ...?"
+    word_fixed: 'ठीक है, {from} की जगह {to}।', // "Theek hai, ... ki jagah ..."
+    fix_unclear: 'कौन सा शब्द बदलना है, ठीक से नहीं सुना। ऐसे बोलिए: गलत शब्द, नहीं, सही शब्द। या बोलिए: सही है, या गलत।',
     para_next: 'नया पैराग्राफ। अगली लाइन नए पैराग्राफ से शुरू होगी।',
     para_mark: 'नया पैराग्राफ।',
     deleted: 'हटा दिया। आगे बोलिए।',
@@ -96,7 +99,7 @@ export const LINES = Object.freeze({
     time_left_one_extra: 'एक मिनट बचा है, एक्स्ट्रा टाइम मिलाकर।',
     time_left_sec: '{n} सेकंड बचे हैं।',
     time_not_started: 'टाइमर अभी बंद है। एग्ज़ाम में {n} मिनट मिलेंगे।',
-    help: 'कमांड से पहले कलम बोलिए। कमांड हैं: पढ़ के सुनाओ। लास्ट लाइन हटाओ। लाइन दो हटाओ। नया पैराग्राफ। अगला सवाल। पिछला सवाल। सवाल तीन। सवाल दोबारा। कितना टाइम बचा। कहाँ हूँ। फिर से बोलो। छोड़ दो। धीरे बोलो। तेज़ बोलो। इंग्लिश में। एग्ज़ाम ख़त्म।',
+    help: 'कमांड से पहले कलम बोलिए। लाइन सुनते समय एक शब्द बदलना हो तो बोलिए, भाव नहीं भाप। कमांड हैं: पढ़ के सुनाओ। लास्ट लाइन हटाओ। लाइन दो हटाओ। नया पैराग्राफ। अगला सवाल। पिछला सवाल। सवाल तीन। सवाल दोबारा। कितना टाइम बचा। कहाँ हूँ। फिर से बोलो। छोड़ दो। धीरे बोलो। तेज़ बोलो। इंग्लिश में। एग्ज़ाम ख़त्म।',
     where: 'आप सवाल {n} पर हैं, {total} में से।',
     count_none: 'इस सवाल में अभी कुछ नहीं लिखा।',
     count_one: 'इस सवाल में एक लाइन लिखी है।',
@@ -170,16 +173,17 @@ export const LINES = Object.freeze({
     join_try_english: 'This digit keeps coming out wrong. Try saying it slowly and clearly, or type it on the keyboard.',
     join_wait: 'Please wait, the listening system is getting ready.',
 
-    practice_intro: 'First, a short practice. The timer is off. Speak after each beep. Please say your name.',
+    practice_intro: 'First, a short practice. The timer is off. Speak after each beep. Please say your name.{send}',
+    practice_send: ' Then hold Space to send.',
     practice_readback: 'I wrote: {text}. If it is right, say yes. If not, say no.',
-    practice_say_name: 'After the beep, say your name.',
-    practice_name_retry: 'Okay. Say your name again.',
+    practice_say_name: 'After the beep, say your name.{send}',
+    practice_name_retry: 'Okay. Say your name again.{send}',
     practice_good: 'Very good.',
-    practice_try_command: 'Now try a command. Say: Kalam, help.',
-    practice_say_command: 'After the beep, say: Kalam, help.',
-    practice_command_retry: 'Say Kalam first, then help. Like this: Kalam, help.',
+    practice_try_command: 'Now try a command. Say: Kalam, help.{send}',
+    practice_say_command: 'After the beep, say: Kalam, help.{send}',
+    practice_command_retry: 'Say Kalam first, then help. Like this: Kalam, help.{send}',
     practice_cmd_good: 'Very good, the command worked.',
-    practice_only_name: 'This is practice. Please say your name now.',
+    practice_only_name: 'This is practice. Please say your name now.{send}',
     practice_skip: 'No problem.',
 
     exam_start: 'Practice done. The exam starts now. The timer is running. Speak your answer after the beep. When the answer is complete, say: Kalam, next question.',
@@ -209,6 +213,8 @@ export const LINES = Object.freeze({
     confirm_delete_n: 'Line {n}: {line}. Shall I remove it?',
     no_such_line: 'There is no line {n} in this question. To hear the lines, say: Kalam, read answer.',
     did_you_mean: 'I could not hear that clearly in the noise. Did you say: {phrase}?',
+    word_fixed: 'Okay, {to} instead of {from}.',
+    fix_unclear: 'I did not catch which word to change. Say the wrong word, then nahi, then the right word. Or say: correct, or wrong.',
     para_next: 'New paragraph. Your next line starts it.',
     para_mark: 'New paragraph.',
     deleted: 'Removed. Go on.',
@@ -222,7 +228,7 @@ export const LINES = Object.freeze({
     time_left_one_extra: 'One minute left, including extra time.',
     time_left_sec: '{n} seconds left.',
     time_not_started: 'The timer has not started. The exam will have {n} minutes.',
-    help: 'Say Kalam before a command. The commands are: read answer. Delete last line. Delete line two. New paragraph. Next question. Previous question. Question three. Repeat question. How much time left. Where am I. Say again. Skip. Slower. Faster. Hindi mein. Finish exam.',
+    help: 'Say Kalam before a command. To change one word while a line is read back, say the wrong word, nahi, then the right word. The commands are: read answer. Delete last line. Delete line two. New paragraph. Next question. Previous question. Question three. Repeat question. How much time left. Where am I. Say again. Skip. Slower. Faster. Hindi mein. Finish exam.',
     where: 'You are on question {n} of {total}.',
     count_none: 'Nothing is written for this question yet.',
     count_one: 'This question has one line written.',
@@ -1015,6 +1021,39 @@ export function mayBeCommand(text) {
 // at gap -0.58 to -1.56. The 11-run check then showed real "next" clips at p 0.63-0.91 and gap down to
 // -1.85 that 0.7 / -1.6 turned away; her long answers sit at gap -2.6 to -2.9. Nothing moves without her
 // yes, so a looser guess costs at most one extra question.
+// ---------------------------------------------------------------------------
+// Fix one word while a line is read back: "भाव नहीं भाप" ("not bhaav, bhaap"). The app sends
+// such a reply to the server (mode=fix), which finds the wrong word in the line and scores
+// dictionary sound-alikes against her clip and her original recording (server/wordfix.py).
+// ---------------------------------------------------------------------------
+const FIX_MARKERS = [['की', 'जगह'], ['के', 'जगह'], ['की', 'बजाय'], ['के', 'बजाय'], ['ki', 'jagah'], ['ke', 'jagah'],
+  ['नहीं'], ['नही'], ['नहि'], ['nahi'], ['nahin'], ['nahee']];
+const FIX_NOT_WORDS = setOf(['सही', 'गलत', 'ग़लत', 'हाँ', 'हां', 'हा', 'ठीक', 'है', 'हैं', 'हो', 'जी', 'नहीं', 'नही', 'ना',
+  'sahi', 'galat', 'haan', 'han', 'theek', 'thik', 'hai', 'ji', 'nahi', 'nahin', 'na', 'no', 'yes',
+  'ये', 'यह', 'वो', 'बिल्कुल', 'बिलकुल', 'कुछ', 'भी', 'तो', 'बस', 'अभी', 'फिर', 'एक', 'और']);
+
+/** Does this reply look like "<wrong word> नहीं <right word>"? (Same rule as wordfix.parse_fix.) */
+export function mayBeFix(text) {
+  const w = tokens(text);
+  for (const mk of FIX_MARKERS) {
+    for (let i = 1; i + mk.length <= w.length; i++) {
+      if (mk.every((m, k) => w[i + k] === normalize(m))) return !FIX_NOT_WORDS.has(w[i - 1]);
+    }
+  }
+  return false;
+}
+
+const FIX_PUNCT = new Set(Array.from('.,;:!?।॥"\'“”‘’()[]-'));
+/** Replace the word in a line token, keeping the punctuation around it ("भाव," -> "भाप,"). */
+export function swapWord(token, word) {
+  const s = String(token ?? '');
+  let a = 0;
+  let b = s.length;
+  while (a < b && FIX_PUNCT.has(s[a])) a++;
+  while (b > a && FIX_PUNCT.has(s[b - 1])) b--;
+  return s.slice(0, a) + word + s.slice(b);
+}
+
 export const GUESS_MIN_P = 0.6;
 export const GUESS_MIN_GAP = -1.9;
 

@@ -1221,7 +1221,7 @@ function onUtterance(clip) {
   if (!exam && join.mode === 'listening' && !$('join').hidden) { joinUtterance(clip); return; }
   // A sent key-mode sentence the machine waits for is never stray, even when the app spoke just
   // before sending it (the auto-send says "Bhej raha hoon" first, and speaking closes `listening`).
-  const awaited = clip?.reason === 'send' && stateName() === 'LISTENING' && S().waitingFor === 'transcript';
+  const awaited = clip?.reason === 'send' && ['LISTENING', 'PRACTICE'].includes(stateName()) && S().waitingFor === 'transcript';
   if (!machine || finished || (!listening && !awaited) || stateName() === 'PAUSED') return;   // stray audio: ignore
   const mode = listening?.mode || 'answer';
   listening = null;
@@ -1238,7 +1238,7 @@ function onUtterance(clip) {
 let turnGen = 0;          // bumps on each new sentence and each send: late checks are ignored
 let checking = 0;         // command checks in flight
 async function onSegmentClip(clip) {
-  if (!machine || finished || !listening?.key || stateName() !== 'LISTENING' || transcribing) return;
+  if (!machine || finished || !listening?.key || !['LISTENING', 'PRACTICE'].includes(stateName()) || transcribing) return;
   const serverEar = stt ? stt.kind === 'server' : !!health;   // the browser ear (online demo): keys only
   if (!serverEar || !(clip?.speechMs > 0 && clip.speechMs <= CMD_SEGMENT_MS)) return;   // long = dictation
   const gen = turnGen;
@@ -1307,6 +1307,15 @@ async function processWav(wav, mode, clip = null) {
   const weak = !cmd || cmd.cmd === 'unknown' || cmd.cmd === 'repeat_question'
     || (cmd.cmd === 'goto' && (!(cmd.arg >= 1 && cmd.arg <= total) || cmd.arg === S()?.q));
   if (!practice && mode === 'answer' && wav && !res.dropped && weak) guess = await guessCommand(wav, text, cmd, lang, clip);
+  // "भाव नहीं भाप" while her line is read back: ask the server which word to swap, and for what.
+  let fix = null;
+  let fixTried = false;
+  const waiting = S()?.pending;
+  if (!practice && mode === 'reply' && wav && !res.dropped && waiting && !waiting.practice && !waiting.math
+      && lang === 'hi' && mods.lang?.mayBeFix?.(text)) {
+    fix = await fixWord(wav, text, waiting, lang);
+    fixTried = !fix;
+  }
   const kind = practice ? 'practice' : cmd ? 'command' : mode;
   const clipId = wav ? await uploadClip(wav, kind) : null;
   let unsure = [];
@@ -1322,8 +1331,29 @@ async function processWav(wav, mode, clip = null) {
   });
   transcribing = false;
   view.heard = text || (res.dropped ? `(not written: ${res.drop_reason || 'no speech'})` : '');
-  feed({ type: 'utterance', text, words: res.words, unsure, clipId, guess, now: vnow() });
+  feed({ type: 'utterance', text, words: res.words, unsure, clipId, guess, fix, fixTried, now: vnow() });
   renderSoon();
+}
+
+// "भाव नहीं भाप": the server finds the wrong word in the waiting line and scores dictionary
+// sound-alikes against this clip AND her original recording of the line (server/wordfix.py).
+async function fixWord(wav, text, pending, lang) {
+  if (!QUIET) audio?.startTicking?.(WORK_TICK_MS);
+  try {
+    const q = new URLSearchParams({ lang, mode: 'fix', line: pending.text || '' });
+    if (exam?.id && !exam.local && pending.clipId) { q.set('session', exam.id); q.set('clip', pending.clipId); }
+    // words she already turned down in this line ("भाव नहीं भाग", then "भाग नहीं भाप"): never offered again
+    const avoid = (pending.fixes || []).map((f) => String(f.from || '').replace(/^[\p{P}]+|[\p{P}]+$/gu, '')).filter(Boolean);
+    if (avoid.length) q.set('avoid', avoid.join(','));
+    const r = await fetch('/api/stt?' + q, { method: 'POST', headers: { 'Content-Type': 'audio/wav' }, body: wav });
+    if (!r.ok) return null;
+    const j = await r.json();
+    logEvent('word_fix_scores', { text, free: j.text ?? '', fix: j.fix ?? null, reason: j.fix_reason ?? null, ms: j.fix_ms ?? null, t: examSeconds() });
+    return j.fix && Number.isInteger(j.fix.i) && j.fix.to ? j.fix : null;
+  } catch (e) {
+    console.warn('[kalam] word fix failed', e);
+    return null;
+  } finally { audio?.stopTicking?.(); }
 }
 
 // Only for a short clip that could be a command (lang.js mayBeCommand: a Kalam-like first word,
@@ -1535,10 +1565,11 @@ function displayState() {
   const s = stateName();
   if (finished || s === 'FINISHED') return 'FINISHED';
   if (s === 'PAUSED') return 'PAUSED';
-  if (transcribing || (s === 'LISTENING' && S().turn?.sending)) return 'WORKING';
+  const turnState = s === 'LISTENING' || s === 'PRACTICE';   // key mode: practice is a key turn too
+  if (transcribing || (turnState && S().turn?.sending)) return 'WORKING';
   if (calibrating || s === 'CALIBRATING') return 'CALIBRATING';
   if (speaking) return 'SPEAKING';
-  if (s === 'LISTENING' && S().turn?.paused) return 'THINKING';   // key mode: her think-pause
+  if (turnState && S().turn?.paused) return 'THINKING';   // key mode: her think-pause
   if (s === 'PRACTICE') return listening ? 'LISTENING' : 'PRACTICE';
   return BADGES[s] ? s : 'SPEAKING';
 }
@@ -2518,8 +2549,9 @@ async function playAll(btn) {
 // A press while Kalam is talking only stops the talking. Key repeat is ignored.
 const keyTurns = () => (S().turnMode || exam?.turnMode) === 'key';
 const holdTime = () => S().holdMs || exam?.holdMs || 1000;
-// An answer turn the key steers: listening for her answer, not already sent.
-const keyTurnOpen = () => stateName() === 'LISTENING' && !!S().turn && !S().turn.sending && !transcribing;
+// An answer turn the key steers: listening for her answer (or her practice name / command, core.js
+// enter), not already sent.
+const keyTurnOpen = () => ['LISTENING', 'PRACTICE'].includes(stateName()) && !!S().turn && !S().turn.sending && !transcribing;
 // A read-back waits for her "sahi hai", or a yes/no question waits (the mic is open for her
 // reply): a double tap hears the read-back again, a hold is "sahi hai" (core.js onKeyHold).
 const keyConfirmOpen = () => ['CONFIRMING', 'CONFIRM_ACTION'].includes(stateName()) && !!listening && !transcribing && !speaking;
