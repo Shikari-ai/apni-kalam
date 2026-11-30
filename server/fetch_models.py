@@ -238,7 +238,7 @@ def ensure_hindi(allow_download=True):
         return True
     if not wanted:
         log("ASR (Hindi): not needed for the CPU build (Hindi answers use turbo)")
-        return True
+        return "skipped"
     if not allow_download:
         return False
     for f in missing:
@@ -327,7 +327,8 @@ def main():
         except Exception as e:  # never let one step stop the other, or the build
             log(f"{label}: unexpected error: {e}")
             results[label] = False
-    log("summary: " + ", ".join(f"{k} {'ready' if ok else 'MISSING'}" for k, ok in results.items()))
+    word = lambda ok: "skipped (CPU build)" if ok == "skipped" else "ready" if ok else "MISSING"
+    log("summary: " + ", ".join(f"{k} {word(ok)}" for k, ok in results.items()))
     return 1 if verify_only and not all(results.values()) else 0
 
 
