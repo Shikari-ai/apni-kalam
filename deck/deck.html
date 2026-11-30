@@ -407,7 +407,7 @@ td b { color: var(--ink); }
   <table>
     <tr><th style="width:27%">Question</th><th>Answer</th></tr>
     <tr><td><b>Needs an NVIDIA GPU?</b></td><td><b>No.</b> Plain <code>docker compose up</code> is CPU-only on any machine; the GPU file is optional and the server falls back to the CPU by itself. On a CPU: Whisper small for replies and the code (~2 s), turbo for answers (about 7 s from send to read-back). The 1.5B Hindi model loads only on a GPU.</td></tr>
-    <tr><td><b>Any audio to the cloud?</b></td><td><b>The product: never</b>, fully offline after the first build. There is no web version. Without its speech server the page says so and listens to nothing: it never falls back to an online service.</td></tr>
+    <tr><td><b>Any audio to the cloud?</b></td><td><b>The exam app: never</b>, fully offline after the first build. Without its speech server it says so and listens to nothing: it never falls back to an online service. A separate browser preview (apni-kalam.pages.dev) uses Chrome's online speech, labelled on screen, only so judges can try the flow.</td></tr>
     <tr><td><b>Only synthetic tests?</b></td><td>No: <b>418 real recorded human Hindi clips</b> (FLEURS), 8.4% word errors; two full exams answered by real human recordings (17/18 first time); the builder took 3 exams with eyes covered. The other full exams use offline voices. Trials with blind students are next.</td></tr>
     <tr><td><b>Only "sahi hai"?</b></td><td>No: haan, theek hai, bilkul, yes, ok, likho all save; galat, nahi, no, wrong reject. A reject word always wins.</td></tr>
     <tr><td><b>Maths?</b></td><td>Yes: spoken maths is written as notation (x² + 2x = 8) and read back in words; 22-24/25 test sentences right. Diagrams still need a human.</td></tr>

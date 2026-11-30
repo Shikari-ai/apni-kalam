@@ -42,7 +42,7 @@ the coding tool was dictated with Wispr Flow (see [BUILD_LOG.md](BUILD_LOG.md)).
 | **Isn't Python too slow?** | The speech models do not run in Python. faster-whisper runs them on CTranslate2, a native C++ engine with int8 weights; Python (FastAPI) only passes the audio in and the text out. The wait comes from the model's size, so the next step for old PCs is a smaller model, not a rewrite in another language. |
 | **What about exam-hall noise?** | Three layers. The page's voice detection measures the room's noise floor and moves it up when the room gets louder; the server runs Silero voice detection inside faster-whisper; and in key mode she holds Space, so she decides when a sentence ends. Two full exams with crowd chatter and hiss mixed in (15 dB and 5 dB) pass with no help. When a command is lost in very loud noise, the clip is scored against Kalam's own command list and Kalam asks *"did you say …?"*; nothing moves without her yes. That check takes under 1 s on a GPU and about 6 s on a CPU, and runs only when a command is lost in noise. Not yet tried in a real noisy hall. |
 | **Who pays for it?** | Students never pay, and government schools run it free. Exam bodies pay: in Aug 2025 UPSC, SSC and NTA were asked to build their own scribe pools, and that revision now waits for a "suitable digital system". Also university exam cells, boards, private schools and coaching institutes: a yearly licence per exam centre for setup, invigilator training, support and checking the sealed log. There is no cloud bill per exam. Pitch deck, slide 13. |
-| **Does any audio go to the cloud?** | **Never.** Apni Kalam is strictly offline and needs no internet after the first build. There is no web version. If its speech server is not running, the page says so and listens to nothing; it never falls back to an online service. |
+| **Does any audio go to the cloud?** | **Never, in the exam app.** It is strictly offline and needs no internet after the first build. If its speech server is not running, the page says so and listens to nothing; it never falls back to an online service. The separate **browser preview** at [apni-kalam.pages.dev](https://apni-kalam.pages.dev), made only for trying the flow without installing, uses Chrome's online speech recognition and says so on screen. |
 | **Were the tests only synthetic voices?** | No. Recognition was measured on **418 real recorded human Hindi clips** (Google FLEURS): 8.4% word errors with the Hindi model on a GPU. That is a best case, because that model was trained on FLEURS too; turbo, which never was, gets 18.2%. Two full exams were taken with **every answer a real person's recording** (9 men, 9 women): 17 of 18 answers right the first time. **The builder took 3 exams with eyes covered** (12 lines, 4 sent back with *galat*, 15 voice commands); the bugs his first two found were fixed the same night. The other full-exam tests use offline Piper and Windows voices, in quiet and noisy rooms. Trials with blind students are the next step. |
 | **Must she say exactly "sahi hai"?** | No. *haan, haan ji, theek hai, bilkul, yes, ok, likho, likh do, yahi likho* all save the line; *galat, nahi, no, wrong, mat* reject it. A reject word always wins. |
 | **Can it do maths?** | Yes, on maths papers: spoken maths is written as notation (x² + 2x = 8) and read back in words. 22-24 of 25 test sentences right across runs; a full maths exam runs with no human help on the GPU and on a CPU. Diagrams still need a human scribe. |
@@ -52,8 +52,13 @@ the coding tool was dictated with Wispr Flow (see [BUILD_LOG.md](BUILD_LOG.md)).
 
 ## Run it
 
-**Apni Kalam is strictly offline. There is no web version and nothing to sign up for:** it runs on the exam
-laptop itself, and her voice never leaves that laptop.
+**The exam app is strictly offline, with nothing to sign up for:** it runs on the exam laptop itself, and her
+voice never leaves that laptop.
+
+**Just want to try the flow?** Open the browser preview at **https://apni-kalam.pages.dev** in Chrome or Edge
+(type the exam code `472913` or say it). It is the same app, but with no speech server there it uses Chrome's
+online speech recognition, and says so on screen. It is for trying things out, never for a real exam. Teacher
+papers made in the preview stay in that browser.
 
 New to Docker, or setting it up for a school? Follow the step-by-step **[user manual](MANUAL.md)**:
 installing, running an exam, the student's voice commands and keys, printing answer sheets, and fixes

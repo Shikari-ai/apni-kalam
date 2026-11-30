@@ -11,8 +11,11 @@ programming is needed. If you only want the short version, see [README.md](READM
 
 ---
 
-> **Strictly offline.** Apni Kalam has no web version: it runs on the exam laptop itself and sends
+> **Strictly offline.** The exam app runs on the exam laptop itself and sends
 > nothing anywhere. Everything below happens on that laptop.
+>
+> To only *try* the flow, the browser preview at https://apni-kalam.pages.dev (Chrome or Edge) is the same app
+> using Chrome's online speech recognition. Never use the preview for a real exam.
 
 ## 1. What you need
 

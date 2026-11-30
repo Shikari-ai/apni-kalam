@@ -177,7 +177,12 @@ function refreshTts(serverTts) {
 }
 
 /** Chrome's online speech only on request (?ear=chrome): the product never sends audio anywhere. */
+// The browser preview at apni-kalam.pages.dev is a copy of web/ with window.KALAM_PREVIEW = true
+// (tools/preview_build.py): it uses Chrome's online speech so a visitor can try the flow without
+// installing anything. The exam app itself (docker compose up) never sets it and stays strictly offline.
+export const PREVIEW = !!globalThis.KALAM_PREVIEW;
 export function browserEarAllowed() {
+  if (PREVIEW) return true;
   try { return new URLSearchParams(globalThis.location?.search || '').get('ear') === 'chrome'; } catch { return false; }
 }
 
@@ -190,14 +195,18 @@ function applyNoServer(err) {
   if (SR && browserEarAllowed()) {
     Object.assign(engineInfo.stt, { kind: 'browser', ready: true, loading: false, model: 'Web Speech API', error: null });
     engineInfo.online = true;
-    engineInfo.banner = 'Developer mode (?ear=chrome): your voice goes over the internet to Google for recognition';
+    engineInfo.banner = PREVIEW
+      ? 'Browser preview: your voice goes to Google’s speech service in Chrome, so you can try Apni Kalam without installing it. The exam app itself runs fully offline (docker compose up)'
+      : 'Developer mode (?ear=chrome): your voice goes over the internet to Google for recognition';
   } else {
     Object.assign(engineInfo.stt, {
       kind: 'none', ready: false, loading: false, model: null,
       error: 'The Apni Kalam speech server is not running on this computer. Start it with: docker compose up (' + ((err && err.code) || 'no server') + ')',
     });
     engineInfo.online = false;
-    engineInfo.banner = 'Apni Kalam’s speech server is not running on this computer. Start it with docker compose up, then reload this page';
+    engineInfo.banner = PREVIEW
+      ? 'This browser preview needs Chrome or Edge (it uses their speech recognition). The exam app runs offline on any laptop: docker compose up'
+      : 'Apni Kalam’s speech server is not running on this computer. Start it with docker compose up, then reload this page';
   }
   refreshTts(null);
 }

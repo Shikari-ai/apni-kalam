@@ -13,7 +13,10 @@ async function serverHere() {
 }
 
 function relabel() {
-  const note = 'Speech server not running on this computer: start it with docker compose up.';
+  // The browser preview (window.KALAM_PREVIEW, apni-kalam.pages.dev) says what it is instead.
+  const note = globalThis.KALAM_PREVIEW
+    ? 'Browser preview with Chrome’s online speech. The exam app runs fully offline: docker compose up.'
+    : 'Speech server not running on this computer: start it with docker compose up.';
   for (const el of document.querySelectorAll('.appbar-end')) {
     el.innerHTML = `<span class="ico i-info" aria-hidden="true"></span>${note} <a href="${REPO}" target="_blank" rel="noopener">How to run</a>`;
     el.title = 'Apni Kalam runs fully offline on the exam laptop: docker compose up.';
