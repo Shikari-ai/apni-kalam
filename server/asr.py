@@ -716,6 +716,36 @@ def strip_bulletin(segs: list[dict]) -> tuple[list[dict], list[str]]:
     return kept, removed
 
 
+# The same habit, cut short: when her clip ends in a breath or room noise rather than silence,
+# the Hindi specialist adds ONE word after her finished sentence and stretches it over that
+# noise: "…अभिमानी होते हैं। समाप्त" / "शून्य" / "स्प्ब" (a real FLEURS recording, e2e strict
+# run 2026-11-30). Over all 1,047 Hindi answer decodes saved so far, a lone last word after a
+# finished sentence came 12 times: the 11 invented ones lasted 0.98-1.02 s at p 0.76-0.81, the
+# one real one ("…खत्म हो गया") 0.08 s at p 0.75. So such a word is cut only when it is both
+# stretched and unsure; her own short last word, or any word she said clearly, stays.
+STRAY_TAIL_MIN_S = 0.6
+STRAY_TAIL_MAX_P = 0.85
+
+
+def strip_stray_tail(segs: list[dict]) -> tuple[list[dict], str | None]:
+    """Cut a lone invented last word that follows a finished sentence (see above).
+    Returns (segments, the removed word or None)."""
+    if not segs or not segs[-1].get("words"):
+        return segs, None
+    words = segs[-1]["words"]
+    last = words[-1]
+    prev = words[-2] if len(words) > 1 else (segs[-2]["words"][-1] if len(segs) > 1 and segs[-2].get("words") else None)
+    if prev is None:
+        return segs, None
+    finished = prev["w"].rstrip().endswith(("।", "॥", ".", "?", "!")) or normalize(prev["w"]) in _SENTENCE_END
+    stretched = last["end"] - last["start"] >= STRAY_TAIL_MIN_S
+    if not (finished and stretched and last["p"] < STRAY_TAIL_MAX_P):
+        return segs, None
+    head = words[:-1]
+    kept = segs[:-1] + ([{**segs[-1], "words": head, "text": " ".join(w["w"] for w in head)}] if head else [])
+    return kept, last["w"]
+
+
 # ---- text checks (pure functions, unit tested) ---------------------------------
 
 def fair_compression_ratio(text: str) -> float:
@@ -1095,6 +1125,9 @@ def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
         segs = run(vocab if maths_decode else (prompt or vocab), BEAM[mode], main_model)
         if main_model is _state.hindi_model and main_model is not None:
             segs, cut = strip_bulletin(segs)
+            segs, stray = strip_stray_tail(segs)
+            if stray:
+                cut = cut + [stray]
             if cut:
                 out["hallucination_removed"] = cut
                 log.info("STT removed newsreader hallucination: %r", cut)

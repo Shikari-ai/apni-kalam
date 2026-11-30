@@ -171,9 +171,19 @@ test('isWakeWord: Kalam variants in both scripts, but not ordinary words', () =>
     'khalam', 'कलम', 'क़लम', 'कलम।', 'कलाम', 'कॉलम']) {
     assert.ok(isWakeWord(w), w);
   }
-  for (const w of ['कल', 'कमल', 'photosynthesis', 'paani', 'kal', 'the', 'पानी', 'sahi', 'close']) {
+  for (const w of ['कल', 'कमल', 'photosynthesis', 'paani', 'kal', 'the', 'पानी', 'sahi', 'close',
+    'कैल्शियम', 'कैल्सियम', 'calcium']) {
     assert.ok(!isWakeWord(w), w);
   }
+});
+
+// Regression (strict e2e, real FLEURS voice, 2026-11-30): "कैल्शियम और पोटैशियम जैसे तत्वों…" was an
+// unknown Kalam command ("मैंने सुना: … आंसर में लिखूँ?"), so her "galat" left it unwritten every time.
+test('parseCommand: an answer about calcium is dictation, not a command', () => {
+  assert.equal(parseCommand('कैल्शियम और पोटेशियम जैसे तत्वों को धातु माना जाता है'), null);
+  assert.equal(parseCommand('कैल्शियम हड्डियों के लिए जरूरी है'), null);
+  assert.equal(parseCommand('Calcium is needed for strong bones'), null);
+  assert.deepEqual(parseCommand('कलमें अगला सवाल'), { cmd: 'next', arg: null });   // a K-L-M-… hearing still wakes
 });
 
 test('parseCommand: not a command unless the first word is Kalam', () => {

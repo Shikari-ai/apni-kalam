@@ -516,7 +516,10 @@ export function soundSkeleton(word, keepNasal = false) {
 export function soundsLikeKalam(word) {
   const s = soundSkeleton(tokens(word)[0] ?? '');
   if (s === 'KLM' || s === 'KLMN') return true;
-  // must keep the M ("close" K-L-S is not Kalam) and not be "Kamal" (K-M-L)
+  // must keep the M ("close" K-L-S is not Kalam) and not be "Kamal" (K-M-L). A four-sound word
+  // must begin K-L-M: nothing squeezed in between, or "कैल्शियम" (K-L-S-M) / "calcium" (K-L-K-M)
+  // woke Kalam and an answer about calcium became an unknown command (strict e2e, 2026-11-30).
+  if (s.length === 4 && !s.startsWith('KLM')) return false;
   return s.length >= 3 && s.length <= 4 && s[0] === 'K' && s.includes('M') && s !== 'KML'
     && editDistance(s, 'KLM') <= 1;
 }
