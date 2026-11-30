@@ -424,3 +424,6 @@ u.unsure { text-decoration: underline; text-decoration-color: var(--x-unsure); t
 .math { font-family: "Cambria Math", "STIX Two Math", "Noto Sans Math", Cambria, serif; letter-spacing: .01em; }
 .math + .said { display: block; font-size: .62em; opacity: .75; margin-top: 2px; }
 .math + .said .lbl { text-transform: uppercase; letter-spacing: .08em; font-size: .8em; font-weight: 700; margin-right: 4px; }
+
+/* "Kalam, naya paragraph": the line that starts a new paragraph gets a gap above it */
+.saved li.para { margin-top: calc(var(--fs) * .7); }

@@ -1649,7 +1649,7 @@ function renderExam() {
   const saved = (st.lines || []).filter((l) => l.q === qn);
   const sv = $('saved');
   sv.lang = ansLang();
-  const svHTML = saved.map((l) => `<li><span class="ts" aria-hidden="true">[${fmtT(l.t)}]</span><span class="t">${srUnsure(lineHTML(l))}</span></li>`).join('');
+  const svHTML = saved.map((l, i) => `<li${l.para && i ? ' class="para"' : ''}><span class="ts" aria-hidden="true">[${fmtT(l.t)}]</span><span class="t">${l.para && i ? '<span class="sr-only">New paragraph. </span>' : ''}${srUnsure(lineHTML(l))}</span></li>`).join('');
   const r = $('reading');
   if (!r._ro && typeof ResizeObserver === 'function') {   // the Now tray grows: keep the newest line in view
     r._ro = new ResizeObserver(() => { r.scrollTop = r.scrollHeight; });
@@ -2311,8 +2311,9 @@ function renderSheet(sh) {
     const unsure = hasUnsure(l);
     const name = `${qLabel} line ${k}`;
     const play = `Play ${name}: her sentence${l.reply_clip_id ? ', then her sahi hai' : ''}`;
-    return `<li class="line${clips.length ? ' has-clip' : ' noclip'}${l.skipped ? ' skipped' : ''}" data-clip="${esc(l.clip_id || '')}" data-reply="${esc(l.reply_clip_id || '')}" data-name="${esc(name)}">`
-      + `<span class="margin" aria-hidden="true">${unsure ? '?' : ''}</span><span class="ts">[${fmtT(l.t)}]</span><span class="txt">${lineHTML(l, true)}</span>`
+    const para = l.para && k > 1;                    // "Kalam, naya paragraph": a gap and an indent, as on paper
+    return `<li class="line${clips.length ? ' has-clip' : ' noclip'}${l.skipped ? ' skipped' : ''}${para ? ' para' : ''}" data-clip="${esc(l.clip_id || '')}" data-reply="${esc(l.reply_clip_id || '')}" data-name="${esc(name)}">`
+      + `<span class="margin" aria-hidden="true">${unsure ? '?' : ''}</span><span class="ts">[${fmtT(l.t)}]</span><span class="txt">${para ? '<span class="sr-only">New paragraph. </span>' : ''}${lineHTML(l, true)}</span>`
       + (unsure ? '<span class="sr-only">(this line has unsure words)</span>' : '')
       + (clips.length ? `<button type="button" class="play no-print" aria-label="${esc(play)}" data-label="${esc(play)}"><span class="ico i-play" aria-hidden="true"></span></button>` : '')
       + '</li>';

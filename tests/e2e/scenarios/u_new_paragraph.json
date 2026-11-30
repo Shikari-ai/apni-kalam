@@ -1,0 +1,64 @@
+{
+  "id": "u_new_paragraph",
+  "title": "Key mode, Hindi paper: two lines, \"कलम, नया पैराग्राफ\", a third line that starts a new paragraph; the read-back says so",
+  "setup": {
+    "student": "Sana",
+    "paper": "science-hi",
+    "minutes": 30,
+    "extra": 0,
+    "lang": "hi",
+    "turnMode": "key"
+  },
+  "voice": "hi",
+  "room": {
+    "noise": null,
+    "echo_db": -10,
+    "echo_delay_ms": 50
+  },
+  "steps": [
+    {
+      "do": "practice",
+      "name": "सना",
+      "command": "कलम, मदद",
+      "command_alts": ["कलम, मदद करो"],
+      "expect_cmd": "help"
+    },
+    {
+      "do": "answer",
+      "text": "प्रकाश संश्लेषण में पौधे सूरज की रोशनी से अपना भोजन बनाते हैं"
+    },
+    {
+      "do": "answer",
+      "text": "इसमें ऑक्सीजन बाहर निकलती है"
+    },
+    {
+      "do": "command",
+      "text": "कलम, नया पैराग्राफ",
+      "alts": ["कलम, नया पैरा", "कलम, अगला पैराग्राफ"],
+      "expect": "para"
+    },
+    {
+      "do": "answer",
+      "text": "रात में पौधे भोजन नहीं बनाते"
+    },
+    {
+      "do": "command",
+      "text": "कलम, पढ़ के सुनाओ",
+      "alts": ["कलम, पढ़कर सुनाओ"],
+      "expect": "read"
+    },
+    {
+      "do": "finish",
+      "text": "कलम, एग्ज़ाम ख़त्म",
+      "alts": ["कलम, एग्ज़ाम ख़त्म करो", "कलम, परीक्षा समाप्त"],
+      "expect": "finish",
+      "confirm": "yes"
+    }
+  ],
+  "expect": {
+    "lines_per_q": {
+      "1": 3
+    },
+    "finished_reason": "student"
+  }
+}

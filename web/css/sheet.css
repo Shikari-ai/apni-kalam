@@ -320,3 +320,8 @@
 .doc .line .txt .math { display: block; font-family: "Cambria Math", "STIX Two Math", "Noto Sans Math", Cambria, serif; font-size: 19px; letter-spacing: .01em; color: var(--d-text); }
 .doc .line .txt .said { display: block; margin-top: 2px; font-size: 13px; color: var(--d-muted); }
 .doc .line .txt .said .lbl { text-transform: uppercase; letter-spacing: .08em; font-size: 10.5px; font-weight: 700; margin-right: 4px; }
+
+/* "Kalam, naya paragraph": one skipped ruled line and a first-line indent, as on paper. The gap is exactly
+   one rule (--lh), so the text stays on the ruling instead of a rule running through it. */
+.doc .line.para { margin-top: var(--lh); }
+.doc .line.para .txt { text-indent: 2em; }

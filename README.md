@@ -128,6 +128,7 @@ Teachers use the tabs at the top:
 | Hear her answer so far | *"Kalam, padh ke sunao"* / *"Kalam, read answer"* |
 | Delete the last line | *"Kalam, last line hatao"* |
 | Delete any line of this question | *"Kalam, line do hatao"* / *"doosri line hatao"* / *"delete line two"*: Kalam reads that line and asks first; *"padh ke sunao"* reads the lines with their numbers |
+| Start a new paragraph | *"Kalam, naya paragraph"* / *"new paragraph"*: her next line starts it (a gap and an indent on the answer book; the read-back says "naya paragraph") |
 | Move between questions | *"Kalam, agla sawal"*, *"pichhla sawal"*, *"sawal teen"*; a plain *"agla sawal"* / *"next question"* said on its own works too |
 | Hear the question again | *"Kalam, sawal dobara"* |
 | Ask the time left | *"Kalam, kitna time bacha?"* (counts her extra time) |

@@ -1824,3 +1824,38 @@ test('delete line N: asks with the line number, removes exactly that line, numbe
   assert.deepEqual(keys(fx), ['nothing_changed']);
   assert.equal(h.s.lines.length, 2);
 });
+
+test('parseCommand: new paragraph ("अगला पैराग्राफ" is not the next question)', () => {
+  for (const said of ['कलम, नया पैराग्राफ', 'कलम नया पैरा', 'कलम, अगला पैराग्राफ', 'Kalam, naya paragraph', 'Kalam, new paragraph',
+    'Kalam, next paragraph', 'कलम, नया अनुच्छेद']) {
+    assert.deepEqual(parseCommand(said), { cmd: 'para', arg: null }, said);
+  }
+  assert.equal(parseCommand('कलम, अगला सवाल').cmd, 'next');
+  assert.equal(parseCommand('कलम, पैराग्राफ हटाओ').cmd, 'delete');
+});
+
+test('new paragraph: the next saved line starts it; read-back says so; a new question forgets it', () => {
+  const h = boot();
+  for (const s of ['Paudhe dhoop se khana banate hain', 'Ismein oxygen nikalti hai']) { h.say(s); h.say('sahi hai'); }
+  let fx = h.say('कलम, नया पैराग्राफ');
+  assert.equal(h.s.name, STATES.LISTENING);
+  assert.equal(spoken(fx), 'नया पैराग्राफ। अगली लाइन नए पैराग्राफ से शुरू होगी।');
+  h.say('Raat mein paudhe oxygen nahi banate'); h.say('sahi hai');
+  assert.deepEqual(h.s.lines.map((l) => !!l.para), [false, false, true]);
+  assert.equal(h.logs('line_saved')[2].para, true);
+  h.say('Doosri baat bhi hai'); h.say('sahi hai');
+  assert.equal(!!h.s.lines[3].para, false, 'only the one next line');
+  fx = h.say('Kalam, padh ke sunao');
+  assert.equal(spoken(fx), 'सवाल 1 का जवाब: लाइन 1: Paudhe dhoop se khana banate hain. लाइन 2: Ismein oxygen nikalti hai. '
+    + 'नया पैराग्राफ। लाइन 3: Raat mein paudhe oxygen nahi banate. लाइन 4: Doosri baat bhi hai.');
+  // said while a read-back waits: answer that first; said and then a new question: forgotten
+  h.say('Ek aur line');
+  fx = h.say('कलम, नया पैराग्राफ');
+  assert.deepEqual(keys(fx), ['confirm_first']);
+  h.say('sahi hai');
+  assert.equal(!!h.s.lines[4].para, false);
+  h.say('कलम, नया पैराग्राफ');
+  h.say('Kalam, agla sawaal');
+  h.say('Sawaal do ka jawab'); h.say('sahi hai');
+  assert.equal(!!h.s.lines.at(-1).para, false);
+});

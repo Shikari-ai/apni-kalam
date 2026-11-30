@@ -149,6 +149,7 @@ export function createMachine(config = {}) {
     pausedFrom: null,
     silenceActed: false, // one silence reaction per listen
     nextLineId: 1,
+    paraQ: null, // "Kalam, naya paragraph": the next line saved in this question starts a paragraph
     noiseFloor: null,
     finishedReason: null, // 'student' | 'time'
     turnMode: cfg.turnMode === 'auto' ? 'auto' : 'key',
@@ -485,7 +486,8 @@ export function createMachine(config = {}) {
     if (!ls.length) return line('read_empty', { n: q });
     // Two or more lines are numbered ("लाइन 1: … लाइन 2: …"), so she can say "लाइन दो हटाओ".
     const said = (l) => withStop(trimEnd(spokenOf(l)));
-    const lines = ls.length === 1 ? said(ls[0]) : ls.map((l, i) => t('read_line', S.lang, { i: i + 1, text: said(l) })).join(' ');
+    const mark = (l, i) => (l.para && i > 0 ? t('para_mark', S.lang) + ' ' : '');   // "नया पैराग्राफ।" before that line
+    const lines = ls.length === 1 ? said(ls[0]) : ls.map((l, i) => mark(l, i) + t('read_line', S.lang, { i: i + 1, text: said(l) })).join(' ');
     return line('read_answer', { n: q, lines });
   }
 
@@ -730,8 +732,10 @@ export function createMachine(config = {}) {
       t: examT(),
       said_t: p.t,
       ...(p.math ? { math: p.math } : {}),   // the notation; `text` stays her exact words
+      ...(S.paraQ === p.q && !extra.skipped ? { para: true } : {}),   // starts a new paragraph
       ...extra,
     };
+    if (saved.para) S.paraQ = null;
     S.lines.push(saved);
     log('line_saved', { ...saved });
     S.pending = null;
@@ -926,6 +930,7 @@ export function createMachine(config = {}) {
     S.q = n;
     S.question = S.questions[n - 1];
     S.galatStreak = 0;
+    S.paraQ = null;
     log('question', { q: n, text: S.question, t: examT() });
     const lines = [questionLine()];
     if (linesOf(n).length) lines.push(countLine(n));
@@ -951,6 +956,9 @@ export function createMachine(config = {}) {
         } else S.action = { kind: 'delete', line: ls[ls.length - 1], tries: 0 };
         return speak([actionLine()], CONFIRM_ACTION);
       }
+      case 'para':                                 // the next line she saves here starts a paragraph
+        S.paraQ = S.q;
+        return speak([line('para_next')], LISTENING);
       case 'finish':
         S.action = { kind: 'finish', tries: 0 };
         return speak([actionLine()], CONFIRM_ACTION);

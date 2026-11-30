@@ -183,6 +183,7 @@ Sample maths paper code: **531974**.
 | Hear her answer so far | "कलम, पढ़ के सुनाओ" / "Kalam, read answer" |
 | Delete the last line | "कलम, लास्ट लाइन हटाओ" / "Kalam, delete last line" |
 | Delete one line of this question | "कलम, लाइन दो हटाओ" / "दूसरी लाइन हटाओ" / "Kalam, delete line two" (Kalam reads that line and asks first; *"padh ke sunao"* numbers the lines) |
+| Start a new paragraph | "कलम, नया पैराग्राफ" / "Kalam, new paragraph" (her next line starts it: a gap and an indent on the answer sheet) |
 | Next / previous question | "कलम, अगला सवाल" / "पिछला सवाल" · "Kalam, next question" |
 | Go to a question | "कलम, सवाल तीन" / "Kalam, question three" |
 | Hear the question again | "कलम, सवाल दोबारा" / "Kalam, repeat question" |
