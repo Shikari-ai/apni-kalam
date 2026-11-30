@@ -82,6 +82,7 @@ export const LINES = Object.freeze({
     confirm_delete: 'आख़िरी लाइन: {line}। हटा दूँ?', // "Aakhri line: {line}. Hata doon?"
     confirm_delete_n: 'लाइन {n}: {line}। हटा दूँ?', // "Line 2: {line}. Hata doon?"
     no_such_line: 'इस सवाल में लाइन {n} नहीं है। लाइनें सुनने के लिए बोलिए: कलम, पढ़ के सुनाओ।',
+    did_you_mean: 'शोर में ठीक से नहीं सुना। क्या आपने कहा: {phrase}?', // "Shor mein theek se nahi suna. Kya aapne kaha: ...?"
     para_next: 'नया पैराग्राफ। अगली लाइन नए पैराग्राफ से शुरू होगी।',
     para_mark: 'नया पैराग्राफ।',
     deleted: 'हटा दिया। आगे बोलिए।',
@@ -207,6 +208,7 @@ export const LINES = Object.freeze({
     confirm_delete: 'Last line: {line}. Shall I remove it?',
     confirm_delete_n: 'Line {n}: {line}. Shall I remove it?',
     no_such_line: 'There is no line {n} in this question. To hear the lines, say: Kalam, read answer.',
+    did_you_mean: 'I could not hear that clearly in the noise. Did you say: {phrase}?',
     para_next: 'New paragraph. Your next line starts it.',
     para_mark: 'New paragraph.',
     deleted: 'Removed. Go on.',
@@ -943,4 +945,65 @@ export function spokenWithMarks(text, words, unsureIdx, marker = LINES.hi.shayad
     out.push(w);
   });
   return out.join(' ');
+}
+
+// ---------------------------------------------------------------------------
+// A command lost in loud noise (5 dB crowd noise: "कलम, अगला सवाल" heard as "कलम और ग्लास दबाएं",
+// "पलम सवार थे"). The app sends such a short clip once more, to score Kalam's command phrases
+// against it (server: mode=cmd, closed vocabulary), and Kalam asks "did you say ...?" before acting.
+// ---------------------------------------------------------------------------
+
+/** The command phrases scored against a garbled clip: [{cmd, arg, phrase, lang}]. */
+const GUESS_PHRASES = {
+  hi: [['next', 'कलम, अगला सवाल'], ['next', 'कलम, नेक्स्ट सवाल'], ['prev', 'कलम, पिछला सवाल'],
+    ['repeat_question', 'कलम, सवाल दोबारा'], ['read', 'कलम, पढ़ के सुनाओ'], ['delete', 'कलम, लास्ट लाइन हटाओ'],
+    ['time', 'कलम, कितना टाइम बचा'], ['where', 'कलम, कहाँ हूँ'], ['repeat', 'कलम, फिर से बोलो'], ['help', 'कलम, मदद'],
+    ['finish', 'कलम, एग्ज़ाम ख़त्म'], ['skip', 'कलम, छोड़ दो'], ['para', 'कलम, नया पैराग्राफ'],
+    ['slower', 'कलम, धीरे बोलो'], ['faster', 'कलम, तेज़ बोलो']],
+  en: [['next', 'Kalam, next question'], ['prev', 'Kalam, previous question'], ['repeat_question', 'Kalam, repeat question'],
+    ['read', 'Kalam, read answer'], ['delete', 'Kalam, delete last line'], ['time', 'Kalam, how much time left'],
+    ['where', 'Kalam, where am I'], ['repeat', 'Kalam, say again'], ['help', 'Kalam, help'], ['finish', 'Kalam, finish exam'],
+    ['skip', 'Kalam, skip'], ['para', 'Kalam, new paragraph'], ['slower', 'Kalam, slower'], ['faster', 'Kalam, faster']],
+};
+export function commandPhrases(lang = 'hi') {
+  // Hindi commands are said on English papers too ("Kalam, agla sawaal"), so those are scored as well.
+  const sets = lang === 'en' ? ['en', 'hi'] : ['hi'];
+  return sets.flatMap((l) => GUESS_PHRASES[l].map(([cmd, phrase]) => ({ cmd, arg: cmd === 'delete' ? 'last' : null, phrase, lang: l })));
+}
+
+// The first word sounds like "Kalam" give or take one sound ("पलम", "कनम", "वालं"), or the words
+// hold "सवाल": only such short clips are worth a second look.
+function wakeish(word) {
+  if (isWakeWord(word)) return true;
+  return [soundSkeleton(word), soundSkeleton(word, true)].some((s) => s.length >= 2 && s.length <= 4 && editDistance(s, 'KLM') <= 1);
+}
+export function mayBeCommand(text) {
+  const ws = tokens(text);
+  if (!ws.length || ws.length > 6) return false;
+  // a radio-news line out of a short noisy clip ("प्रधानमंत्री") is the model's glitch, not her words
+  return wakeish(ws[0]) || QUESTION_WORD.test(ws.join(' ')) || NEWSREADER.test(ws.join(' '));
+}
+
+// Thresholds from the 30 Nov 5 dB babble clips: the six garbled "next question" clips scored
+// p 0.73-1.00 at gap -0.58 to -1.56; her answers and her name scored gap -1.48 to -2.94 or p < 0.70.
+export const GUESS_MIN_P = 0.7;
+export const GUESS_MIN_GAP = -1.6;
+
+/** The server's phrase scores -> {cmd, arg, phrase, p, gap} when one command clearly wins, else null.
+ *  scores = [[index, logP, logP per token]], freePerTok = the free decode's logP per token. */
+export function pickCommandGuess(phrases, scores, freePerTok) {
+  const best = new Map();                         // one class per command: its best-fitting phrase
+  for (const [i, , per] of scores || []) {
+    const ph = phrases[i];
+    if (!ph || typeof per !== 'number') continue;
+    const k = `${ph.cmd}:${ph.arg ?? ''}`;
+    if (!best.has(k) || per > best.get(k).per) best.set(k, { ...ph, per });
+  }
+  const cls = [...best.values()].sort((a, b) => b.per - a.per);
+  if (!cls.length) return null;
+  const ex = cls.map((c) => Math.exp((c.per - cls[0].per) * 8));
+  const p = ex[0] / ex.reduce((a, b) => a + b, 0);
+  const gap = typeof freePerTok === 'number' ? cls[0].per - freePerTok : 0;
+  if (p < GUESS_MIN_P || gap < GUESS_MIN_GAP) return null;
+  return { cmd: cls[0].cmd, arg: cls[0].arg ?? null, phrase: cls[0].phrase, p: Math.round(p * 1000) / 1000, gap: Math.round(gap * 100) / 100 };
 }

@@ -1859,3 +1859,46 @@ test('new paragraph: the next saved line starts it; read-back says so; a new que
   h.say('Sawaal do ka jawab'); h.say('sahi hai');
   assert.equal(!!h.s.lines.at(-1).para, false);
 });
+
+test('loud room: a command scored out of noise is asked about first; yes runs it, no keeps it as her words', () => {
+  const h = boot();
+  const guess = { cmd: 'next', arg: null, phrase: 'कलम, अगला सवाल', p: 0.95, gap: -0.87 };
+  // "कलम और ग्लास दबाएं" = the 5 dB babble version of "कलम, अगला सवाल" (e2e n_ 30 Nov)
+  let fx = h.send({ type: 'utterance', text: 'कलम और ग्लास दबाएं', words: words('कलम और ग्लास दबाएं'), clipId: 'g1', guess });
+  assert.equal(h.s.name, STATES.CONFIRM_ACTION);
+  assert.equal(spoken(fx), 'शोर में ठीक से नहीं सुना। क्या आपने कहा: कलम, अगला सवाल?');
+  assert.equal(h.s.q, 1, 'nothing moves before her yes');
+  fx = h.say('हाँ');
+  assert.equal(h.s.q, 2);
+  const guesses = () => h.logs('heard').filter((d) => d.kind === 'command_guess');
+  assert.equal(guesses()[0]?.guess, 'next');
+  // no: the clip is treated as her words (read back), exactly as without the guess
+  fx = h.send({ type: 'utterance', text: 'पलम सवार थे', words: words('पलम सवार थे'), clipId: 'g2', guess });
+  assert.equal(h.s.name, STATES.CONFIRM_ACTION);
+  fx = h.say('नहीं');
+  assert.equal(h.s.name, STATES.CONFIRMING);
+  assert.equal(h.s.q, 2);
+  assert.equal(h.s.pending.text, 'पलम सवार थे');
+  // a clear command is never second-guessed
+  h.say('गलत');
+  fx = h.send({ type: 'utterance', text: 'कलम, कितना टाइम बचा', words: words('कलम, कितना टाइम बचा'), clipId: 'g3', guess });
+  assert.equal(guesses().length, 2);
+  assert.notEqual(h.s.action?.kind, 'guess');
+});
+
+test('loud room: a garbled text that parsed as a weak command (vague, or a question that does not exist) can be a guess', () => {
+  const h = boot();
+  const guess = { cmd: 'next', arg: null, phrase: 'कलम, अगला सवाल', p: 0.95, gap: -0.86 };
+  // "कलम उन्नीस सवाल" = "go to question 19" on a 3-question paper (e2e n_ run 3, 30 Nov)
+  let fx = h.send({ type: 'utterance', text: 'कलम उन्नीस सवाल', words: words('कलम उन्नीस सवाल'), clipId: 'w1', guess });
+  assert.equal(h.s.name, STATES.CONFIRM_ACTION);
+  h.say('हाँ');
+  assert.equal(h.s.q, 2);
+  // a real, existing question number is never second-guessed
+  fx = h.send({ type: 'utterance', text: 'कलम, सवाल तीन', words: words('कलम, सवाल तीन'), clipId: 'w2', guess });
+  assert.equal(h.s.q, 3);
+  // "repeat question" said and scored as such: no question, it just runs
+  const same = { cmd: 'repeat_question', arg: null, phrase: 'कलम, सवाल दोबारा', p: 0.9, gap: -0.5 };
+  fx = h.send({ type: 'utterance', text: 'कलम, सवाल दोबारा', words: words('कलम, सवाल दोबारा'), clipId: 'w3', guess: same });
+  assert.notEqual(h.s.name, STATES.CONFIRM_ACTION);
+});

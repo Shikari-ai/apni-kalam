@@ -38,7 +38,8 @@ import numpy as np
 log = logging.getLogger("kalam.asr")
 
 SAMPLE_RATE = 16000
-MODES = ("answer", "reply", "command", "digits", "code")   # digits: the exam code, one digit per press
+MODES = ("answer", "reply", "command", "digits", "code", "cmd")   # digits: the exam code, one digit per press;
+# cmd: closed-vocabulary scores of the given command phrases (a garbled command in a loud room)
 LANGS = ("hi", "en")
 BEAM = {"answer": 5, "reply": 1, "command": 1}   # short replies want speed; answers want accuracy
 
@@ -895,6 +896,60 @@ def score_code(speech: np.ndarray, lang: str, codes) -> dict:
             "code_ms": int((time.perf_counter() - t0) * 1000)}
 
 
+def score_phrases(speech: np.ndarray, lang: str, phrases) -> dict:
+    """Closed-vocabulary check of a short clip that may be a Kalam command lost in loud noise.
+
+    phrases = [[text, lang], ...] (the app's command list). The clip is encoded once by the answer
+    model (it hears Hindi and English); then a free decode in `lang`, and log P(text | audio) for every
+    phrase AND for that free decode (ctranslate2 align), each also as a mean per token, so long and
+    short phrases compare fairly and a phrase can be compared with "whatever she really said".
+    The app asks her "did you say ...?" only when one command clearly wins and fits nearly as well as
+    the free decode: on the 5 dB babble clips of 30 Nov the garbled "कलम, अगला सवाल" (heard as
+    "कलम और ग्लास दबाएं") scored next at p 0.95-1.00, and her answers fitted the commands far worse."""
+    import ctranslate2
+    from faster_whisper.audio import pad_or_trim
+    t0 = time.perf_counter()
+    m = _state.answer_model or _state.model
+    if m is None:
+        raise RuntimeError("asr_loading")
+    feats = m.feature_extractor(speech)
+    n_frames = min(int(feats.shape[-1]) - 1, 3000)
+    mel = np.ascontiguousarray(np.expand_dims(pad_or_trim(feats[:, :3000]), 0))
+    enc = np.array(m.model.encode(ctranslate2.StorageView.from_array(mel), to_cpu=True))   # the whole memory
+    tok = _tokenizer(m, lang)
+    start = list(tok.sot_sequence) + [tok.no_timestamps]
+    res = m.model.generate(ctranslate2.StorageView.from_array(enc), [start], beam_size=5, max_length=120,
+                           suppress_blank=True)
+    free_ids = [t for t in res[0].sequences_ids[0] if t < tok.eot]
+    free = tok.decode(free_ids).strip()
+    items = []
+    for i, ph in enumerate((phrases or [])[:40]):
+        text, plang = (ph if isinstance(ph, (list, tuple)) and len(ph) == 2 else (ph, lang))
+        if isinstance(text, str) and text.strip():
+            items.append((i, text.strip()[:80], plang if plang in LANGS else lang))
+    results: dict = {}
+    for L in LANGS:
+        grp = [(i, t) for i, t, l in items if l == L]
+        with_free = L == lang and free_ids
+        if not grp and not with_free:
+            continue
+        tk = _tokenizer(m, L)
+        st = list(tk.sot_sequence) + [tk.no_timestamps]
+        lists = [tk.encode(" " + t) + [tk.eot] for _, t in grp] + ([free_ids + [tk.eot]] if with_free else [])
+        ids = [i for i, _ in grp] + ([-1] if with_free else [])
+        out = []
+        for j in range(0, len(lists), 6):
+            part = lists[j:j + 6]
+            batch = ctranslate2.StorageView.from_array(np.ascontiguousarray(np.repeat(enc, len(part), axis=0)))
+            out += m.model.align(batch, st, part, n_frames)
+        for i, lst, r in zip(ids, lists, out):
+            lp = float(np.sum(np.log([max(float(p), 1e-9) for p in r.text_token_probs] or [1e-9])))
+            results[i] = (lp, lp / max(1, len(lst)))
+    return {"text": free, "free_per_tok": round(results[-1][1], 3) if -1 in results else None,
+            "phrase_scores": [[i, round(results[i][0], 3), round(results[i][1], 3)] for i, _, _ in items if i in results],
+            "cmd_ms": int((time.perf_counter() - t0) * 1000)}
+
+
 def cut_loops(segs: list[dict]) -> tuple[list[dict], str]:
     """Maths dictation loops more than prose ("एक्स एक्स एक्स एक्स", or a whole formula twice).
     Cut a word said 3+ times in a row back to one, and a run of 3+ words that comes again right
@@ -935,7 +990,7 @@ def cut_loops(segs: list[dict]) -> tuple[list[dict], str]:
 def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
                prompt: str | None = None, echo: str | None = None, codes=None,
                math: bool = False, ear: str | None = None, math_prompt: bool = True,
-               mprompt: str | None = None) -> dict:
+               mprompt: str | None = None, phrases=None) -> dict:
     """WAV bytes -> the /api/stt response (see docs/CONTRACT.md)."""
     t0 = time.perf_counter()
     if lang not in LANGS:
@@ -976,6 +1031,12 @@ def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
 
     # Cut the quiet lead-in/tail first: empty audio is where Whisper invents words.
     speech = trim_silence(audio)
+
+    if mode == "cmd":          # a short clip that may be a command lost in noise: score the command phrases
+        with _run_lock:
+            r = score_phrases(speech, lang, phrases)
+        log.info("STT cmd: free=%r phrases=%d ms=%s", r["text"], len(r["phrase_scores"]), r["cmd_ms"])
+        return done(dropped=False, drop_reason=None, **r)
 
     if mode == "code":         # the whole exam code in one go (codes = the ones on this laptop)
         with _run_lock:

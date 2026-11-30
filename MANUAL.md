@@ -247,6 +247,7 @@ and auto-send are set in **Exam setup → Exam options**.
 | Answers are slow to come back | Normal on a laptop without an NVIDIA card (about 4 seconds a sentence). With one, use the GPU command in 2.3 |
 | Setup says the speech models are missing (the internet dropped during the first build) | Run `docker compose build --no-cache`, then `docker compose up`. A plain rebuild reuses the unfinished step |
 | The headset was unplugged during the exam | The exam pauses. Plug it back in (or use the laptop's mic) and press **Resume exam** |
+| In a very loud room Kalam asks *"शोर में ठीक से नहीं सुना। क्या आपने कहा: कलम, अगला सवाल?"* | Kalam could not hear a command clearly, so it checked it against its own command list and asks first. The student says **yes** (or holds **Space**) if that is what she said; **no** keeps it as her answer and nothing moves. In a room this loud, the **→ key** also goes to the next question |
 
 ## 10. Your data
 

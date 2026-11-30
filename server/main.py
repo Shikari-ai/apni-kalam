@@ -117,7 +117,8 @@ def health():
 @app.post("/api/stt")
 async def stt(request: Request, lang: str = "hi", mode: str = "answer",
               prompt: str | None = None, echo: str | None = None,
-              math: int = 0, ear: str | None = None, math_prompt: int = 1, mprompt: str | None = None):
+              math: int = 0, ear: str | None = None, math_prompt: int = 1, mprompt: str | None = None,
+              phrases: str | None = None):
     if lang not in asr.LANGS:
         return error("bad_lang", 400, detail=f"lang must be one of {asr.LANGS}")
     if mode not in asr.MODES:
@@ -134,8 +135,16 @@ async def stt(request: Request, lang: str = "hi", mode: str = "answer",
         return error("no_audio", 400)
     try:
         codes = [p.get("code") for p in papers_store.all()] if mode == "code" else None
+        cands = None
+        if mode == "cmd":                          # [[text, lang], ...] from the app (lang.js commandPhrases)
+            try:
+                cands = json.loads(phrases or "[]")
+            except ValueError:
+                return error("bad_phrases", 400)
+            if not isinstance(cands, list) or not cands:
+                return error("bad_phrases", 400)
         return await run_in_threadpool(asr.transcribe, body, lang, mode, prompt, echo, codes,
-                                       bool(math), ear, bool(math_prompt), mprompt)
+                                       bool(math), ear, bool(math_prompt), mprompt, cands)
     except asr.BadAudio as exc:
         return error("bad_audio", 400, detail=str(exc))
 

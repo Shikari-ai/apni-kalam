@@ -929,6 +929,18 @@ class Student:
             elif state == "CONFIRM_ACTION":
                 a = s.get("action") or {}
                 want = {"delete": "delete", "finish": "finish", "unknown": "write_unknown"}.get(expect)
+                if a.get("kind") == "guess" and not res.get("guess_replied"):
+                    # Kalam scored a command out of the noise and asks "did you say ...?": yes only if
+                    # it is the command she meant (a real student would); then it counts as issued.
+                    right = a.get("cmd") == expect
+                    self.reply(right, voice=st.get("confirm_voice"), why=f"did you say {a.get('cmd')}? ({'yes' if right else 'no'})")
+                    res.setdefault("guesses", []).append({"guess": a.get("cmd"), "right": right})
+                    if right:
+                        res["issued"] = True
+                        res["guess_replied"] = True
+                        if issued_at is None and mine:
+                            issued_at = mine[-1].get("sent_at") or mine[-1].get("end")
+                    continue
                 if res["issued"] and a.get("kind") == want:
                     yes = confirm != "no"
                     self.reply(yes, voice=st.get("confirm_voice"), why="confirm " + expect)

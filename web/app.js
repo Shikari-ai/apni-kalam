@@ -1298,6 +1298,12 @@ async function processWav(wav, mode, clip = null) {
     if (mods.lang?.resolveCommand) ({ cmd, text } = mods.lang.resolveCommand(text, res.dropped ? '' : res.alt));
     else cmd = text && mods.lang?.parseCommand ? mods.lang.parseCommand(text) : null;
   } catch { cmd = null; text = res.text; }
+  // A command lost in loud noise: score Kalam's command phrases against this short clip; a clear
+  // winner goes to the machine as a guess, and Kalam asks "did you say ...?" before acting.
+  let guess = null;
+  const total = S()?.total ?? 0;
+  const weak = !cmd || cmd.cmd === 'unknown' || cmd.cmd === 'repeat_question' || (cmd.cmd === 'goto' && !(cmd.arg >= 1 && cmd.arg <= total));
+  if (!practice && mode === 'answer' && wav && !res.dropped && weak) guess = await guessCommand(wav, text, cmd, lang, clip);
   const kind = practice ? 'practice' : cmd ? 'command' : mode;
   const clipId = wav ? await uploadClip(wav, kind) : null;
   let unsure = [];
@@ -1313,8 +1319,33 @@ async function processWav(wav, mode, clip = null) {
   });
   transcribing = false;
   view.heard = text || (res.dropped ? `(not written: ${res.drop_reason || 'no speech'})` : '');
-  feed({ type: 'utterance', text, words: res.words, unsure, clipId, now: vnow() });
+  feed({ type: 'utterance', text, words: res.words, unsure, clipId, guess, now: vnow() });
   renderSoon();
+}
+
+// Only for a short clip that could be a command (lang.js mayBeCommand: a Kalam-like first word,
+// "सवाल", or a radio-news glitch), in a noisy room or after a garbled "Kalam ...". The server
+// scores every command phrase (mode=cmd); lang.js pickCommandGuess keeps a clear winner only.
+async function guessCommand(wav, text, cmd, lang, clip) {
+  const L = mods.lang;
+  if (!L?.mayBeCommand || !L.mayBeCommand(text)) return null;
+  const loud = !!lvl.noisy || (typeof clip?.floorDb === 'number' && clip.floorDb >= -40);
+  if (!loud && !(cmd && cmd.cmd === 'unknown')) return null;
+  if ((clip?.ms ?? 0) > 6000) return null;
+  const phrases = L.commandPhrases(lang);
+  if (!QUIET) audio?.startTicking?.(WORK_TICK_MS);
+  try {
+    const q = new URLSearchParams({ lang, mode: 'cmd', phrases: JSON.stringify(phrases.map((ph) => [ph.phrase, ph.lang])) });
+    const r = await fetch('/api/stt?' + q, { method: 'POST', headers: { 'Content-Type': 'audio/wav' }, body: wav });
+    if (!r.ok) return null;
+    const j = await r.json();
+    const g = L.pickCommandGuess(phrases, j.phrase_scores, j.free_per_tok);
+    logEvent('command_scores', { text, free: j.text ?? '', guess: g?.cmd ?? null, phrase: g?.phrase ?? null, p: g?.p ?? null, gap: g?.gap ?? null, ms: j.cmd_ms ?? null, t: examSeconds() });
+    return g;
+  } catch (e) {
+    console.warn('[kalam] command scoring failed', e);
+    return null;
+  } finally { audio?.stopTicking?.(); }
 }
 
 async function uploadClip(wav, kind) {

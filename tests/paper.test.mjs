@@ -152,3 +152,29 @@ test('trailingNumber: a bare number at the end is asked about, never taken silen
   assert.equal(trailingNumber(''), null);
   assert.equal(trailingNumber('Name two gases (2)'), null);
 });
+
+test('board-style papers: years in brackets, section headings, parts with marks on the question line', () => {
+  const years = parsePaper(`इतिहास
+1. जलियांवाला बाग हत्याकांड (1919) के मुख्य कारणों की व्याख्या कीजिए [5 अंक]
+2. 1857 के विद्रोह के दो कारण लिखिए। (3 अंक)
+3. गांधी जी ने दांडी यात्रा (1930) क्यों की? (2 अंक)`);
+  assert.deepEqual(years.questions.map((q) => q.marks), [5, 3, 2]);
+  assert.match(years.questions[0].text, /\(1919\)/);
+  const parts = parsePaper(`विज्ञान
+खंड क
+1. प्रकाश संश्लेषण क्या है? (2 अंक)
+2. निम्नलिखित के उत्तर दीजिए: (3 अंक)
+(i) अम्ल क्या है?
+(ii) क्षार क्या है?
+खंड ख
+3. मानव हृदय का वर्णन कीजिए। (5 अंक)`);
+  assert.deepEqual(parts.questions.map((q) => q.marks), [2, 3, 5]);
+  assert.equal(parts.questions[1].text, 'निम्नलिखित के उत्तर दीजिए\n(i) अम्ल क्या है?\n(ii) क्षार क्या है?');
+  const letters = parsePaper(`हिंदी
+प्रश्न 1. निम्नलिखित प्रश्नों के उत्तर दीजिए: (4 अंक)
+(क) कवि का नाम लिखिए।
+(ख) कविता का भाव लिखिए।
+प्रश्न 2. पत्र लिखिए। (6 अंक)`);
+  assert.deepEqual(letters.questions.map((q) => q.marks), [4, 6]);
+  assert.equal(letters.warnings.length, 0);
+});

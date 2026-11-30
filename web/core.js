@@ -477,6 +477,7 @@ export function createMachine(config = {}) {
     if (a.kind === 'delete') return a.n ? line('confirm_delete_n', { n: a.n, line: trimEnd(spokenOf(a.line)) })
       : line('confirm_delete', { line: trimEnd(spokenOf(a.line)) });
     if (a.kind === 'finish') return line('confirm_finish');
+    if (a.kind === 'guess') return line('did_you_mean', { phrase: a.phrase });
     if (a.kind === 'write_unknown') return line('unknown_command', { text: trimEnd(spokenWithMarks(S.pending.text, S.pending.words, S.pending.unsure, marker())) });
     return line('offer_unsure');
   }
@@ -713,6 +714,16 @@ export function createMachine(config = {}) {
   // `prefix`: lines said before the read-back; `meta`: how a key-mode turn ended ({via, pauses}).
   function onAnswer(u, prefix = [], meta = null) {
     const cmd = plainCommand(parseCommand(u.text)) || bareCommand(u.text);
+    // A command lost in loud noise, scored back by the app: ask before acting. Yes runs it; no (or
+    // galat) treats the clip exactly as it would have been without the guess.
+    // A weak parse (no command, a garbled "Kalam ...", the vague "repeat question", or a question that
+    // does not exist, "सवाल उन्नीस" on a 3-question paper) gives way to a different scored command.
+    const weak = !cmd || cmd.cmd === 'unknown' || cmd.cmd === 'repeat_question' || (cmd.cmd === 'goto' && !(cmd.arg >= 1 && cmd.arg <= S.total));
+    if (u.guess && weak && !(cmd && cmd.cmd === u.guess.cmd)) {
+      S.action = { kind: 'guess', cmd: { cmd: u.guess.cmd, arg: u.guess.arg ?? null }, phrase: u.guess.phrase, u: { ...u, guess: null }, prefix, meta, tries: 0 };
+      log('heard', { kind: 'command_guess', q: S.q, text: u.text, guess: u.guess.cmd, arg: u.guess.arg ?? null, p: u.guess.p ?? null, gap: u.guess.gap ?? null, clip_id: u.clipId, t: examT() });
+      return speak([actionLine()], CONFIRM_ACTION);
+    }
     if (cmd) return onCommand(cmd, u);
     setPending(u);
     log('heard', { kind: 'answer', q: S.q, text: u.text, unsure: S.pending.unsure, clip_id: u.clipId, t: examT(), ...(meta ? { turn: meta } : {}) });
@@ -832,6 +843,11 @@ export function createMachine(config = {}) {
     if (a.kind === 'finish') {
       if (r !== 'yes') return speak([line('nothing_changed')], LISTENING);
       return finishExam('student', u);
+    }
+    if (a.kind === 'guess') {
+      log('heard', { kind: 'command_guess_reply', q: S.q, guess: a.cmd.cmd, reply: r, clip_id: u.clipId, t: examT() });
+      if (r === 'yes') return onCommand(a.cmd, a.u);
+      return onAnswer(a.u, a.prefix, a.meta);       // not a command: what it would have been
     }
     const p = S.pending;
     if (a.kind === 'write_unknown') {
@@ -984,6 +1000,7 @@ export function createMachine(config = {}) {
       words: Array.isArray(ev.words) ? ev.words : [],
       unsure: Array.isArray(ev.unsure) ? ev.unsure : null,
       clipId: ev.clipId ?? ev.clip_id ?? null,
+      guess: ev.guess && ev.guess.cmd ? ev.guess : null,   // app.js: a command scored out of loud noise
     };
     if (S.name === FINISHED) {
       if (u.text) log('heard', { kind: 'late', text: u.text, clip_id: u.clipId });

@@ -78,7 +78,13 @@ function startOf(line) {
 
 function finishQuestion(lines) {
   const text = lines.map((l) => l.replace(/[ \t]+/g, ' ').trim()).filter(Boolean).join('\n');
-  return text ? splitMarks(text) : null;
+  if (!text) return null;
+  const whole = splitMarks(text);
+  if (whole.marks != null || !text.includes('\n')) return whole;
+  // Marks on the question's own line, its parts below ("निम्नलिखित के उत्तर दीजिए: (3 अंक)" then (i), (ii)).
+  const [first, ...rest] = text.split('\n');
+  const head = splitMarks(first);
+  return head.marks != null ? { text: [head.text, ...rest].join('\n'), marks: head.marks } : whole;
 }
 
 function scan(lines, instructionRule) {
