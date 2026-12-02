@@ -1,0 +1,114 @@
+{
+ "koyal/hinglish": {
+  "n": 200,
+  "exact": 77,
+  "wer_strict": 0.221,
+  "wer_folded": 0.096,
+  "cer_folded": 0.085,
+  "median_ms": 421,
+  "english_words": [
+   397,
+   521
+  ],
+  "hindi_words": [
+   2756,
+   2931
+  ]
+ },
+ "koyal/hindi": {
+  "n": 100,
+  "exact": 59,
+  "wer_strict": 0.098,
+  "wer_folded": 0.086,
+  "cer_folded": 0.044,
+  "median_ms": 329,
+  "english_words": [
+   0,
+   0
+  ],
+  "hindi_words": [
+   1200,
+   1301
+  ]
+ },
+ "turbo-auto/hinglish": {
+  "n": 26,
+  "exact": 2,
+  "wer_strict": 0.33,
+  "wer_folded": 0.154,
+  "cer_folded": 0.125,
+  "median_ms": 14737,
+  "english_words": [
+   44,
+   54
+  ],
+  "hindi_words": [
+   377,
+   434
+  ]
+ },
+ "turbo-hi/hinglish": {
+  "n": 200,
+  "exact": 31,
+  "wer_strict": 0.284,
+  "wer_folded": 0.098,
+  "cer_folded": 0.086,
+  "median_ms": 8831,
+  "english_words": [
+   424,
+   521
+  ],
+  "hindi_words": [
+   2757,
+   2931
+  ]
+ },
+ "turbo-hi/hindi": {
+  "n": 100,
+  "exact": 28,
+  "wer_strict": 0.196,
+  "wer_folded": 0.094,
+  "cer_folded": 0.056,
+  "median_ms": 6880,
+  "english_words": [
+   0,
+   0
+  ],
+  "hindi_words": [
+   1193,
+   1301
+  ]
+ },
+ "koyal+words/hinglish": {
+  "n": 200,
+  "exact": 77,
+  "wer_strict": 0.22,
+  "wer_folded": 0.096,
+  "cer_folded": 0.085,
+  "median_ms": 645,
+  "english_words": [
+   397,
+   521
+  ],
+  "hindi_words": [
+   2756,
+   2931
+  ]
+ },
+ "koyal+words/hindi": {
+  "n": 100,
+  "exact": 57,
+  "wer_strict": 0.112,
+  "wer_folded": 0.08,
+  "cer_folded": 0.045,
+  "median_ms": 340,
+  "english_words": [
+   0,
+   0
+  ],
+  "hindi_words": [
+   1209,
+   1301
+  ]
+ }
+}

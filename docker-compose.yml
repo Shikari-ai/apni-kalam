@@ -17,6 +17,7 @@ services:
       ASR_HINDI_MODEL: ${ASR_HINDI_MODEL:-koyal}
       KOYAL_BACKEND: ${KOYAL_BACKEND:-auto}
       ASR_LANG_ROUTER: ${ASR_LANG_ROUTER:-english}  # Hindi -> Koyal, English sentences -> turbo (server/langroute.py)
+      ASR_HINGLISH_WORDS: ${ASR_HINGLISH_WORDS:-auto}  # English words in Hindi answers from turbo, on a GPU (server/hinglish.py)
       KALAM_TEACHER_PIN: ${KALAM_TEACHER_PIN:-}      # optional fixed teacher PIN (else set on the Teacher page)
       ASR_DEVICE: ${ASR_DEVICE:-auto}               # auto = GPU if usable, else CPU
       ASR_THREADS: ${ASR_THREADS:-8}

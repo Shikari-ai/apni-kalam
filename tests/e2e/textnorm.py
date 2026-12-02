@@ -148,6 +148,47 @@ def _is_latin(token: str) -> bool:
     return any("a" <= c <= "z" for c in token)
 
 
+# ---- one English word in either script (3 Dec) ------------------------------------
+# fold() reads Latin letters as Hindi sounds, so an English word and its usual Devanagari
+# spelling often fold apart: "sunlight" (sunligt) / "सनलाइट" (sanalait), "gate" / "गेट",
+# "garage" / "गैराज". Across scripts two words also count as the same when their CONSONANTS
+# match (English spelling read as English, at most one consonant off for 5+ consonants): vowels
+# are where the two scripts disagree. Written independently of server/hinglish.py (the code it
+# judges). Its known false matches: words that differ only in vowels ("raid" / "रेड", "come" / "काम").
+_EN_SPELL = [
+    (r"igh", "i"), (r"(?:t|s)ion\b", "shan"), (r"ture\b", "char"), (r"dge", "j"), (r"(?<=[aeiou])ge\b", "j"),
+    (r"ph", "f"), (r"ck", "k"), (r"qu", "kv"), (r"sch", "sk"), (r"wh", "v"), (r"x", "ks"),
+    (r"c(?=[eiy])", "s"), (r"gh", "g"), (r"ew", "yu"), (r"[ao]w\b", "o"), (r"w(?![aeiou])", ""),
+]
+_EN_SPELL_RX = [(re.compile(a), b) for a, b in _EN_SPELL]
+
+
+def consonants(token: str) -> str:
+    """How a word sounds, consonants only: Devanagari through fold(), Latin read as English first.
+    A first vowel is kept as "V" (इंटरनेट / internet = Vntrnt); h and doubled letters dropped."""
+    t = normalize(token)
+    if _is_latin(t):
+        t = "".join(c for c in t if "a" <= c <= "z")
+        for rx, rep in _EN_SPELL_RX:
+            t = rx.sub(rep, t)
+    f = fold(t)
+    if not f:
+        return ""
+    head = "V" if f[0] in "aeiou" else f[0]
+    body = "".join(c for c in f[1:] if c not in "aeiouh")
+    return re.sub(r"(.)\1+", r"\1", head + body)
+
+
+def cross_script_same(x: str, y: str) -> bool:
+    """x and y in different scripts (one Latin, one Devanagari) are the same word read aloud."""
+    if _is_latin(x) == _is_latin(y):
+        return False
+    a, b = consonants(x), consonants(y)
+    if not a or not b:
+        return False
+    return a == b or (min(len(a), len(b)) >= 5 and char_ed(a, b) <= 1)
+
+
 def _hindi_numbers() -> dict[str, int]:
     """Hindi number words 0-99, from the app's own table (web/math.js HI_ONES), plus spellings
     the ears write ("तिरेसठ")."""
@@ -201,7 +242,7 @@ def same_words(a: str, b: str) -> bool:
     def eq(x: str, y: str) -> bool:
         if spelling_key(x) == spelling_key(y):
             return True
-        return _is_latin(x) != _is_latin(y) and fuzzy_equal(fold(x), fold(y))
+        return _is_latin(x) != _is_latin(y) and (fuzzy_equal(fold(x), fold(y)) or cross_script_same(x, y))
 
     for x, y in ((a, b), (number_words_to_digits(a), number_words_to_digits(b))):
         tx, ty = tokens(x), tokens(y)
@@ -254,11 +295,14 @@ def compare(ref: str, hyp: str) -> dict:
     rt, ht = tokens(ref), tokens(hyp)
     rf, hf = folded_tokens(ref), folded_tokens(hyp)
     rc, hc = "".join(rf), "".join(hf)
+    # (token, folded) pairs, so a word in the other script can also match on its consonants
+    rp = [(t, f) for t, f in ((t, fold(t)) for t in rt) if f]
+    hp = [(t, f) for t, f in ((t, fold(t)) for t in ht) if f]
     return {
         "ref_words": len(rt),
         "err_strict": word_ed(rt, ht),
         "ref_words_folded": len(rf),
-        "err_folded": word_ed(rf, hf, fuzzy_equal),
+        "err_folded": word_ed(rp, hp, lambda a, b: fuzzy_equal(a[1], b[1]) or cross_script_same(a[0], b[0])),
         "ref_chars": len(rc),
         "err_chars": char_ed(rc, hc),
     }

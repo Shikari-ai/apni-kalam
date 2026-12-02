@@ -36,6 +36,13 @@ the coding tool was dictated with Wispr Flow (see [BUILD_LOG.md](BUILD_LOG.md)).
 - **A language watcher** (`server/langroute.py`): Hindi answers stay on Koyal; an English sentence on a Hindi paper goes
   to the English model, which picks the language itself and never translates. Hinglish stays on Koyal: on our clips it
   got more Hinglish words right than Whisper (91% vs 80%; `eval/langroute_eval.md`). Koyal is not trained for mixed speech.
+- **English words inside Hindi answers** (3 Dec, `server/hinglish.py`): Koyal spells some English words oddly
+  ("फ़ोटोसिंथिस", "रेगेक्शन"). When an answer has such a word, turbo hears it once more (with the question as a hint)
+  and only its English words that sound like Koyal's odd ones are taken ("Photosynthesis", "reaction"); Koyal's Hindi
+  words stay. GPU only by default (`ASR_HINGLISH_WORDS`). Measured on 200 Hinglish + 100 Hindi lines of the
+  author's audio series, 43 exam-style Hinglish answers and 100 real FLEURS recordings (`eval/series_hinglish.md`):
+  exam-style answers right word for word 23 -> 24 of 43; real pure-Hindi speech changed in 1 line of 100; turbo
+  alone is 3x worse on real Hindi (18% vs 6% words wrong), so it never replaces Koyal's Hindi.
 - **Commands by key: hold Ctrl, say the command, let go.** "Kalam" is optional; it is never written into her answer.
 - **Everything after "Kalam" is a command, never her answer.** A command Kalam does not know is said back and nothing is
   written; what she says without "Kalam" is her answer, questions included.
@@ -435,6 +442,7 @@ All optional. Copy `.env.example` to `.env` to change them.
 | `KOYAL_BACKEND` | `auto` | `sherpa` (ONNX, no PyTorch) or `nemo` |
 | `KOYAL_WORKER` | `auto` | Koyal in its own process: on Linux with an NVIDIA GPU (the GPU Docker image), where its CUDA onnxruntime and Piper's cannot share one process |
 | `ASR_LANG_ROUTER` | `english` | the language watcher: `english` (English sentences leave Koyal), `hinglish`, `off` |
+| `ASR_HINGLISH_WORDS` | `auto` | English words inside a Hindi answer: Koyal's Hindi plus turbo's English words (`server/hinglish.py`); `auto` = when turbo runs on a GPU, `on` = also on a CPU (7-15 s more per such answer), `off` = Koyal's spelling |
 | `KALAM_TEACHER_PIN` | (none) | a fixed teacher PIN (else set one on the Teacher page) |
 | `APP_BIND` | `127.0.0.1` | who may reach the server; `0.0.0.0` serves a room (set a teacher PIN then) |
 | `KOYAL_ONNX_REPO` | (none) | where `fetch_models.py` downloads Koyal's ONNX files from (`tools/upload_koyal_onnx.py`) |

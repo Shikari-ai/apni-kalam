@@ -41,7 +41,8 @@ tags:
 
 An ONNX export of **[Koyal Hindi ASR 120M](https://huggingface.co/adalat-ai/koyal-hi-120m-1.0)** by
 **Adalat AI**, licensed **CC-BY-4.0**. All credit for the model goes to its authors; please cite their
-model card and paper.
+model card and paper. Koyal's encoder is warm-started from AI4Bharat's
+[MahaDhwani](https://huggingface.co/ai4bharat/MahaDhwani_pretrained_conformer).
 
 Changes made (no retraining): the TDT transducer branch was exported to ONNX (encoder, decoder,
 joiner, tokens.txt) for sherpa-onnx; the `*.int8.onnx` files are a dynamic int8 quantization of the

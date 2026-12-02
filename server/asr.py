@@ -35,7 +35,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import koyal_ear, langroute
+from . import hinglish, koyal_ear, langroute
 
 log = logging.getLogger("kalam.asr")
 
@@ -467,6 +467,8 @@ def status() -> dict:
             "hindi_error": _state.hindi_error,
             # the language router on Hindi papers (server/langroute.py): only when Koyal is the Hindi ear
             "lang_router": langroute.mode() if _state.koyal else None,
+            # English words of Hinglish answers from the Whisper lane (server/hinglish.py)
+            "english_words": langroute.words_setting() if _state.koyal and langroute.enabled() else None,
             "hinglish_model": (_state.lane_name if _state.lane_model is not None else (_state.answer_name or _state.name))
             if _state.koyal and langroute.enabled() else None}
 
@@ -1450,6 +1452,7 @@ def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
             if use_koyal:
                 segs = [koyal_ear.hear(speech)]
                 if routed:
+                    wsegs = None
                     route = _route_answer(speech, segs[0]["text"], prompt)
                     if route["lane"] == "whisper":
                         lane = _state.lane_model or big or _state.model
@@ -1475,11 +1478,42 @@ def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
                         else:
                             route["koyal_text"] = segs[0]["text"]
                             segs, use_koyal, main_model = wsegs, False, lane
+                    # Hinglish that stays on Koyal: its Hindi words stand, its English words come
+                    # from the Whisper lane where they sound alike (server/hinglish.py; Koyal wrote
+                    # "फ़ोटोसिंथिस ... डाइगोक्साइड", b_hinglish_galat 2 Dec). Never for a possible
+                    # command: "कलम, ..." must reach the app exactly as Koyal heard it.
+                    lane = _state.lane_model or big or _state.model
+                    lane_gpu = lane is not None and (
+                        (lane is _state.lane_model and _state.lane_model is not None) or
+                        (lane is big and _state.answer_device == "cuda"))
+                    if use_koyal and langroute.merge_wanted(
+                            route, lane_gpu, paper_word=hinglish.paper_word_heard(segs[0]["text"], prompt)) and \
+                            not koyal_may_be_command(segs[0]["text"]):
+                        t_m = time.perf_counter()
+                        if route.get("lang") == "hi" and route.get("lane_text") and wsegs:
+                            mtext = " ".join(s["text"].strip() for s in wsegs).strip()   # already decoded
+                        else:
+                            try:
+                                # Hindi forced: Hindi speech is transcribed (English words in Latin),
+                                # never translated; a word that does not sound like Koyal's is not taken
+                                msegs = run(prompt or vocab, BEAM[mode], lane, language="hi")
+                            except RuntimeError as exc:      # optional: Koyal's spelling stands
+                                if not _out_of_memory(exc):
+                                    raise
+                                msegs = []
+                            mtext = " ".join(s["text"].strip() for s in msegs).strip()
+                        mg = hinglish.merge(segs[0]["text"], mtext)
+                        route["words_ms"] = int((time.perf_counter() - t_m) * 1000)
+                        if mg["swaps"]:
+                            route["koyal_text"] = segs[0]["text"]
+                            route["english_words"] = [[k, w] for k, w, _ in mg["swaps"]]
+                            segs = [{**segs[0], "text": mg["text"]}]
                     out["route"] = route
-                    log.info("STT route: %s/%s (%s) english=%s unknown=%s of %s p_en=%s ms=%s lane_ms=%s koyal=%r",
+                    log.info("STT route: %s/%s (%s) english=%s unknown=%s of %s p_en=%s ms=%s lane_ms=%s "
+                             "words_ms=%s english_words=%s koyal=%r",
                              route["lane"], route["lang"], route["why"], route.get("eng"), route.get("oov"), route.get("n"),
-                             route.get("p_en"), route["ms"], route.get("lane_ms"),
-                             segs[0]["text"] if use_koyal else route.get("koyal_text"))
+                             route.get("p_en"), route["ms"], route.get("lane_ms"), route.get("words_ms"),
+                             route.get("english_words"), route.get("koyal_text") or segs[0]["text"])
             else:
                 segs = run(vocab if maths_decode else (prompt or vocab), BEAM[mode], main_model)
         except RuntimeError as exc:

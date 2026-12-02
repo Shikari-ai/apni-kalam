@@ -38,6 +38,9 @@ Settings (environment):
   ASR_LANG_ROUTER     english (default): only answers Whisper hears as English leave Koyal |
                       hinglish (or on): Hinglish and English answers leave Koyal | off: every
                       Hindi answer stays on Koyal, exactly as before (see mode())
+  ASR_HINGLISH_WORDS  auto (default): an answer that stays on Koyal but has an English-looking
+                      word gets its English words from the Whisper lane (server/hinglish.py), when
+                      the lane runs on a GPU | on: also on a CPU (7-15 s) | off: Koyal's spelling
   ASR_HINGLISH_MODEL  the Whisper lane: answer (default: the answer model, turbo; no extra
                       memory) | hindi-large-v2-vasista22 (the old Whisper Hindi ear)
 """
@@ -94,6 +97,32 @@ def lane_languages() -> tuple[str, ...]:
     return ("en", "hi") if mode() == "hinglish" else ("en",)
 
 
+def words_setting() -> str:
+    """ASR_HINGLISH_WORDS: where the English words of a Hinglish answer that stays on Koyal come from.
+      auto (default)  from the Whisper lane (server/hinglish.py merge), when that model runs on a GPU
+                      (one extra turbo decode, ~0.3-0.5 s, only for answers with an English-looking
+                      word); on a CPU that decode takes 7-15 s, so Koyal's spelling stands
+      on              from the Whisper lane on any device
+      off             Koyal's spelling ("फ़ोटोसिंथिस"), as before 3 Dec"""
+    v = os.environ.get("ASR_HINGLISH_WORDS", "auto").strip().lower()
+    if v in ("off", "0", "false", "no", "koyal"):
+        return "off"
+    return "on" if v in ("on", "1", "true", "yes", "whisper", "always") else "auto"
+
+
+def merge_wanted(route: dict, lane_on_gpu: bool, paper_word: bool = False) -> bool:
+    """Should the Whisper lane lend its English words to this answer that stays on Koyal?
+    Only when Koyal's text has an English-looking word (route['eng'], text_signal), or a word
+    that sounds like an English word of the paper (paper_word: hinglish.paper_word_heard).
+    Not for every unknown word: on real pure-Hindi speech (FLEURS) that doubled the extra decodes
+    (27 -> 61 of 100 answers) and changed nothing."""
+    s = words_setting()
+    if s == "off" or (s == "auto" and not lane_on_gpu) or not enabled():
+        return False
+    return route.get("lane") == "koyal" and route.get("why") not in ("empty", "may_be_command") \
+        and (int(route.get("eng") or 0) >= 1 or paper_word)
+
+
 def lane_name() -> str:
     """ASR_HINGLISH_MODEL: 'answer' (the turbo answer model) or a Whisper model name."""
     v = os.environ.get("ASR_HINGLISH_MODEL", "answer").strip()
@@ -102,7 +131,7 @@ def lane_name() -> str:
 
 def config() -> dict:
     return {"eng_leave": ENG_LEAVE, "eng_mixed": ENG_MIXED, "oov_mixed": OOV_MIXED, "lid_en": LID_EN,
-            "lane": lane_name()}
+            "lane": lane_name(), "english_words": words_setting()}
 
 
 # ---- how an English word looks when a Hindi-only ear writes it in Devanagari ----------------

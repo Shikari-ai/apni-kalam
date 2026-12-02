@@ -20,3 +20,7 @@ deck/demo-take-maths/
 deck/*.mp4
 .cache/
 data-*/
+
+# the audio-series Hinglish test (eval/series_hinglish.py): its lines and per-ear hearings stay local
+eval/series_hinglish.manifest.json
+eval/series_hinglish.*.json
