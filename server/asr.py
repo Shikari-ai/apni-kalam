@@ -35,6 +35,8 @@ from pathlib import Path
 
 import numpy as np
 
+from . import koyal_ear
+
 log = logging.getLogger("kalam.asr")
 
 SAMPLE_RATE = 16000
@@ -252,9 +254,10 @@ class _State:
     answer_name: str | None = None
     answer_error: str | None = None
     answer_device = "cpu"
-    hindi_model = None             # Hindi specialist for Hindi/Hinglish answers (GPU only by default)
+    hindi_model = None             # Whisper Hindi specialist (vasista22), GPU only by default
     hindi_name: str | None = None
     hindi_error: str | None = None
+    koyal = False                  # Hindi answers use Koyal instead of the Whisper Hindi model
     device = "cpu"                 # where the models actually run: "cuda" or "cpu"
     loading = False
     error: str | None = None
@@ -357,16 +360,21 @@ def load() -> None:
 
 
 def load_hindi() -> None:
-    """The Hindi specialist (vasista22 Whisper large-v2, fine-tuned on ~2,400 h of Hindi).
+    """Hindi answers. Default is Koyal 120M. Set ASR_HINDI_MODEL to the Whisper name to keep
+    vasista22, or to none to leave Hindi answers on the English answer model.
 
-    On our Hindi exam clips it made 3.8% word errors against turbo's 9.8%, but it writes
-    English in Devanagari and drops English words, so it is used ONLY for Hindi papers.
-    It is a large model: loaded on a GPU only (unless ASR_HINDI_ON_CPU=1); on a CPU-only
-    machine Hindi answers use the answer model (turbo) instead.
+    Koyal is used only for Hindi answers, never for English, maths, replies or the exam code.
+    It loads on the CPU when there is no NVIDIA GPU. If Koyal cannot be loaded, the Whisper
+    Hindi model is tried (GPU only, unless ASR_HINDI_ON_CPU=1).
     """
-    name = os.environ.get("ASR_HINDI_MODEL", "hindi-large-v2-vasista22").strip()
+    name = os.environ.get("ASR_HINDI_MODEL", "koyal").strip()
     if not name or name.lower() == "none":
         return
+    if koyal_ear.enabled(name):
+        if _load_koyal():
+            return
+        log.warning("Koyal unavailable (%s); trying the Whisper Hindi model", _state.hindi_error)
+        name = "hindi-large-v2-vasista22"
     on_cpu_ok = os.environ.get("ASR_HINDI_ON_CPU", "").strip() == "1"
     if not (cuda_available() and os.environ.get("ASR_DEVICE", "auto").lower() in ("auto", "cuda", "gpu")) and not on_cpu_ok:
         _state.hindi_error = "skipped: no GPU (Hindi answers use the answer model)"
@@ -392,6 +400,25 @@ def load_hindi() -> None:
         log.warning("Hindi model not loaded (%s); Hindi answers use the answer model", exc)
 
 
+def _load_koyal() -> bool:
+    """True when Koyal is the Hindi ear. A failure is recorded and the caller may fall back."""
+    prefer_cuda = cuda_available() and os.environ.get("ASR_DEVICE", "auto").lower() in ("auto", "cuda", "gpu")
+    t0 = time.perf_counter()
+    try:
+        dev = koyal_ear.load(prefer_cuda)
+    except Exception as exc:
+        _state.koyal = False
+        _state.hindi_error = f"{type(exc).__name__}: {exc}"
+        log.warning("Koyal failed to load: %s", exc)
+        return False
+    _state.koyal = True
+    _state.hindi_model = None
+    _state.hindi_name = "koyal-hi-120m"
+    _state.hindi_error = None
+    log.info("Hindi ASR ready: koyal on %s in %.1fs", dev, time.perf_counter() - t0)
+    return True
+
+
 def start_loading() -> None:
     _state.loading = True     # set before the thread starts so health never says "idle"
     threading.Thread(target=load, name="asr-load", daemon=True).start()
@@ -402,7 +429,7 @@ def status() -> dict:
             "loading": _state.loading, "error": _state.error, "device": _state.device, "answer_device": _state.answer_device,
             "answer_model": _state.answer_name if _state.answer_model is not None else _state.name,
             "answer_error": _state.answer_error,
-            "hindi_model": _state.hindi_name if _state.hindi_model is not None else None,
+            "hindi_model": _state.hindi_name if (_state.hindi_model is not None or _state.koyal) else None,
             "hindi_error": _state.hindi_error}
 
 
@@ -1161,6 +1188,30 @@ def cut_loops(segs: list[dict]) -> tuple[list[dict], str]:
     return [first], cut
 
 
+# Could this Koyal hearing be a Kalam command? Then the command double-check (a Whisper pass with
+# the command vocabulary) is worth its time; for an ordinary answer it is not. Same idea as the
+# app's lang.js mayBeCommand: at most 6 words, and a first word that sounds like "Kalam" (कलम, खलम,
+# कलाम, पलम: consonants within one of K-L-M), or a command word anywhere ("अगला सवाल" said bare).
+KOYAL_COMMAND_WORDS = {
+    "सवाल", "सवार", "सभा", "सबाल", "सबाद", "सवाइ", "सबाइ", "अगला", "अगले", "पिछला", "पिछले", "नेक्स्ट", "दोबारा",
+    "मदद", "हेल्प", "हटाओ", "हटा", "मिटाओ", "खत्म", "ख़त्म", "समाप्त", "लिखो", "रुको", "सुनो", "चलो", "पढ़ो", "पढ़",
+    "सुनाओ", "टाइम", "समय", "बचा", "पैराग्राफ", "छोड़ो", "छोड़", "कहाँ", "धीरे", "तेज़", "तेज", "इंग्लिश", "हिंदी",
+    "next", "previous", "help", "finish", "delete", "repeat", "question", "kalam", "likho", "ruko", "suno",
+}
+
+
+def koyal_may_be_command(text: str) -> bool:
+    from . import lexicon
+    words = [w for w in (re.sub(r"[^\wऀ-ॿ]", "", t) for t in str(text or "").split()) if w]
+    if not words or len(words) > 6:
+        return False
+    k = lexicon.sound_key(words[0]) if re.search(r"[ऀ-ॿ]", words[0]) else ""
+    if k and 2 <= len(k) <= 4 and lexicon._char_dist(k, "KLM") <= 1:
+        return True
+    return any(lexicon.norm(w) in {lexicon.norm(c) for c in KOYAL_COMMAND_WORDS} or w.lower() in KOYAL_COMMAND_WORDS
+               for w in words)
+
+
 def _out_of_memory(exc: BaseException) -> bool:
     """A GPU that ran out of memory, or was left broken by it ("invalid device ordinal" came right
     after an out-of-memory error, e2e 1 Dec): worth one more try, never a crash."""
@@ -1305,16 +1356,25 @@ def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
     big = _state.answer_model
     on_gpu = big is not None and _state.answer_device == "cuda"
     main_model = big if (big is not None and (on_gpu or mode == "answer")) else model
-    # Hindi/Hinglish answers: the Hindi specialist when it is loaded (English papers never).
-    if mode == "answer" and lang == "hi" and _state.hindi_model is not None and not math:
+    # Hindi answers: Koyal when it is loaded. English papers and maths never take this path.
+    use_koyal = mode == "answer" and lang == "hi" and not maths_decode and _state.koyal and ear not in ("big", "small")
+    # Whisper Hindi specialist, when Koyal is not the ear (English papers never).
+    if mode == "answer" and lang == "hi" and _state.hindi_model is not None and not math and not use_koyal:
         main_model = _state.hindi_model
     if ear in EARS:
         main_model = {"big": big, "hindi": _state.hindi_model, "small": _state.model}[ear] or main_model
+        if ear == "hindi" and _state.koyal and not maths_decode:
+            use_koyal = True
+        if ear in ("big", "small"):
+            use_koyal = False
     # the command double-check is a short command-vocabulary pass: the quickest model does it
     model = big if on_gpu else model
     with _run_lock:
         try:
-            segs = run(vocab if maths_decode else (prompt or vocab), BEAM[mode], main_model)
+            if use_koyal:
+                segs = [koyal_ear.hear(speech)]
+            else:
+                segs = run(vocab if maths_decode else (prompt or vocab), BEAM[mode], main_model)
         except RuntimeError as exc:
             if not _out_of_memory(exc):
                 raise
@@ -1322,7 +1382,7 @@ def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
             # never an HTTP 500.
             log.error("STT: GPU failed on every try: %s", exc)
             return done(text="", dropped=True, drop_reason="gpu_busy")
-        if main_model is _state.hindi_model and main_model is not None:
+        if not use_koyal and main_model is _state.hindi_model and main_model is not None:
             segs, cut = strip_bulletin(segs)
             segs, stray = strip_stray_tail(segs)
             if stray:
@@ -1336,7 +1396,10 @@ def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
         # Measured on the trimmed speech, not the clip: in key mode a 1.5 s command comes as a
         # 4.2 s clip (her 1.2 s key hold and the quiet around it), and the raw length skipped
         # this check exactly when the noise had swallowed "Kalam" (e2e d_, 2026-11-28).
-        if mode == "answer" and len(speech) / SAMPLE_RATE <= ALT_MAX_SECONDS:
+        # With Koyal as the ear, only when its text could be a command: on a CPU this Whisper pass took
+        # 2-8 s and made a short Hindi answer wait ~5 s, while Koyal itself needs ~0.5 s (2 Dec).
+        if mode == "answer" and len(speech) / SAMPLE_RATE <= ALT_MAX_SECONDS and (
+                not use_koyal or koyal_may_be_command(" ".join(s["text"] for s in segs))):
             # A command is one short sentence: at most 32 tokens, and only its first sentence (in
             # heavy noise this listen can loop "कलम, पिछला सवाल। कलम, पिछला सवाल। ...", e2e d_).
             try:

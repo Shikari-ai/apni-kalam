@@ -19,3 +19,4 @@ deck/demo-take/
 deck/demo-take-maths/
 deck/*.mp4
 .cache/
+data-*/

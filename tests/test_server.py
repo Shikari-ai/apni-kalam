@@ -737,6 +737,41 @@ def test_stt_reports_late_words_removed(client, monkeypatch, invent):
     assert body["text"] == "Plants make food."
     assert [w["w"] for w in body["words"]] == ["Plants", "make", "food."]
     assert body["late_words_removed"] == (["Thank you."] if invent else [])
+
+
+def test_hindi_answer_uses_koyal(client, monkeypatch):
+    """Hindi answers come from Koyal. The Whisper models are not asked for those words."""
+    fake = FakeWhisper(invent=False)
+    monkeypatch.setattr(asr._state, "model", fake)
+    monkeypatch.setattr(asr._state, "answer_model", None)
+    monkeypatch.setattr(asr._state, "hindi_model", fake)
+    monkeypatch.setattr(asr._state, "koyal", True)
+    monkeypatch.setattr(asr.koyal_ear, "hear", lambda speech: {
+        "text": "पौधे धूप से खाना बनाते हैं।", "no_speech_prob": 0.0,
+        "avg_logprob": -0.2, "n_tokens": 6, "words": [],
+    })
+    r = client.post("/api/stt?lang=hi&mode=answer", content=wav_bytes(voice_clip()))
+    body = r.json()
+    assert r.status_code == 200 and not body["dropped"], body
+    assert body["text"] == "पौधे धूप से खाना बनाते हैं।"
+
+
+def test_english_and_maths_stay_off_koyal(client, monkeypatch):
+    fake = FakeWhisper(invent=False)
+    monkeypatch.setattr(asr._state, "model", fake)
+    monkeypatch.setattr(asr._state, "answer_model", fake)
+    monkeypatch.setattr(asr._state, "answer_device", "cuda")
+    monkeypatch.setattr(asr._state, "hindi_model", None)
+    monkeypatch.setattr(asr._state, "koyal", True)
+
+    def boom(_speech):
+        raise AssertionError("Koyal was asked for an English or maths answer")
+
+    monkeypatch.setattr(asr.koyal_ear, "hear", boom)
+    en = client.post("/api/stt?lang=en&mode=answer", content=wav_bytes(voice_clip()))
+    assert en.status_code == 200 and en.json()["text"] == "Plants make food."
+    maths = client.post("/api/stt?lang=hi&mode=answer&math=1", content=wav_bytes(voice_clip()))
+    assert maths.status_code == 200 and maths.json()["text"] == "Plants make food."
     assert fake.heard[0] < 4 * SR       # the model got the trimmed clip, not the 6.45 s one
 
 
@@ -1020,3 +1055,15 @@ def test_out_of_memory_is_recognised():
     assert _out_of_memory(RuntimeError("CUDA failed with error out of memory"))
     assert _out_of_memory(RuntimeError("parallel_for failed: cudaErrorInvalidDevice: invalid device ordinal"))
     assert not _out_of_memory(RuntimeError("some other failure"))
+
+
+# Koyal (2 Dec): the command double-check (a Whisper pass) runs only when Koyal's text could be a
+# command; on a CPU it made every short Hindi answer wait ~5 s.
+def test_koyal_may_be_command():
+    from server.asr import koyal_may_be_command as f
+    for t in ("कलम, अगला सवाल।", "कलम मदद", "खलम, एग्जाम खत्म", "अगला सवाल", "कोलम लेक्स्ट सबाल", "पलम सवार थे",
+              "कलाम पिछला सवाल", "Kalam, next question", "कलम, लाइन दो हटाओ"):
+        assert f(t), t
+    for t in ("दो आलिंद और दो निलय", "प्रकाश संश्लेषण", "मानव हृदय में चार कक्ष होते हैं।", "मेरा नाम प्रिया शर्मा है",
+              "कैल्शियम हड्डियों के लिए जरूरी है", "वाष्पीकरण से पानी भाप बनकर ऊपर जाता है और बादल बनते हैं", ""):
+        assert not f(t), t
