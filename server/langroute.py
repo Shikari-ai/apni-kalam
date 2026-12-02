@@ -1,0 +1,245 @@
+"""The language router ("the watcher") for answers on Hindi papers.
+
+Koyal (server/koyal_ear.py) is fast and accurate on pure Hindi, but it only knows Devanagari
+Hindi: an English word comes out as odd Devanagari ("photosynthesis" -> "फ़ोटोसिंथिस") and an
+English sentence as Devanagari gibberish. So every Hindi-paper answer is heard by Koyal first,
+and this module decides whether Koyal's text stands or the answer is decoded again by the
+Whisper lane (the English-capable model the server already has loaded).
+
+The paper's language stays the default: Koyal keeps the answer unless a signal says English
+is in it. A wrong route can never silently save wrong text, because every line is read back
+to her before it is saved.
+
+Signals (measured in eval/langroute_eval.md, CPU):
+  text   Koyal's own words, free (Koyal ran anyway):
+           eng   English-looking words: English function words as Koyal spells them ("द",
+                 "इज़", "ऑफ़"), or English spelling a Hindi word does not have (ऑ/ॉ, स्ट- ट्र- ब्ल-,
+                 -शन -िंग -ेयर, a final -्स, the "ाइ" of लाइट, the "्यू" of कंप्यूटर), minus the
+                 standard Hindi names of elements and compounds (ऑक्सीजन, कार्बन डाइऑक्साइड) and
+                 minus the paper's own words (the hint the app sends: key words + question).
+           oov   words the Hindi dictionary (server/lexicon.py) does not know: Koyal's mangled
+                 English ("फ़ोटोसिंथिस") and also names and rare Hindi words.
+         Leaves Koyal when eng/n >= 0.20, or when eng/n >= 0.10 and oov/n >= 0.10 (English words
+         AND signs that Koyal mangled some). Tuned on half A of the test clips; half B held out.
+  lid    Whisper language ID (detect_language) on her speech only (not a padded 30 s window):
+         p(en) vs p(hi) + p(ur). It does NOT spot Hinglish (Whisper calls Hinglish speech Hindi:
+         median p(en) 0.005), so it never decides the lane; it runs only for an answer that is
+         leaving Koyal, to pick the lane's language: English sentences are written in English
+         (with ASR_LANG_ROUTER=english it also decides: only answers it hears as English leave).
+Not used: the unknown-word share alone (pure Hindi news reaches 0.14 with names), and the
+language ID as a Hinglish detector (above).
+
+decide() is a pure function of those numbers, unit tested in tests/test_langroute.py.
+
+Settings (environment):
+  ASR_LANG_ROUTER     english (default): only answers Whisper hears as English leave Koyal |
+                      hinglish (or on): Hinglish and English answers leave Koyal | off: every
+                      Hindi answer stays on Koyal, exactly as before (see mode())
+  ASR_HINGLISH_MODEL  the Whisper lane: answer (default: the answer model, turbo; no extra
+                      memory) | hindi-large-v2-vasista22 (the old Whisper Hindi ear)
+"""
+from __future__ import annotations
+
+import os
+import re
+import time
+
+from . import lexicon
+
+# ---- thresholds (tuned on half A of eval/clips/lang + FLEURS; half B held out) ---------------
+ENG_LEAVE = float(os.environ.get("LANGROUTE_ENG", "0.20"))          # English-looking share: leaves
+ENG_MIXED = float(os.environ.get("LANGROUTE_ENG_MIXED", "0.10"))    # ...or this much English-looking
+OOV_MIXED = float(os.environ.get("LANGROUTE_OOV", "0.10"))          # ...with this much unknown to the dictionary
+LID_EN = float(os.environ.get("LANGROUTE_LID_EN", "0.50"))          # p(en) share: the lane writes English
+
+# Whisper lane: ASR_HINGLISH_MODEL value -> the key the eval scores it by, and its model + language
+LANE_EVAL_KEY = {"answer": "turbo-hi", "turbo": "turbo-hi", "hindi-large-v2-vasista22": "vasista22-hi",
+                 "vasista22": "vasista22-hi"}
+LANE_MODEL = {"turbo-hi": ("turbo-int8", "hi"), "turbo-en": ("turbo-int8", "en"),
+              "vasista22-hi": ("hindi-large-v2-vasista22", "hi")}
+
+_DEVA = re.compile(r"[ऀ-ॿ]")
+_LATIN = re.compile(r"[A-Za-z]")
+
+
+MODES = ("english", "hinglish", "off")
+
+
+def mode() -> str:
+    """ASR_LANG_ROUTER:
+      english (default)  Hindi answers stay on Koyal; only answers Whisper hears as English leave
+                         (to the English model). Hinglish stays on Koyal: on eval/langroute_eval.md
+                         Koyal got more Hinglish words right (91%) than the Whisper lane (turbo 80%),
+                         and this mode moved 0 of 448 pure-Hindi clips, against 8 for hinglish.
+      hinglish (or on)   also answers whose text looks Hinglish leave Koyal (the Whisper lane)
+      off                every Hindi answer stays on Koyal, exactly as before"""
+    v = os.environ.get("ASR_LANG_ROUTER", "english").strip().lower()
+    if v in ("off", "0", "false", "no"):
+        return "off"
+    return "hinglish" if v in ("hinglish", "on", "1", "true", "yes", "all") else "english"
+
+
+def enabled() -> bool:
+    return mode() != "off"
+
+
+def lane_name() -> str:
+    """ASR_HINGLISH_MODEL: 'answer' (the turbo answer model) or a Whisper model name."""
+    v = os.environ.get("ASR_HINGLISH_MODEL", "answer").strip()
+    return v or "answer"
+
+
+def config() -> dict:
+    return {"eng_leave": ENG_LEAVE, "eng_mixed": ENG_MIXED, "oov_mixed": OOV_MIXED, "lid_en": LID_EN,
+            "lane": lane_name()}
+
+
+# ---- how an English word looks when a Hindi-only ear writes it in Devanagari ----------------
+# English function words as Koyal spells them (nukta removed by lexicon.norm): "द सीपीयू इज़ द
+# ब्रेन ऑफ़ द कंप्यूटर". None of these is a Hindi word on its own.
+EN_FUNCTION = {"द", "इज", "ऑफ", "एंड", "फ्रॉम", "हैज", "हैव", "दैन", "विच", "दैट", "दिस", "वॉज", "विद", "टु",
+               "कैन", "विल", "नॉट", "दीज", "दोज"}
+# Spelling that Hindi words do not have but English words written in Devanagari do:
+_EN_SPELLING = [
+    re.compile(r"[ऑॉऍॅ]"),                                   # the English "o" / "a" (लॉ, बॉडी, ऑर्बिट)
+    re.compile(r"^स्[टक](?!ं)|^स्प[ीेोैॉ्]|^(?:ट्र|ड्र|ब्ल|ग्ल(?!ान)|प्ल|फ्ल|थ्र)"),  # स्टेट स्क्रीन स्पीड ट्रेन ब्लड ग्लोबल प्लांट
+    re.compile(r"(?:[ेिुं]शन|[^ल]िंग|ेयर|र्ट|(?<!भ)ेंट|[कटडपमनलफ]्स|र्स|क्ट)$"),   # -tion -ing -are -rt -ent -s -ct
+    re.compile(r"ाइ[क-मर-ह]"),                         # the English "i": लाइट टाइम डिवाइस (not आइए, भाइयों)
+    re.compile(r"[गटडपफबमनलवस]्यू"),                        # the English "u": कंप्यूटर न्यूटन
+]
+# Standard Hindi names of elements and compounds (CSTT terminology keeps the international name):
+# Hindi has no other word for them, so on their own they do not make an answer Hinglish.
+HINDI_SCIENCE = {lexicon.norm(w) for w in (
+    "ऑक्सीजन", "हाइड्रोजन", "नाइट्रोजन", "कार्बन", "डाइऑक्साइड", "ऑक्साइड", "मोनोऑक्साइड", "क्लोरीन", "सोडियम",
+    "पोटैशियम", "कैल्शियम", "मैग्नीशियम", "क्लोराइड", "ग्लूकोज़", "क्लोरोफिल", "प्रोटीन", "विटामिन", "ओज़ोन",
+    "हीलियम", "यूरेनियम", "एल्युमिनियम", "सल्फर", "फॉस्फोरस", "अमोनिया", "मीथेन")}
+
+
+def english_looking(word: str) -> bool:
+    """Does this (normalised) Devanagari word look like an English word written by a Hindi ear?"""
+    if word in HINDI_SCIENCE:
+        return False
+    return any(rx.search(word) for rx in _EN_SPELLING)
+
+
+def _words(text: str) -> list[str]:
+    out = []
+    for t in re.split(r"[\s\-‐–—/]+", str(text or "")):      # "साथ-साथ" is two Hindi words
+        w = lexicon.norm(t)
+        if w and not w.isdigit():
+            out.append(w)
+    return out
+
+
+def text_signal(text: str, hint: str | None = None) -> dict:
+    """Koyal's words and how English they look.
+
+    n        words (digits not counted; one-letter words count only as English function words)
+    oov      words the Hindi dictionary (server/lexicon.py) does not know
+    eng      English-looking words: an English function word, or a word with English spelling
+             (english_looking), or a Latin-letter word. A word that is also in `hint` (the
+             question and the teacher's key words, which the app sends) is the paper's own term
+             and is not counted.
+    share    oov / n;  eng_share  eng / n
+    """
+    words = _words(text)
+    hint_words = set(_words(hint)) if hint else set()
+    eng, oov = [], []
+    n = 0
+    for w in words:
+        if w in EN_FUNCTION:
+            eng.append(w)
+            n += 1
+            continue
+        if len(w) < 2:
+            continue
+        n += 1
+        latin = bool(_LATIN.search(w))
+        known = not latin and lexicon.known(w)
+        if not known:
+            oov.append(w)
+        if w in hint_words:
+            continue
+        if latin or english_looking(w):
+            eng.append(w)
+    return {"n": n, "oov": len(oov), "eng": len(eng), "share": round(len(oov) / n, 3) if n else 0.0,
+            "eng_share": round(len(eng) / n, 3) if n else 0.0, "dict": lexicon.available(),
+            "unknown": oov[:12], "english": eng[:12]}
+
+
+def decide(sig: dict, lid: dict | None = None, how: str | None = None) -> dict:
+    """{lane: 'koyal'|'whisper', why, lang, eng, oov, n, p_en?, check_lid?}. Pure: no model, no clock.
+
+    sig = text_signal(koyal_text). lid = detect(...) or None. how = 'hinglish' | 'english' (default:
+    the ASR_LANG_ROUTER setting). The text decides which answers may leave; for those the
+    language ID is asked (check_lid) and only picks the lane's language ('en' when Whisper hears
+    English, else 'hi') -- or, with how='english', lets only English answers leave."""
+    how = how or mode()
+    n = sig["n"]
+    base = {"eng": sig["eng"], "oov": sig["oov"], "n": n, "lang": "hi"}
+    if not n:
+        return {"lane": "koyal", "why": "empty", **base}
+    eng = sig["eng"] / n
+    oov = sig["oov"] / n if sig.get("dict", True) else 0.0      # no dictionary installed: English spelling only
+    if eng >= ENG_LEAVE:
+        why = "english_words"
+    elif eng >= ENG_MIXED and oov >= OOV_MIXED:
+        why = "english_and_unknown_words"
+    else:
+        return {"lane": "koyal", "why": "hindi", **base}
+    base["check_lid"] = True
+    english = False
+    if lid is not None:
+        p_en = en_share(lid)
+        base["p_en"] = round(p_en, 3)
+        english = p_en >= LID_EN
+        if english:
+            base["lang"] = "en"
+    if how == "english" and not english:
+        return {"lane": "koyal", "why": "hinglish_kept" if lid is not None else "no_language_id", **base}
+    return {"lane": "whisper", "why": why, **base}
+
+
+def needs_lid(decision: dict) -> bool:
+    """The language ID runs only for an answer the text says may leave Koyal."""
+    return bool(decision.get("check_lid")) and "p_en" not in decision
+
+
+def en_share(lid: dict) -> float:
+    """p(en) / (p(en) + p(hi) + p(ur)): Whisper splits Hindi speech between hi and ur."""
+    tot = lid.get("p_en", 0.0) + lid.get("p_hi", 0.0) + lid.get("p_ur", 0.0)
+    return lid.get("p_en", 0.0) / tot if tot > 0 else 0.0
+
+
+LID_MIN_FRAMES = 200          # 2 s: a shorter window is padded up to this
+
+
+def detect(model, speech, window: str = "full") -> dict:
+    """Whisper language ID on her speech: {p_hi, p_en, p_ur, top, ms, window}.
+
+    window="full" (default) is faster-whisper's own detect_language: one 30 s window, her
+    speech padded with silence, the way Whisper was trained.
+    window="speech" encodes only her speech (at least 2 s): ~10x cheaper on a CPU and it agreed
+    with the full window on 100/103 clean eval clips with Whisper small, BUT with turbo (the
+    server's GPU model) it called 38 of 40 Hindi practice clips of the 2 Dec GPU exams English
+    (p_en ~1.0; "कलम, कितना टाइम बचा" went to the English lane and came back "Column, how many
+    times do you have?"). The full window on the same clips: 30/30 English sentences English,
+    0/30 Hinglish and 0/30 synthetic Hindi. Kept only for experiments."""
+    import numpy as np
+    t0 = time.perf_counter()
+    if window == "full":
+        lang, _p, probs = model.detect_language(audio=speech)
+        d = dict(probs)
+    else:
+        import ctranslate2
+        feats = model.feature_extractor(np.asarray(speech, dtype=np.float32)[: 30 * 16000])
+        feats = feats[:, :3000]
+        if feats.shape[1] < LID_MIN_FRAMES:
+            feats = np.pad(feats, ((0, 0), (0, LID_MIN_FRAMES - feats.shape[1])))
+        enc = model.model.encode(ctranslate2.StorageView.from_array(np.ascontiguousarray(feats[None])), to_cpu=False)
+        res = model.model.detect_language(enc)[0]
+        d = {tok[2:-2]: float(p) for tok, p in res}
+        lang = max(d, key=d.get)
+    return {"p_hi": round(float(d.get("hi", 0.0)), 4), "p_en": round(float(d.get("en", 0.0)), 4),
+            "p_ur": round(float(d.get("ur", 0.0)), 4), "top": lang, "ms": int((time.perf_counter() - t0) * 1000),
+            "window": window}

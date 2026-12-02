@@ -1,0 +1,263 @@
+"""Koyal backend switch (sherpa-onnx vs NeMo): choice logic, return shape, and, when the ONNX
+export is on disk and sherpa_onnx is installed, a real CPU decode in a fresh process that must
+not import torch.
+
+Run from the repo root:  python -m pytest tests/test_koyal_sherpa.py -q
+"""
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import textwrap
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from server import koyal_ear, koyal_sherpa  # noqa: E402
+
+HAVE_ONNX = koyal_sherpa.has_files("int8") and koyal_sherpa.importable()
+CLIP = Path(r"C:/Users/super/koyal-try/pcm")
+
+
+@pytest.fixture(autouse=True)
+def fresh(monkeypatch):
+    """Every test starts unloaded, with no backend env set."""
+    for k in ("KOYAL_BACKEND", "KOYAL_ONNX_PRECISION", "KOYAL_ONNX_DIR", "ASR_THREADS"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setattr(koyal_ear, "_model", None)
+    monkeypatch.setattr(koyal_ear, "_rec", None)
+    monkeypatch.setattr(koyal_ear, "_backend", None)
+    monkeypatch.setattr(koyal_ear, "_device", "cpu")
+    monkeypatch.setattr(koyal_ear, "_precision", None)
+
+
+def fake_dir(tmp_path: Path, precs=("fp32", "int8")) -> Path:
+    (tmp_path / "tokens.txt").write_text("a 0\n<blk> 1\n", encoding="utf-8")
+    for p in precs:
+        for f in koyal_sherpa.FILES[p]:
+            (tmp_path / f).write_bytes(b"x")
+    return tmp_path
+
+
+def test_backend_env_values(monkeypatch, tmp_path):
+    monkeypatch.setenv("KOYAL_ONNX_DIR", str(fake_dir(tmp_path)))
+    monkeypatch.setattr(koyal_sherpa, "importable", lambda: True)
+    monkeypatch.setenv("KOYAL_BACKEND", "nemo")
+    assert koyal_ear.backend() == "nemo"
+    monkeypatch.setenv("KOYAL_BACKEND", "sherpa")
+    assert koyal_ear.backend() == "sherpa"
+    monkeypatch.setenv("KOYAL_BACKEND", "  AUTO ")
+    assert koyal_ear.backend() == "sherpa"
+    monkeypatch.setenv("KOYAL_BACKEND", "bogus")          # unknown value = auto
+    assert koyal_ear.requested_backend() == "auto"
+
+
+def test_auto_needs_files_and_package(monkeypatch, tmp_path):
+    monkeypatch.setenv("KOYAL_ONNX_DIR", str(tmp_path / "missing"))
+    monkeypatch.setattr(koyal_sherpa, "importable", lambda: True)
+    assert koyal_ear.backend() == "nemo"                  # no ONNX files
+    monkeypatch.setenv("KOYAL_ONNX_DIR", str(fake_dir(tmp_path)))
+    assert koyal_ear.backend() == "sherpa"
+    monkeypatch.setattr(koyal_sherpa, "importable", lambda: False)
+    assert koyal_ear.backend() == "nemo"                  # no sherpa_onnx package
+
+
+def test_precision_pick(tmp_path):
+    d = fake_dir(tmp_path, precs=("int8",))
+    assert koyal_sherpa.has_files(d=d)
+    assert not koyal_sherpa.has_files("fp32", d=d)
+    assert koyal_sherpa.pick_precision("fp32", d=d) == "int8"   # falls back to what exists
+    assert koyal_sherpa.pick_precision("int8", d=d) == "int8"
+    with pytest.raises(FileNotFoundError):
+        koyal_sherpa.pick_precision("int8", d=tmp_path / "nothing")
+
+
+def test_threads_default_and_env(monkeypatch):
+    assert koyal_ear.threads() == 4
+    monkeypatch.setenv("ASR_THREADS", "6")
+    assert koyal_ear.threads() == 6
+    monkeypatch.setenv("ASR_THREADS", "zero")
+    assert koyal_ear.threads() == 4
+
+
+def test_cuda_failure_falls_back_to_cpu(monkeypatch, tmp_path):
+    """A CUDA open that throws must end on the CPU with int8, not crash."""
+    monkeypatch.setenv("KOYAL_ONNX_DIR", str(fake_dir(tmp_path)))
+    monkeypatch.setitem(sys.modules, "sherpa_onnx", type(sys)("sherpa_onnx"))
+    monkeypatch.setattr(koyal_sherpa, "importable", lambda: True)
+    monkeypatch.setattr(koyal_sherpa, "prepare_cuda", lambda: None)
+    monkeypatch.setattr(koyal_sherpa, "cuda_provider_loaded", lambda: True)
+    monkeypatch.setattr(koyal_sherpa, "warm", lambda rec: None)
+    opened = []
+
+    def fake_open(provider, prec, n, d=None):
+        opened.append((provider, prec, n))
+        if provider == "cuda":
+            raise RuntimeError("cudnn64_9.dll missing")
+        return object()
+
+    monkeypatch.setattr(koyal_sherpa, "open_recognizer", fake_open)
+    assert koyal_ear.load(prefer_cuda=True) == "cpu"
+    assert koyal_ear.backend() == "sherpa" and koyal_ear.precision() == "int8"
+    assert opened == [("cuda", "fp32", 4), ("cpu", "int8", 4)]
+
+
+def test_cuda_path_and_precision_override(monkeypatch, tmp_path):
+    monkeypatch.setenv("KOYAL_ONNX_DIR", str(fake_dir(tmp_path)))
+    monkeypatch.setenv("KOYAL_ONNX_PRECISION", "int8")
+    monkeypatch.setitem(sys.modules, "sherpa_onnx", type(sys)("sherpa_onnx"))
+    monkeypatch.setattr(koyal_sherpa, "importable", lambda: True)
+    monkeypatch.setattr(koyal_sherpa, "prepare_cuda", lambda: None)
+    monkeypatch.setattr(koyal_sherpa, "cuda_provider_loaded", lambda: True)
+    monkeypatch.setattr(koyal_sherpa, "warm", lambda rec: None)
+    monkeypatch.setattr(koyal_sherpa, "open_recognizer", lambda provider, prec, n, d=None: (provider, prec))
+    assert koyal_ear.load(prefer_cuda=True) == "cuda"
+    assert koyal_ear.precision() == "int8"
+
+
+def test_no_cuda_dlls_means_cpu(monkeypatch, tmp_path):
+    monkeypatch.setenv("KOYAL_ONNX_DIR", str(fake_dir(tmp_path)))
+    monkeypatch.setitem(sys.modules, "sherpa_onnx", type(sys)("sherpa_onnx"))
+    monkeypatch.setattr(koyal_sherpa, "importable", lambda: True)
+    monkeypatch.setattr(koyal_sherpa, "prepare_cuda", lambda: "cudnn64_9.dll not found")
+    monkeypatch.setattr(koyal_sherpa, "warm", lambda rec: None)
+    monkeypatch.setattr(koyal_sherpa, "open_recognizer", lambda provider, prec, n, d=None: (provider, prec))
+    assert koyal_ear.load(prefer_cuda=True) == "cpu"
+    assert koyal_ear._rec == ("cpu", "int8")
+
+
+def test_auto_falls_back_to_nemo_when_sherpa_breaks(monkeypatch, tmp_path):
+    monkeypatch.setenv("KOYAL_ONNX_DIR", str(fake_dir(tmp_path)))
+    monkeypatch.setitem(sys.modules, "sherpa_onnx", type(sys)("sherpa_onnx"))
+    monkeypatch.setattr(koyal_sherpa, "importable", lambda: True)
+
+    def broken(*a, **k):
+        raise RuntimeError("bad model file")
+
+    monkeypatch.setattr(koyal_sherpa, "open_recognizer", broken)
+    monkeypatch.setattr(koyal_ear, "_load_nemo", lambda prefer_cuda: "nemo-called")
+    assert koyal_ear.load(prefer_cuda=False) == "nemo-called"
+    monkeypatch.setenv("KOYAL_BACKEND", "sherpa")         # explicit sherpa: the error surfaces
+    with pytest.raises(RuntimeError):
+        koyal_ear.load(prefer_cuda=False)
+
+
+def test_hear_shape_with_sherpa(monkeypatch):
+    seen = {}
+
+    def fake_decode(rec, speech):
+        seen["dtype"] = speech.dtype
+        return "  प्रकाश संश्लेषण  "[2:-2]
+
+    monkeypatch.setattr(koyal_ear, "_rec", object())
+    monkeypatch.setattr(koyal_sherpa, "decode", fake_decode)
+    out = koyal_ear.hear(np.zeros(16000, np.float32))
+    assert out == {"text": "प्रकाश संश्लेषण", "no_speech_prob": 0.0, "avg_logprob": -0.2,
+                   "n_tokens": 2, "words": []}
+    assert koyal_ear.loaded()
+
+
+def test_nemo_alignment_frame_count():
+    """80 leading zeros centre sherpa's frames on NeMo's; the frame count stays NeMo's."""
+    for n in (1, 159, 160, 161, 16000, 23999, 48123):
+        y = koyal_sherpa.nemo_aligned(np.full(n, 2.0, np.float32))     # clipped to 1.0
+        assert y.dtype == np.float32 and y.flags["C_CONTIGUOUS"]
+        assert not y[:80].any() and np.all(y[80:80 + n] == 1.0) and not y[80 + n:].any()
+        assert (len(y) + 80) // 160 == n // 160 + 1       # kaldi-native-fbank frames == NeMo frames
+
+
+def test_foreign_runtime_detection(monkeypatch, tmp_path):
+    lib = tmp_path / "lib"
+    monkeypatch.setattr(koyal_sherpa, "sherpa_lib_dir", lambda: lib)
+    monkeypatch.setattr(sys, "platform", "win32")
+    held = {"onnxruntime_providers_shared.dll": str(tmp_path / "piper" / "onnxruntime_providers_shared.dll")}
+    monkeypatch.setattr(koyal_sherpa, "loaded_module_path", lambda name: held.get(name))
+    assert koyal_sherpa.foreign_runtime() == held["onnxruntime_providers_shared.dll"]
+    held = {"onnxruntime_providers_shared.dll": str(lib / "onnxruntime_providers_shared.dll")}
+    assert koyal_sherpa.foreign_runtime() is None
+
+
+def _gpu_setup(monkeypatch, tmp_path, broken):
+    """A fake GPU recognizer; `broken(rec)` says whether a decode on `rec` fails."""
+    monkeypatch.setenv("KOYAL_ONNX_DIR", str(fake_dir(tmp_path)))
+    monkeypatch.setattr(koyal_ear, "_rec", "cuda-fp32-old")
+    monkeypatch.setattr(koyal_ear, "_cpu_rec", None)
+    monkeypatch.setattr(koyal_ear, "_cuda_fails", 0)
+    monkeypatch.setattr(koyal_ear, "_backend", "sherpa")
+    monkeypatch.setattr(koyal_ear, "_device", "cuda")
+    monkeypatch.setattr(koyal_ear, "_precision", "fp32")
+    opened = []
+
+    def open_recognizer(provider, prec, n, d=None):
+        opened.append(provider)
+        return f"{provider}-{prec}"
+
+    monkeypatch.setattr(koyal_sherpa, "open_recognizer", open_recognizer)
+    monkeypatch.setattr(koyal_sherpa, "warm", lambda rec: None)
+
+    def decode(rec, speech):
+        if broken(rec):
+            raise RuntimeError("BFCArena: Available memory is smaller than requested bytes")
+        return f"उत्तर {rec}"
+
+    monkeypatch.setattr(koyal_sherpa, "decode", decode)
+    return opened
+
+
+def test_cuda_memory_cap_gets_a_fresh_gpu_recognizer(monkeypatch, tmp_path):
+    """The pool hit its cap: a fresh GPU recognizer decodes the answer; Koyal stays on the GPU."""
+    opened = _gpu_setup(monkeypatch, tmp_path, broken=lambda rec: rec == "cuda-fp32-old")
+    assert koyal_ear.hear(np.zeros(1600, np.float32))["text"] == "उत्तर cuda-fp32"
+    assert opened == ["cuda"] and koyal_ear.device() == "cuda" and koyal_ear._rec == "cuda-fp32"
+
+
+def test_cuda_failing_twice_uses_the_cpu_for_that_answer_only(monkeypatch, tmp_path):
+    opened = _gpu_setup(monkeypatch, tmp_path, broken=lambda rec: rec.startswith("cuda"))
+    assert koyal_ear.hear(np.zeros(1600, np.float32))["text"] == "उत्तर cpu-int8"
+    assert koyal_ear.device() == "cuda" and opened == ["cuda", "cpu"]
+    koyal_ear.hear(np.zeros(1600, np.float32))
+    assert koyal_ear.device() == "cuda"
+    koyal_ear.hear(np.zeros(1600, np.float32))             # the third answer in a row: CPU for good
+    assert koyal_ear.device() == "cpu" and koyal_ear._rec == "cpu-int8"
+    assert opened.count("cpu") == 1                          # one CPU recognizer, reused
+
+
+def test_hear_before_load_raises():
+    assert not koyal_ear.loaded()
+    with pytest.raises(RuntimeError):
+        koyal_ear.hear(np.zeros(1600, np.float32))
+
+
+@pytest.mark.skipif(not HAVE_ONNX, reason="Koyal ONNX files or sherpa_onnx not present")
+def test_real_cpu_decode_without_torch():
+    """Fresh process: load sherpa on the CPU, hear a clip (or a tone), and never import torch."""
+    clip = next(iter(sorted(CLIP.glob("*.wav"))), None)
+    code = textwrap.dedent(f"""
+        import sys, wave
+        import numpy as np
+        sys.path.insert(0, {str(ROOT)!r})
+        from server import koyal_ear
+        dev = koyal_ear.load(prefer_cuda=False)
+        clip = {str(clip) if clip else ''!r}
+        if clip:
+            with wave.open(clip) as w:
+                x = np.frombuffer(w.readframes(w.getnframes()), '<i2').astype(np.float32) / 32768
+        else:
+            x = np.zeros(16000, np.float32)
+        out = koyal_ear.hear(x)
+        assert set(out) == {{"text", "no_speech_prob", "avg_logprob", "n_tokens", "words"}}
+        assert out["words"] == []
+        print(koyal_ear.backend(), dev, koyal_ear.precision(), "torch" in sys.modules, "nemo" in sys.modules)
+        print(len(out["text"]) > 0 if clip else True)
+    """)
+    env = dict(os.environ, KOYAL_BACKEND="sherpa", PYTHONUTF8="1")
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env, timeout=300)
+    assert r.returncode == 0, r.stderr[-2000:]
+    lines = r.stdout.strip().splitlines()
+    assert lines[-2] == "sherpa cpu int8 False False", lines
+    assert lines[-1] == "True"

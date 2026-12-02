@@ -35,7 +35,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import koyal_ear
+from . import koyal_ear, langroute
 
 log = logging.getLogger("kalam.asr")
 
@@ -258,6 +258,9 @@ class _State:
     hindi_name: str | None = None
     hindi_error: str | None = None
     koyal = False                  # Hindi answers use Koyal instead of the Whisper Hindi model
+    lane_model = None              # ASR_HINGLISH_MODEL=<a Whisper model>: the Whisper lane for Hindi-paper
+    lane_name: str | None = None   # answers the router sends away from Koyal (default: the answer model)
+    lane_error: str | None = None
     device = "cpu"                 # where the models actually run: "cuda" or "cpu"
     loading = False
     error: str | None = None
@@ -372,6 +375,7 @@ def load_hindi() -> None:
         return
     if koyal_ear.enabled(name):
         if _load_koyal():
+            _load_lane()
             return
         log.warning("Koyal unavailable (%s); trying the Whisper Hindi model", _state.hindi_error)
         name = "hindi-large-v2-vasista22"
@@ -419,6 +423,36 @@ def _load_koyal() -> bool:
     return True
 
 
+def _load_lane() -> None:
+    """The Whisper lane for Hindi-paper answers with English in them (server/langroute.py).
+    ASR_HINGLISH_MODEL=answer (default) uses the answer model already loaded: no extra memory.
+    Any other value is a Whisper model name (hindi-large-v2-vasista22), loaded here like the Hindi
+    model (GPU only unless ASR_HINDI_ON_CPU=1); if it cannot be loaded, the answer model is used."""
+    name = langroute.lane_name()
+    if not langroute.enabled() or name.lower() in ("answer", "turbo", "same"):
+        return
+    on_cpu_ok = os.environ.get("ASR_HINDI_ON_CPU", "").strip() == "1"
+    if not (cuda_available() and os.environ.get("ASR_DEVICE", "auto").lower() in ("auto", "cuda", "gpu")) and not on_cpu_ok:
+        _state.lane_error = "skipped: no GPU (the Whisper lane uses the answer model)"
+        return
+    try:
+        source = resolve_model(name)
+        src = Path(source)
+        if not src.is_dir():
+            raise FileNotFoundError(f"Whisper lane model {name!r} not found in {models_dir()}")
+        if not (src / "tokenizer.json").is_file():          # same tokenizer as Whisper small (see load_hindi)
+            small_tok = Path(resolve_model(_state.name)) / "tokenizer.json"
+            if small_tok.is_file():
+                shutil.copyfile(small_tok, src / "tokenizer.json")
+        t0 = time.perf_counter()
+        _state.lane_model, dev = open_model(source)
+        _state.lane_name = name
+        log.info("Whisper lane ready: %s on %s in %.1fs", source, dev, time.perf_counter() - t0)
+    except Exception as exc:
+        _state.lane_error = f"{type(exc).__name__}: {exc}"
+        log.warning("Whisper lane %s not loaded (%s); routed answers use the answer model", name, exc)
+
+
 def start_loading() -> None:
     _state.loading = True     # set before the thread starts so health never says "idle"
     threading.Thread(target=load, name="asr-load", daemon=True).start()
@@ -430,7 +464,11 @@ def status() -> dict:
             "answer_model": _state.answer_name if _state.answer_model is not None else _state.name,
             "answer_error": _state.answer_error,
             "hindi_model": _state.hindi_name if (_state.hindi_model is not None or _state.koyal) else None,
-            "hindi_error": _state.hindi_error}
+            "hindi_error": _state.hindi_error,
+            # the language router on Hindi papers (server/langroute.py): only when Koyal is the Hindi ear
+            "lang_router": langroute.mode() if _state.koyal else None,
+            "hinglish_model": (_state.lane_name if _state.lane_model is not None else (_state.answer_name or _state.name))
+            if _state.koyal and langroute.enabled() else None}
 
 
 # ---- audio helpers ---------------------------------------------------------
@@ -1219,6 +1257,31 @@ def _out_of_memory(exc: BaseException) -> bool:
     return "out of memory" in m or "cuda" in m or "cudaerror" in m
 
 
+def _route_answer(speech: np.ndarray, koyal_text: str, hint: str | None = None) -> dict:
+    """Should Koyal's hearing of this Hindi-paper answer stand? (server/langroute.py)
+    `hint` = the question / key words the app sent (the paper's own terms do not count as English).
+    Returns the router's decision plus ms (its own time: the text check, and for an answer that
+    leaves Koyal the language ID that picks the lane's language). The language ID uses the
+    quickest Whisper model loaded: turbo on a GPU, small on a CPU; if it fails, the lane writes Hindi."""
+    t0 = time.perf_counter()
+    sig = langroute.text_signal(koyal_text, hint)
+    r = langroute.decide(sig)
+    if langroute.needs_lid(r) and koyal_may_be_command(koyal_text):
+        # "कलम, कितना टाइम बचा" has an English word, but it is a command: it stays on Koyal and
+        # the command double-check hears it (2 Dec GPU exams: the English lane wrote "Column, how
+        # many times do you have?").
+        r.update(lane="koyal", why="may_be_command")
+    elif langroute.needs_lid(r):
+        lm = _state.answer_model if (_state.answer_model is not None and _state.answer_device == "cuda") else _state.model
+        try:
+            r = langroute.decide(sig, langroute.detect(lm, speech))
+        except Exception as exc:          # optional: the lane then decodes in the paper's language
+            log.warning("STT route: language ID failed (%s)", exc)
+    r.pop("check_lid", None)
+    r["ms"] = int((time.perf_counter() - t0) * 1000)
+    return r
+
+
 def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
                prompt: str | None = None, echo: str | None = None, codes=None,
                math: bool = False, ear: str | None = None, math_prompt: bool = True,
@@ -1324,13 +1387,14 @@ def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
             return run_once(None, 1, m, **extra)
 
     def run_once(initial_prompt, beam, m=None, **extra):
-        if (m or model) is _state.hindi_model:
+        if (m or model) is _state.hindi_model or (_state.lane_model is not None and (m or model) is _state.lane_model):
             # skip long silent stretches when the decoder starts inventing (needs word timestamps)
             extra["hallucination_silence_threshold"] = 1.0
+        language = extra.pop("language", None) or lang
         segments, _info = (m or model).transcribe(
             speech,
             **extra,
-            language=lang,                     # forced: never auto-detect mid-exam
+            language=language,                 # forced: never auto-detect mid-exam (the router may pick it)
             task="transcribe",
             beam_size=beam,
             best_of=1,
@@ -1369,10 +1433,35 @@ def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
             use_koyal = False
     # the command double-check is a short command-vocabulary pass: the quickest model does it
     model = big if on_gpu else model
+    # The language router (server/langroute.py): a Hindi-paper answer Koyal heard stays on Koyal
+    # unless English is in it; then the Whisper lane decodes it again. Not when the ear is forced.
+    routed = use_koyal and ear not in EARS and langroute.enabled()
     with _run_lock:
         try:
             if use_koyal:
                 segs = [koyal_ear.hear(speech)]
+                if routed:
+                    route = _route_answer(speech, segs[0]["text"], prompt)
+                    if route["lane"] == "whisper":
+                        lane = _state.lane_model or big or _state.model
+                        t_lane = time.perf_counter()
+                        try:
+                            wsegs = run(prompt or vocab, BEAM[mode], lane, language=route["lang"])
+                        except RuntimeError as exc:      # the lane failed: Koyal's hearing stands
+                            if not _out_of_memory(exc):
+                                raise
+                            wsegs = None
+                        route["lane_ms"] = int((time.perf_counter() - t_lane) * 1000)
+                        if wsegs is None:
+                            route.update(lane="koyal", why=route["why"] + "+lane_failed")
+                        else:
+                            route["koyal_text"] = segs[0]["text"]
+                            segs, use_koyal, main_model = wsegs, False, lane
+                    out["route"] = route
+                    log.info("STT route: %s/%s (%s) english=%s unknown=%s of %s p_en=%s ms=%s lane_ms=%s koyal=%r",
+                             route["lane"], route["lang"], route["why"], route.get("eng"), route.get("oov"), route.get("n"),
+                             route.get("p_en"), route["ms"], route.get("lane_ms"),
+                             segs[0]["text"] if use_koyal else route.get("koyal_text"))
             else:
                 segs = run(vocab if maths_decode else (prompt or vocab), BEAM[mode], main_model)
         except RuntimeError as exc:
@@ -1382,7 +1471,8 @@ def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
             # never an HTTP 500.
             log.error("STT: GPU failed on every try: %s", exc)
             return done(text="", dropped=True, drop_reason="gpu_busy")
-        if not use_koyal and main_model is _state.hindi_model and main_model is not None:
+        if not use_koyal and main_model is not None and (
+                main_model is _state.hindi_model or main_model is _state.lane_model):
             segs, cut = strip_bulletin(segs)
             segs, stray = strip_stray_tail(segs)
             if stray:

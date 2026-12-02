@@ -1,0 +1,294 @@
+"""Koyal Hindi 120M through sherpa-onnx (ONNX Runtime). Never imports torch or NeMo.
+
+The ONNX files come from tools/export_koyal_onnx.py (TDT transducer branch of
+adalat-ai/koyal-hi-120m-1.0, CC-BY-4.0):
+
+    <dir>/encoder.onnx decoder.onnx joiner.onnx              fp32, for the GPU
+    <dir>/encoder.int8.onnx decoder.int8.onnx joiner.int8.onnx   int8, for the CPU
+    <dir>/tokens.txt
+
+<dir> is KOYAL_ONNX_DIR, else MODELS_DIR/koyal-hi-120m-onnx, else ./models/koyal-hi-120m-onnx.
+
+On Windows the CUDA build of sherpa-onnx needs CUDA 12 + cuDNN 9 DLLs. They are taken from
+torch's lib folder (found with importlib, torch is not imported), from nvidia-*-cu12 pip
+wheels, or from KOYAL_CUDA_DLL_DIR, and made findable before sherpa_onnx is imported.
+"""
+from __future__ import annotations
+
+import importlib.util
+import logging
+import os
+import sys
+import threading
+from pathlib import Path
+
+import numpy as np
+
+log = logging.getLogger("kalam.koyal")
+
+DIR_NAME = "koyal-hi-120m-onnx"
+SAMPLE_RATE = 16000
+FILES = {
+    "fp32": ("encoder.onnx", "decoder.onnx", "joiner.onnx"),
+    "int8": ("encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx"),
+}
+# What onnxruntime's CUDA provider (CUDA 12 build) loads, checked before asking for it.
+CUDA_DLLS = ("cudart64_12.dll", "cublasLt64_12.dll", "cublas64_12.dll", "cufft64_11.dll", "cudnn64_9.dll")
+HIGH_FREQ = 8000.0          # NeMo's mel filterbank top edge (sample_rate / 2)
+# Optional CUDA EP options next to the model (written by tools/export_koyal_onnx.py):
+# arena_extend_strategy=kSameAsRequested keeps the arena from doubling on every new length.
+CUDA_CONFIG = "cuda.config"
+# sherpa's fbank (kaldi-native-fbank, snip_edges=False) centres frame t on sample t*160 + 80;
+# NeMo's STFT (center=True) centres it on t*160. Leading the audio with 80 zero samples puts
+# the frames where NeMo puts them and gives NeMo's frame count (len // 160 + 1). Measured on
+# 40 FLEURS clips with NeMo-exact decoding: 28/40 identical to NeMo without it, 39/40 with it.
+LEAD_PAD = 80
+TAIL_ZEROS = True
+
+_dll_handles: list = []
+_lock = threading.Lock()
+
+
+def model_dir() -> Path:
+    env = os.environ.get("KOYAL_ONNX_DIR", "").strip()
+    if env:
+        return Path(env)
+    md = os.environ.get("MODELS_DIR", "").strip()
+    if md and (Path(md) / DIR_NAME).is_dir():
+        return Path(md) / DIR_NAME
+    return Path(__file__).resolve().parents[1] / "models" / DIR_NAME
+
+
+def has_files(precision: str | None = None, d: Path | None = None) -> bool:
+    """tokens.txt plus a full encoder/decoder/joiner set (of `precision`, or of either)."""
+    d = d or model_dir()
+    if not (d / "tokens.txt").is_file():
+        return False
+    precs = [precision] if precision else list(FILES)
+    return any(p in FILES and all((d / f).is_file() for f in FILES[p]) for p in precs)
+
+
+def pick_precision(want: str, d: Path | None = None) -> str:
+    """`want` if its files are there, else the other set. Raises when neither is there."""
+    if has_files(want, d):
+        return want
+    other = "int8" if want == "fp32" else "fp32"
+    if has_files(other, d):
+        return other
+    raise FileNotFoundError(f"no Koyal ONNX files in {d or model_dir()}")
+
+
+def importable() -> bool:
+    return importlib.util.find_spec("sherpa_onnx") is not None
+
+
+def cuda_dll_dirs() -> list[str]:
+    """Folders holding CUDA 12 / cuDNN 9 DLLs, found without importing torch."""
+    dirs: list[str] = []
+    env = os.environ.get("KOYAL_CUDA_DLL_DIR", "").strip()
+    if env:
+        dirs.extend(p for p in env.split(os.pathsep) if p)
+    for pkg in ("torch", "nvidia"):
+        try:
+            spec = importlib.util.find_spec(pkg)      # a top-level find_spec does not import it
+        except (ImportError, ValueError):
+            spec = None
+        for loc in (spec.submodule_search_locations or []) if spec else []:
+            root = Path(loc)
+            if pkg == "torch":
+                cands = [root / "lib"]
+            else:                                       # nvidia-cudnn-cu12 etc.: nvidia/<lib>/bin
+                cands = sorted(root.glob("*/bin"))
+            for c in cands:
+                if any(c.glob("*64_*.dll")):
+                    dirs.append(str(c))
+    seen, out = set(), []
+    for d in dirs:
+        k = os.path.normcase(os.path.abspath(d))
+        if k not in seen and Path(d).is_dir():
+            seen.add(k)
+            out.append(d)
+    return out
+
+
+def sherpa_lib_dir() -> Path | None:
+    """sherpa_onnx/lib (its own onnxruntime DLLs), found without importing sherpa_onnx."""
+    try:
+        spec = importlib.util.find_spec("sherpa_onnx")
+    except (ImportError, ValueError):
+        return None
+    for loc in (spec.submodule_search_locations or []) if spec else []:
+        if (Path(loc) / "lib").is_dir():
+            return Path(loc) / "lib"
+    return None
+
+
+def loaded_module_path(name: str) -> str | None:
+    """Path of the DLL the Windows loader would hand out for `name`, if one is loaded."""
+    if sys.platform != "win32":
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.GetModuleHandleW.restype = ctypes.c_void_p
+    k32.GetModuleHandleW.argtypes = [wintypes.LPCWSTR]
+    k32.GetModuleFileNameW.restype = wintypes.DWORD
+    k32.GetModuleFileNameW.argtypes = [ctypes.c_void_p, wintypes.LPWSTR, wintypes.DWORD]
+    h = k32.GetModuleHandleW(name)
+    if not h:
+        return None
+    buf = ctypes.create_unicode_buffer(32768)
+    k32.GetModuleFileNameW(h, buf, 32768)
+    return buf.value or None
+
+
+def _same_file(a: str | Path, b: str | Path) -> bool:
+    return os.path.normcase(os.path.abspath(str(a))) == os.path.normcase(os.path.abspath(str(b)))
+
+
+def reserve_provider_bridge() -> bool:
+    """Load sherpa's onnxruntime_providers_shared.dll before any other onnxruntime does.
+
+    Piper TTS uses the Python `onnxruntime` package, which loads its own
+    onnxruntime_providers_shared.dll. sherpa's CUDA provider imports that DLL by name, and
+    Windows hands it whichever copy was loaded first: Piper's copy makes the first CUDA decode
+    crash the process (access violation, measured). Loading sherpa's copy first fixes the
+    order; Python onnxruntime still loads and runs its own copy by full path. True when
+    sherpa's copy is the one in place. Windows only; costs one small DLL load.
+    """
+    if sys.platform != "win32":
+        return True
+    lib = sherpa_lib_dir()
+    dll = lib / "onnxruntime_providers_shared.dll" if lib else None
+    if not dll or not dll.is_file():
+        return False
+    held = loaded_module_path("onnxruntime_providers_shared.dll")
+    if held:
+        return _same_file(held, dll)
+    import ctypes
+
+    try:
+        _dll_handles.append(ctypes.WinDLL(str(dll)))
+    except OSError:
+        return False
+    return True
+
+
+def foreign_runtime() -> str | None:
+    """A non-sherpa onnxruntime DLL that sherpa's CUDA provider would bind to, if any."""
+    if sys.platform != "win32":
+        return None
+    lib = sherpa_lib_dir()
+    for name in ("onnxruntime_providers_shared.dll", "onnxruntime.dll"):
+        held = loaded_module_path(name)
+        if held and lib and not _same_file(held, lib / name):
+            return held
+    return None
+
+
+def prepare_cuda() -> str | None:
+    """Make the CUDA DLLs findable and load them once. None when ready, else the reason."""
+    if sys.platform != "win32":
+        return None                                     # Linux: LD_LIBRARY_PATH / the wheel's rpath
+    import ctypes
+
+    reserve_provider_bridge()
+    other = foreign_runtime()
+    if other:
+        return f"another onnxruntime is loaded first ({other}); its DLLs would crash sherpa's CUDA provider"
+    dirs = cuda_dll_dirs()
+    for d in dirs:
+        try:
+            _dll_handles.append(os.add_dll_directory(d))
+        except OSError:
+            pass
+    path = os.environ.get("PATH", "")
+    have = {os.path.normcase(p) for p in path.split(os.pathsep)}
+    new = [d for d in dirs if os.path.normcase(d) not in have]
+    if new:                                             # cuDNN loads its sub-libraries by name
+        os.environ["PATH"] = os.pathsep.join(new + [path])
+    try:
+        ctypes.WinDLL("nvcuda.dll")
+    except OSError:
+        return "no NVIDIA driver (nvcuda.dll)"
+    for name in CUDA_DLLS:
+        try:
+            ctypes.WinDLL(name)
+        except OSError:
+            return f"{name} not found (looked in: {', '.join(dirs) or 'PATH'})"
+    return None
+
+
+def cuda_provider_loaded() -> bool:
+    """True when onnxruntime's CUDA provider DLL is in this process (Windows check only)."""
+    if sys.platform != "win32":
+        return True
+    import ctypes
+
+    return bool(ctypes.windll.kernel32.GetModuleHandleW("onnxruntime_providers_cuda.dll"))
+
+
+def open_recognizer(provider: str, precision: str, threads: int, d: Path | None = None,
+                    high_freq: float = HIGH_FREQ):
+    """OfflineRecognizer.from_transducer, except that the mel top edge is settable.
+
+    from_transducer leaves it at sherpa's default (-400, i.e. 7600 Hz); NeMo's
+    AudioToMelSpectrogramPreprocessor (highfreq None) uses sample_rate / 2 = 8000 Hz.
+    """
+    import sherpa_onnx
+    from sherpa_onnx.lib import _sherpa_onnx as so
+
+    d = d or model_dir()
+    enc, dec, join = FILES[precision]
+    if provider == "cuda" and (d / CUDA_CONFIG).is_file():
+        # sherpa-onnx reads "cuda:<file>" (key=value lines) and forwards them to the CUDA EP.
+        provider = f"cuda:{(d / CUDA_CONFIG).resolve().as_posix()}"
+    model_config = so.OfflineModelConfig(
+        transducer=so.OfflineTransducerModelConfig(
+            encoder_filename=str(d / enc), decoder_filename=str(d / dec), joiner_filename=str(d / join)),
+        tokens=str(d / "tokens.txt"),
+        num_threads=max(1, int(threads)),
+        debug=False,
+        provider=provider,
+        model_type="nemo_transducer",
+    )
+    feat_config = so.FeatureExtractorConfig(
+        sampling_rate=SAMPLE_RATE, feature_dim=80, dither=0.0, low_freq=0.0, high_freq=float(high_freq))
+    config = so.OfflineRecognizerConfig(
+        feat_config=feat_config, model_config=model_config, decoding_method="greedy_search")
+    rec = sherpa_onnx.OfflineRecognizer.__new__(sherpa_onnx.OfflineRecognizer)
+    rec.recognizer = so.OfflineRecognizer(config)
+    rec.config = config
+    return rec
+
+
+def nemo_aligned(speech: np.ndarray) -> np.ndarray:
+    """The samples to hand sherpa so its frames line up with NeMo's (see LEAD_PAD).
+
+    With TAIL_ZEROS the end is padded with zeros as far as the frame count allows, so the last
+    frame sees zeros past the end (as NeMo's constant-padded STFT does) instead of a reflection.
+    """
+    x = np.clip(np.asarray(speech, dtype=np.float32).reshape(-1), -1.0, 1.0)
+    if not LEAD_PAD:
+        return np.ascontiguousarray(x)
+    n = len(x)
+    tail = max(0, 159 - n % 160) if TAIL_ZEROS else 0
+    out = np.zeros(LEAD_PAD + n + tail, np.float32)
+    out[LEAD_PAD:LEAD_PAD + n] = x
+    return out
+
+
+def decode(rec, speech: np.ndarray) -> str:
+    samples = nemo_aligned(speech)
+    with _lock:
+        s = rec.create_stream()
+        s.accept_waveform(SAMPLE_RATE, samples)
+        rec.decode_stream(s)
+        return (s.result.text or "").strip()
+
+
+def warm(rec) -> None:
+    """First decode allocates; pay it at load time (and fail there, not mid-exam)."""
+    t = np.arange(SAMPLE_RATE, dtype=np.float32) / SAMPLE_RATE
+    decode(rec, 0.01 * np.sin(2 * np.pi * 220 * t))

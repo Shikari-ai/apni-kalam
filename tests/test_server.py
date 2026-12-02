@@ -756,6 +756,75 @@ def test_hindi_answer_uses_koyal(client, monkeypatch):
     assert body["text"] == "पौधे धूप से खाना बनाते हैं।"
 
 
+def _koyal_says(monkeypatch, text):
+    fake = FakeWhisper(invent=False)
+    monkeypatch.setattr(asr._state, "model", fake)
+    monkeypatch.setattr(asr._state, "answer_model", None)
+    monkeypatch.setattr(asr._state, "hindi_model", None)
+    monkeypatch.setattr(asr._state, "lane_model", None)
+    monkeypatch.setattr(asr._state, "koyal", True)
+    monkeypatch.setattr(asr.koyal_ear, "hear", lambda speech: {
+        "text": text, "no_speech_prob": 0.0, "avg_logprob": -0.2, "n_tokens": len(text.split()), "words": []})
+    return fake
+
+
+def _long_answer():
+    """6.5 s of voice: longer than ALT_MAX_SECONDS, so no command double-check pass is made."""
+    return voice_clip(lead=1.0, voice=6.5, tail=1.0)
+
+
+# Koyal's hearing of a Hinglish answer (eval/langroute_eval.md): English written as odd Devanagari.
+KOYAL_HINGLISH = "केबोर्ड और माउस इनपुट डिवाइसेस हैं।"
+
+
+def test_router_off_keeps_koyal_exactly_as_before(client, monkeypatch):
+    """ASR_LANG_ROUTER=off: Koyal's text stands even with English in it, nothing else listens, no route field."""
+    monkeypatch.setenv("ASR_LANG_ROUTER", "off")
+    fake = _koyal_says(monkeypatch, KOYAL_HINGLISH)
+    body = client.post("/api/stt?lang=hi&mode=answer", content=wav_bytes(_long_answer())).json()
+    assert body["text"] == KOYAL_HINGLISH and "route" not in body, body
+    assert fake.heard == []                       # no Whisper pass (the clip is too long for the command check)
+
+
+def test_router_keeps_hindi_on_koyal_and_says_so(client, monkeypatch):
+    monkeypatch.delenv("ASR_LANG_ROUTER", raising=False)
+    fake = _koyal_says(monkeypatch, "पौधे धूप से खाना बनाते हैं।")
+    body = client.post("/api/stt?lang=hi&mode=answer", content=wav_bytes(_long_answer())).json()
+    assert body["text"] == "पौधे धूप से खाना बनाते हैं।", body
+    assert body["route"]["lane"] == "koyal" and body["route"]["why"] == "hindi" and isinstance(body["route"]["ms"], int)
+    assert fake.heard == []
+
+
+def test_router_default_keeps_hinglish_on_koyal(client, monkeypatch):
+    """Default (ASR_LANG_ROUTER=english): only answers Whisper hears as English leave Koyal. The
+    fake model has no language ID, so this Hinglish answer stays on Koyal."""
+    monkeypatch.delenv("ASR_LANG_ROUTER", raising=False)
+    fake = _koyal_says(monkeypatch, KOYAL_HINGLISH)
+    body = client.post("/api/stt?lang=hi&mode=answer", content=wav_bytes(_long_answer())).json()
+    assert body["text"] == KOYAL_HINGLISH, body
+    assert body["route"]["lane"] == "koyal" and body["route"]["why"] in ("hinglish_kept", "no_language_id")
+    assert fake.heard == []
+
+
+def test_router_sends_hinglish_to_the_whisper_lane(client, monkeypatch):
+    monkeypatch.setenv("ASR_LANG_ROUTER", "hinglish")
+    fake = _koyal_says(monkeypatch, KOYAL_HINGLISH)
+    body = client.post("/api/stt?lang=hi&mode=answer", content=wav_bytes(_long_answer())).json()
+    assert body["text"] == "Plants make food.", body          # the Whisper lane's words
+    r = body["route"]
+    assert r["lane"] == "whisper" and r["koyal_text"] == KOYAL_HINGLISH and r["lang"] == "hi"
+    assert len(fake.heard) == 1                               # the lane decode (the language ID failed on the fake: Hindi)
+
+
+def test_router_leaves_english_papers_and_forced_ears_alone(client, monkeypatch):
+    monkeypatch.delenv("ASR_LANG_ROUTER", raising=False)
+    _koyal_says(monkeypatch, KOYAL_HINGLISH)
+    body = client.post("/api/stt?lang=hi&mode=answer&ear=hindi", content=wav_bytes(_long_answer())).json()
+    assert body["text"] == KOYAL_HINGLISH and "route" not in body, body
+    body = client.post("/api/stt?lang=en&mode=answer", content=wav_bytes(voice_clip())).json()
+    assert body["text"] == "Plants make food." and "route" not in body
+
+
 def test_english_and_maths_stay_off_koyal(client, monkeypatch):
     fake = FakeWhisper(invent=False)
     monkeypatch.setattr(asr._state, "model", fake)
