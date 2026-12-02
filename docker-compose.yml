@@ -1,12 +1,23 @@
 services:
   kalam:
-    build: .
+    build:
+      context: .
+      args:
+        KOYAL_ONNX_REPO: ${KOYAL_ONNX_REPO:-}   # where Koyal's ONNX files are hosted (server/fetch_models.py)
     ports:
-      - "${APP_PORT:-8790}:8790"
+      # This laptop only (127.0.0.1): nobody else on the school Wi-Fi can reach the exam, its answers
+      # or its recordings. To serve a whole room from one laptop, set APP_BIND=0.0.0.0 AND a teacher
+      # PIN (KALAM_TEACHER_PIN, or the Teacher page), so other laptops can take exams but not read them.
+      - "${APP_BIND:-127.0.0.1}:${APP_PORT:-8790}:8790"
     environment:
       ASR_MODEL: ${ASR_MODEL:-small}                # fast ear: replies and Kalam commands
       ASR_ANSWER_MODEL: ${ASR_ANSWER_MODEL:-turbo-int8}  # accurate ear for answers ("none" = use small)
-      ASR_HINDI_MODEL: ${ASR_HINDI_MODEL:-hindi-large-v2-vasista22}  # Hindi specialist (GPU only)
+      # Hindi answers: Koyal 120M on sherpa-onnx (models/koyal-hi-120m-onnx, made by tools/export_koyal_onnx.py;
+      # CC-BY-4.0, web/credits.txt). If those files are not in ./models, the old Whisper Hindi model is used.
+      ASR_HINDI_MODEL: ${ASR_HINDI_MODEL:-koyal}
+      KOYAL_BACKEND: ${KOYAL_BACKEND:-auto}
+      ASR_LANG_ROUTER: ${ASR_LANG_ROUTER:-english}  # Hindi -> Koyal, English sentences -> turbo (server/langroute.py)
+      KALAM_TEACHER_PIN: ${KALAM_TEACHER_PIN:-}      # optional fixed teacher PIN (else set on the Teacher page)
       ASR_DEVICE: ${ASR_DEVICE:-auto}               # auto = GPU if usable, else CPU
       ASR_THREADS: ${ASR_THREADS:-8}
       DATA_DIR: /data

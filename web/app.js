@@ -29,15 +29,43 @@ const prefs = {   // per-browser conveniences only (last name, paper, minutes); 
 };
 
 function httpError(r) { const e = new Error(`HTTP ${r.status} ${r.url}`); e.status = r.status; return e; }
-async function getJSON(url) {
-  const r = await fetch(url, { cache: 'no-store' });
+async function getJSON(url, headers = {}) {
+  const r = await fetch(url, { cache: 'no-store', headers });
   if (!r.ok) throw httpError(r);
   return r.json();
 }
-async function postJSON(url, body) {
-  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+async function postJSON(url, body, headers = {}) {
+  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) });
   if (!r.ok) throw httpError(r);
   return r.json();
+}
+
+// Who may read and write (server/access.py). Each exam's key: only the tab that started the exam
+// may add to its log and recordings, and read them back. The teacher PIN, if the teacher set one,
+// is asked once and kept for this tab. Both live in sessionStorage (this tab only), never in a URL.
+const auth = (() => {
+  let keys = {};
+  let pin = '';
+  try { keys = JSON.parse(sessionStorage.getItem('kalam.keys') || '{}') || {}; pin = sessionStorage.getItem('kalam.pin') || ''; } catch { /* private mode: memory only */ }
+  const save = () => { try { sessionStorage.setItem('kalam.keys', JSON.stringify(keys)); if (pin) sessionStorage.setItem('kalam.pin', pin); else sessionStorage.removeItem('kalam.pin'); } catch { /* fine */ } };
+  return {
+    key: (sid) => (sid && keys[sid]) || '',
+    setKey(sid, k) { if (sid && k) { keys[sid] = k; save(); } },
+    get pin() { return pin; },
+    setPin(p) { pin = String(p || '').trim(); save(); },
+    headers(sid) {
+      const h = {};
+      if (sid && keys[sid]) h['X-Kalam-Key'] = keys[sid];
+      if (pin) h['X-Kalam-Pin'] = pin;
+      return h;
+    },
+  };
+})();
+// The teacher PIN, asked when the server says it is needed. '' if she cancels.
+function askPin(why) {
+  const p = window.prompt(`${why}\nTeacher PIN:`) || '';
+  auth.setPin(p);
+  return p;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -781,17 +809,25 @@ function renderReady() {
 }
 
 // Recent exams (GET /api/sessions): the Ready card's "Saving" row, the Recent card, the hint under the name.
+let recentLocked = false;   // a teacher PIN is set and this tab does not have it: past exams stay hidden
 async function loadSessions(tries = 0) {
   try {
-    const r = await getJSON('/api/sessions');
+    const r = await getJSON('/api/sessions', auth.headers());
     sessions = Array.isArray(r) ? r : [];
     saveOk = true;
-  } catch {
-    saveOk = false;
-    if (tries < 30) setTimeout(() => { if (!exam) loadSessions(tries + 1); }, 10000);
+    recentLocked = false;
+  } catch (e) {
+    if (e.status === 403) { sessions = []; saveOk = true; recentLocked = true; }   // the server works; the list is the teacher's
+    else {
+      saveOk = false;
+      if (tries < 30) setTimeout(() => { if (!exam) loadSessions(tries + 1); }, 10000);
+    }
   }
   renderRecent();
   renderPills();
+}
+function unlockRecent() {
+  if (askPin('Past exams on this laptop are for the teacher.')) loadSessions();
 }
 function sessionTime(s) {
   const t = Number(s?.created_ts) || Date.parse(s?.created || '');
@@ -807,6 +843,14 @@ function fmtWhen(d) {
 }
 const sheetHref = (id) => `?sheet=${encodeURIComponent(id)}`;
 function renderRecent() {
+  if (recentLocked) {
+    $('recent').hidden = false;
+    $('recent-list').innerHTML = '<li><span class="what">Past exams are locked with the teacher PIN.</span>'
+      + '<button type="button" class="btn btn-sm" id="recent-unlock">Unlock</button></li>';
+    $('recent-unlock').addEventListener('click', unlockRecent);
+    $('last-hint').hidden = true;
+    return;
+  }
   const list = (sessions || []).slice(0, 3);
   $('recent').hidden = !list.length;
   $('recent-list').innerHTML = list.map((s) => {
@@ -1275,6 +1319,76 @@ async function onSegmentClip(clip) {
   feed({ type: 'segment', text: res.text, seg: clip.seg ?? null, clipId, now: vnow() });
 }
 
+// ---- Ctrl held: a command (core.js onCmdKey) --------------------------------------------------
+// The user's idea (2 Dec 2026): she holds Ctrl, says a command ("अगला सवाल", "कितना टाइम बचा";
+// "Kalam" optional) and lets go. It is recorded apart from her sentence (audio.js startCommand),
+// heard with the command vocabulary, and never written into her answer. A tap does nothing.
+const CMD_MIN_HOLD_MS = 300;
+let cmdHeld = null;      // {at} while Ctrl is down and recording
+function cmdKeyDown() {
+  if (cmdHeld || !machine || finished || transcribing || gesture?.pressing) return;   // not while Space is down
+  if (!['LISTENING', 'PRACTICE', 'CONFIRMING', 'CONFIRM_ACTION', 'SPEAKING'].includes(stateName())) return;
+  const serverEar = stt ? stt.kind === 'server' : !!health;   // the browser ear (online demo): no Ctrl commands
+  if (!serverEar || noMic || !audio?.startCommand) return;
+  if (speaking) interruptSpeech();                             // her command cuts Kalam short
+  if (!audio.startCommand()) return;
+  cmdHeld = { at: performance.now() };
+  renderSoon();
+}
+function cmdKeyUp() {
+  const held = cmdHeld;
+  cmdHeld = null;
+  if (!held) return;
+  const clip = audio?.endCommand?.();
+  renderSoon();
+  if (!clip || performance.now() - held.at < CMD_MIN_HOLD_MS) return;   // a tap (or Ctrl+key): nothing
+  commandClip(clip).catch((e) => { transcribing = false; console.error('[kalam] Ctrl command failed', e); });
+}
+function cancelCmdKey() {
+  if (!cmdHeld) return;
+  cmdHeld = null;
+  audio?.cancelCommand?.();
+  renderSoon();
+}
+async function commandClip(clip) {
+  if (!machine || finished) return;
+  transcribing = true;
+  renderSoon();
+  const lang = curLang();
+  const L = mods.lang;
+  const wav = await toWav(clip);
+  if (!QUIET) audio?.startTicking?.(WORK_TICK_MS);
+  let res;
+  try {
+    res = wav && clip.ms >= 200 ? await transcribe(clip, 'command', lang) : normalizeStt({ dropped: true, drop_reason: 'no_audio' });
+  } catch (e) {
+    console.error('[kalam] Ctrl command: transcription failed', e);
+    res = normalizeStt({ dropped: true, drop_reason: 'stt_error: ' + (e.code || e.message) });
+  } finally { audio?.stopTicking?.(); }
+  const text = res.dropped ? '' : String(res.text || '').trim();
+  // A weak command in a loud room: score Kalam's command phrases, as for a spoken one ("did you say ...?").
+  let guess = null;
+  if (wav && text && L && !inPractice()) {
+    const said = L.parseCommand(text) ? text : 'कलम ' + text;
+    let cmd = null;
+    try { cmd = L.parseCommand(said); } catch { cmd = null; }
+    const total = S()?.total ?? 0;
+    const weak = !cmd || cmd.cmd === 'unknown' || cmd.cmd === 'repeat_question'
+      || (cmd.cmd === 'goto' && (!(cmd.arg >= 1 && cmd.arg <= total) || cmd.arg === S()?.q));
+    if (weak) guess = await guessCommand(wav, said, cmd, lang, clip, true);
+  }
+  const clipId = wav ? await uploadClip(wav, 'command') : null;
+  logEvent('stt', {
+    text, words: res.words, unsure: [], clip_id: clipId, mode: 'command', kind: 'command_key', lang,
+    dropped: res.dropped, drop_reason: res.drop_reason, ms: res.ms, t: examSeconds(),
+    clip_ms: clip.ms ?? null, peak_db: clip.peakDb ?? null, floor_db: clip.floorDb ?? null, end: 'ctrl',
+  });
+  transcribing = false;
+  view.heard = text || '(command not heard)';
+  feed({ type: 'cmd_key', text, clipId, guess, heard: !!audio?.state?.turn?.heard, now: vnow() });
+  renderSoon();
+}
+
 // One utterance: transcribe, store the clip, log the ear's raw result, give it to the machine.
 async function processWav(wav, mode, clip = null) {
   transcribing = true;
@@ -1349,7 +1463,7 @@ async function fixWord(wav, text, pending, lang) {
     // words she already turned down in this line ("भाव नहीं भाग", then "भाग नहीं भाप"): never offered again
     const avoid = (pending.fixes || []).map((f) => String(f.from || '').replace(/^[\p{P}]+|[\p{P}]+$/gu, '')).filter(Boolean);
     if (avoid.length) q.set('avoid', avoid.join(','));
-    const r = await fetch('/api/stt?' + q, { method: 'POST', headers: { 'Content-Type': 'audio/wav' }, body: wav });
+    const r = await fetch('/api/stt?' + q, { method: 'POST', headers: { 'Content-Type': 'audio/wav', ...auth.headers(exam?.id) }, body: wav });   // her key: the server may read her recording
     if (!r.ok) return null;
     const j = await r.json();
     logEvent('word_fix_scores', { text, free: j.text ?? '', fix: j.fix ?? null, reason: j.fix_reason ?? null, ms: j.fix_ms ?? null, t: examSeconds() });
@@ -1363,11 +1477,15 @@ async function fixWord(wav, text, pending, lang) {
 // Only for a short clip that could be a command (lang.js mayBeCommand: a Kalam-like first word,
 // "सवाल", or a radio-news glitch), in a noisy room or after a garbled "Kalam ...". The server
 // scores every command phrase (mode=cmd); lang.js pickCommandGuess keeps a clear winner only.
-async function guessCommand(wav, text, cmd, lang, clip) {
+// force: a Ctrl command (it IS a command): scored whenever the first listen is weak, quiet room or not
+// ("अगला सवाल" came back "अबला सवाल" = repeat question, e2e v_ 2 Dec).
+async function guessCommand(wav, text, cmd, lang, clip, force = false) {
   const L = mods.lang;
-  if (!L?.mayBeCommand || !L.mayBeCommand(text)) return null;
-  const loud = !!lvl.noisy || (typeof clip?.floorDb === 'number' && clip.floorDb >= -40);
-  if (!loud && !(cmd && cmd.cmd === 'unknown')) return null;
+  if (!force) {
+    if (!L?.mayBeCommand || !L.mayBeCommand(text)) return null;
+    const loud = !!lvl.noisy || (typeof clip?.floorDb === 'number' && clip.floorDb >= -40);
+    if (!loud && !(cmd && cmd.cmd === 'unknown')) return null;
+  }
   if ((clip?.ms ?? 0) > 6000) return null;
   const phrases = L.commandPhrases(lang, S()?.total ?? 0);
   if (!QUIET) audio?.startTicking?.(WORK_TICK_MS);
@@ -1389,7 +1507,7 @@ async function uploadClip(wav, kind) {
   if (!exam || exam.local) return null;
   try {
     const r = await fetch(`/api/sessions/${encodeURIComponent(exam.id)}/clips?kind=${kind}`, {
-      method: 'POST', headers: { 'Content-Type': 'audio/wav' }, body: wav,
+      method: 'POST', headers: { 'Content-Type': 'audio/wav', ...auth.headers(exam.id) }, body: wav,
     });
     if (!r.ok) throw httpError(r);
     return (await r.json()).clip_id || null;
@@ -1406,10 +1524,11 @@ function logEvent(type, data) {
   localLog.push(rec);
   renderSoon();
   if (!exam || exam.local) return;
+  const sid = exam.id;
   logChain = logChain.then(async () => {
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
-        const r = await postJSON(`/api/sessions/${encodeURIComponent(exam.id)}/events`, { type, data: rec.data });
+        const r = await postJSON(`/api/sessions/${encodeURIComponent(sid)}/events`, { type, data: rec.data }, auth.headers(sid));
         rec.seq = r.seq; rec.hash = r.hash;
         return;
       } catch (e) {
@@ -1496,7 +1615,9 @@ async function onStart(ev, opts = {}) {
     note('', 'Starting…');
     let id = null;
     try {
-      id = (await postJSON('/api/sessions', { student: cfg.student || 'Student', roll: cfg.roll, paper_id: cfg.paper.id, minutes: cfg.minutes, extra: cfg.extra, lang: cfg.lang })).id;
+      const made = await postJSON('/api/sessions', { student: cfg.student || 'Student', roll: cfg.roll, paper_id: cfg.paper.id, minutes: cfg.minutes, extra: cfg.extra, lang: cfg.lang });
+      id = made.id;
+      auth.setKey(id, made.key);   // only this tab can write this exam (and read it back)
     } catch (e) {
       console.warn('[kalam] no session API: answers stay in this browser only', e);
     }
@@ -1563,12 +1684,14 @@ const BADGES = {
   SPEAKING: ['बोल रहा हूँ', 'Kalam speaking'], LISTENING: ['सुन रहा हूँ', 'Listening'], CONFIRMING: ['सही है?', 'Is it right?'],
   CONFIRM_ACTION: ['पक्का?', 'Are you sure?'], WORKING: ['समझ रहा हूँ', 'Checking what I heard'], PAUSED: ['रुका है', 'Paused'],
   THINKING: ['सोचिए', 'Thinking'], FINISHED: ['समाप्त', 'Finished'],
+  COMMAND: ['कमांड बोलिए', 'Say the command'],   // Ctrl held
 };
 
 function displayState() {
   const s = stateName();
   if (finished || s === 'FINISHED') return 'FINISHED';
   if (s === 'PAUSED') return 'PAUSED';
+  if (cmdHeld) return 'COMMAND';
   const turnState = s === 'LISTENING' || s === 'PRACTICE';   // key mode: practice is a key turn too
   if (transcribing || (turnState && S().turn?.sending)) return 'WORKING';
   if (calibrating || s === 'CALIBRATING') return 'CALIBRATING';
@@ -2052,9 +2175,11 @@ async function showSheet(id) {
   let data = null;
   if (id && !String(id).startsWith('local-')) {
     for (let i = 0; i < 3 && !data; i++) {
-      try { data = await getJSON(`/api/sessions/${encodeURIComponent(id)}`); } catch (e) {
+      try { data = await getJSON(`/api/sessions/${encodeURIComponent(id)}`, auth.headers(id)); } catch (e) {
         console.warn('[kalam] sheet fetch failed', e);
         if (e.status === 404) break;   // unknown id: no point retrying
+        // Someone else's exam and a teacher PIN is set: ask for it (her own exam opens with its key)
+        if (e.status === 403) { if (!askPin('This answer sheet is for the teacher.')) break; continue; }
         await sleep(500);
       }
     }
@@ -2470,13 +2595,23 @@ function renderSheet(sh) {
 let playToken = null;
 let sheetAudio = null;
 let playAllToken = null;
-function playUrl(url) {   // resolves true when it played to the end, false on an error
+// A recording is fetched with the exam key / teacher PIN in headers (never in the URL, which would
+// land in the server's access log), then played from memory.
+async function playUrl(url, sid = sheet?.id) {   // resolves true when it played to the end, false on an error
+  let src = url;
+  try {
+    const r = await fetch(url, { headers: auth.headers(sid) });
+    if (!r.ok) return false;
+    src = URL.createObjectURL(await r.blob());
+  } catch { return false; }
   return new Promise((res) => {
-    const a = new Audio(url);
+    const a = new Audio(src);
+    a.dataset.src = url;           // which recording this is (the src is an anonymous blob: URL)
     sheetAudio = a;
-    a.onended = () => res(true);
-    a.onerror = () => res(false);
-    a.play().catch(() => res(false));
+    const done = (ok) => { URL.revokeObjectURL(src); res(ok); };
+    a.onended = () => done(true);
+    a.onerror = () => done(false);
+    a.play().catch(() => done(false));
   });
 }
 // Visual state of one line: .playing, the ▶ / ■ button and a short status under her words.
@@ -2643,6 +2778,10 @@ function onKeyDown(e) {
   }
   if (!exam && !$('join').hidden && !e.repeat && joinKey(e)) return;
   if (!exam || finished || $('exam').hidden) return;
+  // Ctrl held = say a command, let go = Kalam hears it (cmdKeyDown). While it is held, other keys
+  // do nothing, so Ctrl+R and the like cannot reload or leave the exam by accident.
+  if (e.key === 'Control') { e.preventDefault(); if (!e.repeat) cmdKeyDown(); return; }
+  if (cmdHeld && (e.ctrlKey || e.metaKey)) { e.preventDefault(); return; }
   if (e.key === 'Escape') { e.preventDefault(); togglePause(); return; }
   if (['ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
     e.preventDefault();
@@ -2681,6 +2820,7 @@ function stepVolume(d) {
 }
 
 function onKeyUp(e) {
+  if (e.key === 'Control') { cmdKeyUp(); return; }
   if (!exam || finished || $('exam').hidden) return;
   if (!(e.code === 'Space' || e.key === ' ')) return;
   if (keyTurns()) { e.preventDefault(); pressEnd('key'); return; }
@@ -2764,6 +2904,7 @@ function wireUi() {
   const dropHeldKey = () => {
     if (gesture?.pressing && press.src === 'key') { clearPress(); renderSoon(); }
     if (pushToTalk) { pushToTalk = false; audio?.endNow?.(); }
+    cancelCmdKey();   // Ctrl let go outside the page: no command
   };
   window.addEventListener('blur', dropHeldKey);
   document.addEventListener('visibilitychange', () => { if (document.hidden) dropHeldKey(); });

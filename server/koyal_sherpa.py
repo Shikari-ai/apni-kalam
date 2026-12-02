@@ -155,9 +155,28 @@ def reserve_provider_bridge() -> bool:
     Windows hands it whichever copy was loaded first: Piper's copy makes the first CUDA decode
     crash the process (access violation, measured). Loading sherpa's copy first fixes the
     order; Python onnxruntime still loads and runs its own copy by full path. True when
-    sherpa's copy is the one in place. Windows only; costs one small DLL load.
+    sherpa's copy is the one in place. Costs one small library load.
+
+    Linux (the GPU Docker image) has the same trap: with Python onnxruntime loaded first the first
+    CUDA decode aborted ("raw_hash_set.cc: Hash table size overflow", 2 Dec); loading sherpa's
+    libonnxruntime_providers_shared.so first (RTLD_LOCAL: its soname is taken, no symbols leak
+    into Piper's onnxruntime) fixed it.
     """
     if sys.platform != "win32":
+        lib = sherpa_lib_dir()
+        so = lib / "libonnxruntime_providers_shared.so" if lib else None
+        if not so or not so.is_file():
+            return False
+        if _linux_loaded(so.name, so):
+            return True
+        if _linux_loaded(so.name):
+            return False                         # another copy came first
+        import ctypes
+
+        try:
+            _dll_handles.append(ctypes.CDLL(str(so)))
+        except OSError:
+            return False
         return True
     lib = sherpa_lib_dir()
     dll = lib / "onnxruntime_providers_shared.dll" if lib else None
@@ -175,10 +194,31 @@ def reserve_provider_bridge() -> bool:
     return True
 
 
+def _linux_maps() -> list[str]:
+    try:
+        with open("/proc/self/maps", encoding="utf-8", errors="replace") as f:
+            return [ln.split()[-1] for ln in f if "/" in ln]
+    except OSError:
+        return []
+
+
+def _linux_loaded(name: str, path: Path | None = None) -> bool:
+    """Is a library called `name` mapped into this process (that very file, when `path` is given)?"""
+    for p in _linux_maps():
+        if p.rsplit("/", 1)[-1] == name and (path is None or _same_file(p, path)):
+            return True
+    return False
+
+
 def foreign_runtime() -> str | None:
-    """A non-sherpa onnxruntime DLL that sherpa's CUDA provider would bind to, if any."""
+    """A non-sherpa onnxruntime library that sherpa's CUDA provider would bind to, if any."""
     if sys.platform != "win32":
-        return None
+        lib = sherpa_lib_dir()
+        name = "libonnxruntime_providers_shared.so"
+        if lib and _linux_loaded(name, lib / name):
+            return None                          # sherpa's copy came first: its provider binds to it
+        other = next((p for p in _linux_maps() if p.rsplit("/", 1)[-1] == name), None)
+        return other
     lib = sherpa_lib_dir()
     for name in ("onnxruntime_providers_shared.dll", "onnxruntime.dll"):
         held = loaded_module_path(name)
@@ -187,11 +227,27 @@ def foreign_runtime() -> str | None:
     return None
 
 
+# Linux (the GPU Docker image): what onnxruntime's CUDA provider loads. The image's first build
+# missed libcurand and sherpa fell back to the CPU while Koyal reported "cuda" (2 Dec).
+CUDA_SOS = ("libcuda.so.1", "libcudart.so.12", "libcublasLt.so.12", "libcublas.so.12", "libcufft.so.11",
+            "libcurand.so.10", "libcudnn.so.9")
+
+
 def prepare_cuda() -> str | None:
     """Make the CUDA DLLs findable and load them once. None when ready, else the reason."""
-    if sys.platform != "win32":
-        return None                                     # Linux: LD_LIBRARY_PATH / the wheel's rpath
     import ctypes
+
+    if sys.platform != "win32":                         # Linux: LD_LIBRARY_PATH / the wheel's rpath
+        reserve_provider_bridge()
+        other = foreign_runtime()
+        if other:
+            return f"another onnxruntime is loaded first ({other}); it would crash sherpa's CUDA provider"
+        for name in CUDA_SOS:
+            try:
+                ctypes.CDLL(name)
+            except OSError:
+                return f"{name} not found (LD_LIBRARY_PATH)"
+        return None
 
     reserve_provider_bridge()
     other = foreign_runtime()
@@ -221,9 +277,14 @@ def prepare_cuda() -> str | None:
 
 
 def cuda_provider_loaded() -> bool:
-    """True when onnxruntime's CUDA provider DLL is in this process (Windows check only)."""
+    """True when onnxruntime's CUDA provider library is in this process: sherpa falls back to the
+    CPU with only a printed warning when it cannot load it."""
     if sys.platform != "win32":
-        return True
+        try:
+            with open("/proc/self/maps", encoding="utf-8", errors="replace") as f:
+                return "libonnxruntime_providers_cuda" in f.read()
+        except OSError:
+            return True                                  # no /proc: cannot tell, trust the load
     import ctypes
 
     return bool(ctypes.windll.kernel32.GetModuleHandleW("onnxruntime_providers_cuda.dll"))

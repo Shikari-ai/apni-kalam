@@ -24,6 +24,25 @@ human scribe.
 Built for the Scaler × Wispr Flow **"India Runs on Voice"** hackathon. Every instruction to
 the coding tool was dictated with Wispr Flow (see [BUILD_LOG.md](BUILD_LOG.md)).
 
+## New on this branch (2 Dec 2026)
+
+- **A faster, more accurate Hindi ear: Koyal 120M** ([adalat-ai](https://huggingface.co/adalat-ai/koyal-hi-120m-1.0),
+  CC-BY-4.0, see `web/credits.txt`), run by **sherpa-onnx** (no PyTorch): fp32 on an NVIDIA GPU, int8 on a CPU.
+  Real Hindi speech (FLEURS, 418 clips; both models were trained on FLEURS): Koyal **8.6%** words wrong (strict) /
+  6.0% (folded), the Whisper Hindi model about 11.1% strict on its own and 11.7% / 8.7% through the app
+  (`eval/koyal_sherpa_parity.md`). In the 19 pure-Hindi exams: Kalam's ear takes
+  **0.22 s** per answer on the GPU (median) and she waits **0.6 s** after sending (GPU) or **1.0 s** (CPU only); first
+  read-back right 33/34 (computer voices) and 8/18 (real recorded voices). Without Koyal's files, Hindi answers use Whisper as before.
+- **A language watcher** (`server/langroute.py`): Hindi answers stay on Koyal; an English sentence on a Hindi paper goes
+  to the English model, which picks the language itself and never translates. Hinglish stays on Koyal: on our clips it
+  got more Hinglish words right than Whisper (91% vs 80%; `eval/langroute_eval.md`). Koyal is not trained for mixed speech.
+- **Commands by key: hold Ctrl, say the command, let go.** "Kalam" is optional; it is never written into her answer.
+- **Everything after "Kalam" is a command, never her answer.** A command Kalam does not know is said back and nothing is
+  written; what she says without "Kalam" is her answer, questions included.
+- **Access:** the server answers only this laptop (`APP_BIND`); each exam has a secret key, so only its own tab can add
+  to it; an optional **teacher PIN** (Teacher page, "Teacher PIN…") guards papers and past exams.
+- **Your own voice as a test set:** `/record.html` (read 45 sentences), `tools/collect_own_voice.py`, `eval/own_voice_eval.py`.
+
 **Contents:** [Run it](#run-it) · [Try it in two minutes](#try-it-in-two-minutes) ·
 [How she uses it](#how-she-uses-it-eyes-closed-by-voice) · [How it works](#how-it-works-the-technical-part) ·
 [Why several models](#2-why-one-model-is-not-enough) · [Problems and fixes](#4-the-hard-problems-and-how-each-is-solved) ·
@@ -141,6 +160,7 @@ Teachers use the tabs at the top:
 | Switch language | *"Kalam, English mein"* / *"Hindi mein"* |
 | Finish | *"Kalam, exam khatam"* (asks to confirm) |
 | Help | *"Kalam, madad"* |
+| Any command, by key | **Hold Ctrl**, say it (*"agla sawal"*, *"kitna time bacha"*; "Kalam" optional), let go. Never written into her answer; with words not sent yet, Kalam asks her to send them first |
 
 Every command starts with **"Kalam"**, so a command never ends up inside her answer. The one
 exception is a plain *"agla sawal"* / *"next question"* said on its own, which moves on too: a
@@ -286,7 +306,10 @@ Hindi model loads only on a GPU; on a CPU, Hindi answers go to turbo.
   off still counts; *"kal"* and *"kamal"* do not), so a misheard *"कलन"* still works.
 - Short answer turns get a second listen with the command vocabulary.
 - A plain *"agla sawal"* said on its own moves on; nothing else does without *"Kalam"*.
-- Words that are neither a clear command nor clearly hers get a question: *"आंसर में लिखूँ?"*
+- Everything after *"Kalam"* is a command, never her answer: one Kalam does not know (*"कलम, 2 गुना 3 कितना
+  होता है"*) is said back and nothing is written. Her answers are what she says without *"Kalam"*.
+- In a loud room the command listen can invent a command (*"कलम, पिछला सवाल"* for *"कलम, एग्ज़ाम ख़त्म"*): the
+  words the Hindi ear heard win, and a command neither listen agrees on is asked about, never acted on.
 
 **e. The exam code, the first thing she does.**
 - She says all six digits in one go. Kalam writes the clip out twice (listening for Hindi, then
@@ -392,8 +415,11 @@ and `eval/e2e_report.md`.
 - Maths: equations and expressions said aloud, one step per line. Long formulas said in one
   breath can fail (they are read back, so she hears it). Diagrams, graphs, geometry constructions,
   chemical formulas and maps are not supported.
-- Hindi answers take about 4-5 s on our laptop GPU (the accurate Hindi model); CPU-only machines
-  are slower again. No native Apple-silicon build yet.
+- Hindi answers: with Koyal about 0.6 s on our laptop GPU and 1.0 s on a CPU from sending to the
+  read-back starting; without Koyal's files, about 4-5 s (GPU). No native Apple-silicon build yet.
+- Hinglish is not solved: Koyal writes English words in Devanagari, sometimes misspelled; every line is read back.
+- An answer that starts with a word sounding like "Kalam" (*"कलाम…"*, *"कॉलम…"*) is taken as a command and not written.
+- Koyal's ONNX files are not hosted yet: a build on another machine needs them in `models/` or `KOYAL_ONNX_REPO`.
 - The Piper voices are CC BY-NC-SA (non-commercial). A commercial launch needs other voices.
 
 ## Settings
@@ -405,6 +431,12 @@ All optional. Copy `.env.example` to `.env` to change them.
 | `APP_PORT` | `8790` | Host port |
 | `ASR_MODEL` | `small` | Fast ear for replies and commands |
 | `ASR_ANSWER_MODEL` | `turbo-int8` | Accurate ear for answers and maths (`none` on a very slow machine) |
-| `ASR_HINDI_MODEL` | `hindi-large-v2-vasista22` | Hindi specialist (used only on a GPU) |
+| `ASR_HINDI_MODEL` | `koyal` | Hindi answers: Koyal (falls back to `hindi-large-v2-vasista22`, GPU only, when Koyal's files are missing) |
+| `KOYAL_BACKEND` | `auto` | `sherpa` (ONNX, no PyTorch) or `nemo` |
+| `KOYAL_WORKER` | `auto` | Koyal in its own process: on Linux with an NVIDIA GPU (the GPU Docker image), where its CUDA onnxruntime and Piper's cannot share one process |
+| `ASR_LANG_ROUTER` | `english` | the language watcher: `english` (English sentences leave Koyal), `hinglish`, `off` |
+| `KALAM_TEACHER_PIN` | (none) | a fixed teacher PIN (else set one on the Teacher page) |
+| `APP_BIND` | `127.0.0.1` | who may reach the server; `0.0.0.0` serves a room (set a teacher PIN then) |
+| `KOYAL_ONNX_REPO` | (none) | where `fetch_models.py` downloads Koyal's ONNX files from (`tools/upload_koyal_onnx.py`) |
 | `ASR_DEVICE` | `auto` | `auto` = GPU if usable, else CPU |
 | `ASR_THREADS` | `8` | CPU threads for recognition |

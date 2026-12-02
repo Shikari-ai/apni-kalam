@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Own-voice recordings · Apni Kalam</title>
+<style>
+  :root { --bg: #0f1226; --ink: #f4efe4; --soft: #b9b4c9; --accent: #f2a60c; --ok: #7bd389; --bad: #ff8a80; }
+  @media (prefers-color-scheme: light) { :root { --bg: #f7f3ea; --ink: #1d1b2e; --soft: #5b5770; --accent: #a8650a; --ok: #1f7a35; --bad: #b3261e; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 18px/1.5 system-ui, sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 24px 16px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .soft { color: var(--soft); }
+  .card { margin: 24px 0; padding: 28px 24px; border: 2px solid var(--soft); border-radius: 14px; }
+  .card.rec { border-color: var(--bad); }
+  .meta { font-size: 15px; color: var(--soft); }
+  .say { font-size: 30px; line-height: 1.4; margin: 12px 0 0; }
+  .state { margin-top: 16px; font-weight: 700; }
+  .rec .state { color: var(--bad); }
+  .done .state { color: var(--ok); }
+  button { font: inherit; padding: 8px 16px; border-radius: 10px; border: 2px solid var(--soft); background: transparent; color: var(--ink); cursor: pointer; }
+  kbd { border: 1px solid var(--soft); border-radius: 6px; padding: 1px 7px; font: 15px ui-monospace, monospace; }
+  ol { color: var(--soft); font-size: 15px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Own-voice recordings</h1>
+  <p class="soft">Read each sentence the way a student would answer. Laptop mic, normal room, no headset (or the headset you will use).
+    Every recording is saved as a WAV in your Downloads folder; then run <code>python tools/collect_own_voice.py</code>.</p>
+  <ol>
+    <li>Hold <kbd>Space</kbd>, read the sentence, let go.</li>
+    <li>Wrong? Press <kbd>R</kbd> to record that sentence again (the newer file wins).</li>
+    <li><kbd>←</kbd> / <kbd>→</kbd> move between sentences.</li>
+  </ol>
+  <div class="card" id="card" aria-live="polite">
+    <div class="meta" id="meta">Loading…</div>
+    <p class="say" id="say"></p>
+    <div class="state" id="state">Allow the microphone, then hold Space.</div>
+  </div>
+  <p class="soft" id="progress"></p>
+</main>
+<script type="module" src="record.js"></script>
+</body>
+</html>

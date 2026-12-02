@@ -57,10 +57,38 @@ function localPapers() {
 function setLocalPapers(list) {
   try { localStorage.setItem(LOCAL_KEY, JSON.stringify(list)); return true; } catch { return false; }
 }
-async function api(method, url, body) {
-  const r = await fetch(url, {
-    method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined,
-  });
+// Teacher PIN… (server/access.py): once set, papers can only be changed, and past exams only read,
+// with it. 4 to 12 digits. Changing it needs the old one.
+async function setTeacherPin() {
+  const note = $('list-note');
+  let st;
+  try { st = await (await fetch('/api/teacher', { cache: 'no-store' })).json(); } catch { note.textContent = 'The teacher PIN needs the Apni Kalam server.'; return; }
+  if (st.from_env) { note.textContent = 'The PIN is fixed on this laptop (KALAM_TEACHER_PIN) and cannot be changed here.'; return; }
+  const old = st.pin_set ? (window.prompt('Current teacher PIN:') || '').trim() : '';
+  if (st.pin_set && !old) return;
+  const pin = (window.prompt(`${st.pin_set ? 'New' : 'Set a'} teacher PIN (4 to 12 digits). It protects papers and past exams on this laptop:`) || '').trim();
+  if (!pin) return;
+  if (!/^\d{4,12}$/.test(pin)) { note.textContent = 'The PIN must be 4 to 12 digits.'; return; }
+  if ((window.prompt('Type the new PIN again:') || '').trim() !== pin) { note.textContent = 'The two PINs were not the same. Nothing changed.'; return; }
+  const r = await fetch('/api/teacher/pin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin, old }) });
+  const j = await r.json().catch(() => ({}));
+  if (r.ok) { rememberPin(pin); note.textContent = 'Teacher PIN saved. Papers and past exams now need it.'; return; }
+  note.textContent = { wrong_pin: 'The current PIN was wrong. Nothing changed.', locked: 'Too many wrong PINs: wait a minute.',
+    bad_pin: 'The PIN must be 4 to 12 digits.' }[j.error] || `The PIN was not saved (${j.error || r.status}).`;
+}
+
+// The teacher PIN (server/access.py): asked when the server needs it, kept for this tab only.
+function teacherPin() { try { return sessionStorage.getItem('kalam.pin') || ''; } catch { return ''; } }
+function rememberPin(p) { try { if (p) sessionStorage.setItem('kalam.pin', p); else sessionStorage.removeItem('kalam.pin'); } catch { /* memory only */ } }
+
+async function api(method, url, body, retry = true) {
+  const headers = body ? { 'Content-Type': 'application/json' } : {};
+  if (teacherPin()) headers['X-Kalam-Pin'] = teacherPin();
+  const r = await fetch(url, { method, headers, body: body ? JSON.stringify(body) : undefined });
+  if (r.status === 403 && retry) {        // a teacher PIN is set on this laptop: ask, then try once more
+    const p = (window.prompt('Changing papers needs the teacher PIN.\nTeacher PIN:') || '').trim();
+    if (p) { rememberPin(p); return api(method, url, body, false); }
+  }
   let data = null;
   try { data = await r.json(); } catch { /* not JSON: a static host */ }
   if (!r.ok || !data || data.error) {
@@ -928,6 +956,7 @@ function init() {
   setButtons();
   renumber();
   refreshList();
+  $('pin-btn')?.addEventListener('click', setTeacherPin);
   // a debug hook for the virtual-student tests and tools/shoot.py
   globalThis.kalamTeacher = {
     collect, splitPaste, save, newPaper, listenAll, stopListening,

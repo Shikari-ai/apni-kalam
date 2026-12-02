@@ -17,8 +17,11 @@ from __future__ import annotations
 
 import logging
 import os
+import sys
 import tempfile
 import wave
+
+from pathlib import Path
 
 import numpy as np
 
@@ -38,6 +41,8 @@ CUDA_FAILS_MAX = 3
 _backend: str | None = None
 _device = "cpu"
 _precision: str | None = None
+_worker = None         # Koyal in its own process (server/koyal_worker.py), when use_worker()
+_worker_lock = None
 
 
 def enabled(name: str | None) -> bool:
@@ -45,7 +50,73 @@ def enabled(name: str | None) -> bool:
 
 
 def loaded() -> bool:
-    return _model is not None or _rec is not None
+    return _model is not None or _rec is not None or _worker is not None
+
+
+def use_worker(prefer_cuda: bool) -> bool:
+    """KOYAL_WORKER = auto (default: Linux, sherpa on an NVIDIA GPU) | 1 | 0. On Linux sherpa's
+    CUDA onnxruntime and Piper's onnxruntime cannot share a process (server/koyal_worker.py)."""
+    v = os.environ.get("KOYAL_WORKER", "auto").strip().lower()
+    if v in ("0", "no", "off", "false"):
+        return False
+    if v in ("1", "yes", "on", "true"):
+        return choose_backend() == "sherpa"
+    return sys.platform != "win32" and prefer_cuda and choose_backend() == "sherpa"
+
+
+def _start_worker(prefer_cuda: bool) -> str:
+    """Start server/koyal_worker.py and wait for its READY line. Returns its device."""
+    global _worker, _worker_lock, _backend, _device, _precision
+    import subprocess
+    import threading
+
+    env = dict(os.environ, KOYAL_WORKER="0", KOYAL_WORKER_DEVICE="cuda" if prefer_cuda else "cpu")
+    proc = subprocess.Popen([sys.executable, "-m", "server.koyal_worker"], stdin=subprocess.PIPE,
+                            stdout=subprocess.PIPE, cwd=str(Path(__file__).resolve().parents[1]), env=env)
+    line = proc.stdout.readline().decode("ascii", "replace").split()
+    if len(line) < 2 or line[0] != "READY":
+        proc.kill()
+        raise RuntimeError("the Koyal worker did not start")
+    _worker, _worker_lock = proc, threading.Lock()
+    _backend, _device = "sherpa", line[1]
+    _precision = line[2] if len(line) > 2 and line[2] != "-" else None
+    log.info("Koyal runs in its own process (pid %s) on %s", proc.pid, _device)
+    return _device
+
+
+def _hear_worker(speech: np.ndarray) -> str:
+    """One answer through the worker. If it died, one fresh worker tries; then the CPU, here."""
+    import struct
+
+    global _worker
+    data = np.ascontiguousarray(speech, dtype="<f4").tobytes()
+    for attempt in range(2):
+        try:
+            with _worker_lock:
+                _worker.stdin.write(struct.pack("<I", len(data)) + data)
+                _worker.stdin.flush()
+                head = _worker.stdout.read(4)
+                if len(head) < 4:
+                    raise EOFError("the Koyal worker ended")
+                n = struct.unpack("<I", head)[0]
+                return _worker.stdout.read(n).decode("utf-8")
+        except (OSError, EOFError, ValueError) as exc:
+            log.warning("Koyal worker failed (%s)%s", exc, "; starting a fresh one" if attempt == 0 else "")
+            try:
+                _worker.kill()
+            except Exception:
+                pass
+            _worker = None
+            if attempt == 0:
+                try:
+                    _start_worker(_device == "cuda")
+                    continue
+                except Exception as exc2:
+                    log.warning("Koyal worker could not restart (%s)", exc2)
+            break
+    log.warning("Koyal: the worker is gone; Koyal runs here on the CPU")
+    _load_sherpa(False)
+    return _hear_sherpa(speech)
 
 
 def device() -> str:
@@ -85,6 +156,12 @@ def load(prefer_cuda: bool = True) -> str:
     if loaded():
         return _device
     if choose_backend() == "sherpa":
+        if use_worker(prefer_cuda):
+            try:
+                return _start_worker(prefer_cuda)
+            except Exception as exc:
+                log.warning("Koyal worker failed to start (%s); Koyal runs here on the CPU", exc)
+                prefer_cuda = False         # never sherpa CUDA beside Piper in one Linux process
         try:
             return _load_sherpa(prefer_cuda)
         except Exception as exc:
@@ -250,7 +327,9 @@ def hear(speech: np.ndarray) -> dict:
     No word times: the timing guards keep a segment they cannot time. Koyal writes nothing
     on silence in published checks, and the quiet-clip check has already run.
     """
-    if _rec is not None:
+    if _worker is not None:
+        text = _hear_worker(speech)
+    elif _rec is not None:
         text = _hear_sherpa(speech)
     elif _model is not None:
         text = _hear_nemo(speech)

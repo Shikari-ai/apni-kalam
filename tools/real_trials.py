@@ -8,16 +8,21 @@ per line)". Everything else comes from the exam's own log:
   - seconds from her sentence to Kalam's read-back (speech-to-text time)
   - exam length
 
-usage: python tools/real_trials.py [--base http://localhost:8790] [--since 2026-11-30] [--md]
+usage: python tools/real_trials.py [--base http://localhost:8790] [--since 2026-11-30] [--md] [--pin 1234]
+(--pin, or KALAM_TEACHER_PIN: the teacher PIN, when one is set on this laptop; server/access.py)
 """
 import argparse
 import json
+import os
 import statistics
 import urllib.request
 
+PIN = os.environ.get("KALAM_TEACHER_PIN", "")
+
 
 def get(base, path):
-    with urllib.request.urlopen(base + path, timeout=30) as r:
+    req = urllib.request.Request(base + path, headers={"X-Kalam-Pin": PIN} if PIN else {})
+    with urllib.request.urlopen(req, timeout=30) as r:
         return json.load(r)
 
 
@@ -51,7 +56,10 @@ def main():
     ap.add_argument("--base", default="http://localhost:8790")
     ap.add_argument("--since", default="", help="only sessions whose id starts at or after this date (YYYYMMDD)")
     ap.add_argument("--md", action="store_true", help="print a Markdown table for the README")
+    ap.add_argument("--pin", default="", help="the teacher PIN, if one is set")
     a = ap.parse_args()
+    global PIN
+    PIN = a.pin or PIN
     since = a.since.replace("-", "")
     rows = [trial(a.base, x["id"]) for x in get(a.base, "/api/sessions") if not since or x["id"][:8] >= since]
     if a.md:

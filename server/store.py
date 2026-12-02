@@ -26,6 +26,8 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .access import key_matches, new_key
+
 GENESIS = "0" * 64
 SAFE_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")   # session and clip ids (no path tricks)
 CLIP_KINDS = ("answer", "reply", "command", "practice")
@@ -139,9 +141,23 @@ class Store:
         }
         d = self.sessions / sid
         (d / "clips").mkdir(parents=True)
+        # The exam key (server/access.py): only its SHA-256 is kept, outside the record and the log.
+        key, key_sha = new_key()
+        _write_atomic(d / "key.sha256", key_sha.encode("ascii"))
         _write_atomic(d / "session.json", json.dumps(session, ensure_ascii=False, indent=1).encode("utf-8"))
         self.append_event(sid, "session", session)   # binds the record into the chain
-        return session
+        return {**session, "key": key}               # the key goes to the exam's tab, once
+
+    def check_key(self, sid: str, key: str | None) -> bool:
+        """Is `key` this exam's key? (An exam made before keys existed has none: False.)"""
+        d = self._dir(sid)
+        if d is None:
+            return False
+        try:
+            stored = (d / "key.sha256").read_text("ascii")
+        except OSError:
+            return False
+        return key_matches(stored, key)
 
     def name_from_voice(self, sid: str, name) -> bool:
         """Student mode: the name she said (and confirmed) in practice goes on her answer book,

@@ -124,8 +124,9 @@ def utterances_of(sc: dict) -> list[dict]:
                     add(part, "answer", st)
             else:
                 add(st.get("text"), "answer", st)
-        elif do in ("command", "finish"):
+        elif do in ("command", "finish", "ctrl"):
             add(st.get("text"), "command", st, st.get("expect"))
+            add(st.get("before"), "answer", st)          # ctrl: her unsent words before the command
             for a in st.get("alts", []):
                 if isinstance(a, dict):
                     add(a.get("text"), "command", {**st, **a}, st.get("expect"))

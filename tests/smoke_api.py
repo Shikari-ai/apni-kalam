@@ -37,10 +37,15 @@ def check(ok: bool, what: str, detail: str = "") -> bool:
     return ok
 
 
+HEADERS: dict[str, str] = {}   # the exam key once a session exists (server/access.py)
+
+
 def request(method: str, path: str, body: bytes | None = None, ctype: str | None = None, timeout=120):
     req = urllib.request.Request(BASE + path, data=body, method=method)
     if ctype:
         req.add_header("Content-Type", ctype)
+    for k, v in HEADERS.items():
+        req.add_header(k, v)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return r.status, r.headers, r.read()
@@ -153,8 +158,12 @@ def main() -> int:
     # 6. session, clip, events, hash chain
     status, sess = post_json("/api/sessions", {"student": "स्मोक टेस्ट", "paper_id": "science-hi",
                                                "minutes": 60, "extra": 20, "lang": "hi"})
-    check(status == 200 and "id" in sess, "session created", sess.get("id", ""))
+    check(status == 200 and "id" in sess and sess.get("key"), "session created, with its exam key", sess.get("id", ""))
     sid = sess["id"]
+    # without the key nobody may write to the exam (server/access.py)
+    status, _h, _raw = request("POST", f"/api/sessions/{sid}/events", b'{"type":"line_saved","data":{}}', "application/json")
+    check(status == 403, "no key: a line cannot be added", str(status))
+    HEADERS["X-Kalam-Key"] = sess["key"]
     status, _h, raw = request("POST", f"/api/sessions/{sid}/clips?kind=answer", clip16, "audio/wav")
     clip = json.loads(raw)
     check(status == 200 and clip.get("sha256") == hashlib.sha256(clip16).hexdigest(),

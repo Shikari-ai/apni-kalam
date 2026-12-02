@@ -190,11 +190,14 @@
   // ---- <audio> playback (answer sheet click-to-hear) --------------------------------
   HTMLMediaElement.prototype.play = function (...a) {
     const el = this;
-    const src = el.currentSrc || el.src;
+    // the app labels a recording it plays from memory (blob: URL, fetched with the exam key) with
+    // its real address in data-src (2 Dec): that is the clip it is
+    const name = () => (el.dataset && el.dataset.src) || el.currentSrc || el.src;
+    const src = name();
     rec('media_play', { src });
-    el.addEventListener('playing', () => rec('media_playing', { src: el.currentSrc || el.src, dur: el.duration }), { once: true });
-    el.addEventListener('ended', () => rec('media_ended', { src: el.currentSrc || el.src }), { once: true });
-    el.addEventListener('error', () => rec('media_error', { src: el.currentSrc || el.src, code: el.error && el.error.code }), { once: true });
+    el.addEventListener('playing', () => rec('media_playing', { src: name(), dur: el.duration }), { once: true });
+    el.addEventListener('ended', () => rec('media_ended', { src: name() }), { once: true });
+    el.addEventListener('error', () => rec('media_error', { src: name(), code: el.error && el.error.code }), { once: true });
     return origPlay.apply(this, a);
   };
 

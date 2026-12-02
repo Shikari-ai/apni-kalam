@@ -31,9 +31,19 @@ const LANGS = {
 };
 
 // ------------------------------------------------------------------------------------------- data
-async function getJSON(url) {
-  const r = await fetch(url, { cache: 'no-store', headers: { Accept: 'application/json' } });
-  if (!r.ok) { const e = new Error(`HTTP ${r.status}`); e.status = r.status; throw e; }
+// The teacher PIN (server/access.py), shared with the exam page for this tab (sessionStorage).
+function pin() { try { return sessionStorage.getItem('kalam.pin') || ''; } catch { return ''; } }
+function askPin() {
+  const p = (window.prompt('Answer sheets are for the teacher.\nTeacher PIN:') || '').trim();
+  try { if (p) sessionStorage.setItem('kalam.pin', p); } catch { /* memory only */ }
+  return p;
+}
+async function getJSON(url, retry = true) {
+  const headers = { Accept: 'application/json' };
+  if (pin()) headers['X-Kalam-Pin'] = pin();
+  const r = await fetch(url, { cache: 'no-store', headers });
+  if (r.status === 403 && retry && askPin()) return getJSON(url, false);   // a teacher PIN is set
+  if (!r.ok) { const e = new Error(`HTTP ${r.status}${r.status === 403 ? ' (teacher PIN needed)' : ''}`); e.status = r.status; throw e; }
   const type = r.headers.get('content-type') || '';
   if (!type.includes('json')) throw new Error('not JSON (no Apni Kalam server here)');
   return r.json();

@@ -62,3 +62,17 @@ Supersedes the gesture part of docs/ONE_KEY_SPEC.md. Everything not changed here
 - e2e (virtual student): new scenarios l_double_tap_review (answer part, double tap, hear review, tap, continue,
   hold) and m_forget_to_send (answer, then stay silent: app reminds at 8 s and auto-sends at 15 s, she replies
   "sahi hai"); existing 12 scenarios must still pass.
+
+## Ctrl = a command (the builder's idea, 2026-12-02)
+- **Hold Ctrl, say the command, let go.** A short low beep says "speak"; the clip is recorded apart from her sentence
+  (web/audio.js startCommand / endCommand) and heard with the command vocabulary. "Kalam" is optional ("अगला सवाल").
+  It is never written into her answer. A tap under 300 ms does nothing; while Ctrl is held, other keys do nothing
+  (Ctrl+R cannot reload the exam). The badge shows "कमांड बोलिए / Say the command".
+- Not a command ("2 गुना 3 कितना होता है"): said back, nothing written. Nothing heard: "कमांड सुनाई नहीं दी".
+- Misheard ("अगला सवाल" -> "अबला सवाल"): Kalam's command phrases are scored against the clip and she is asked
+  "did you say ...?" before anything moves.
+- Her unsent sentence stays as it is. Info commands (time, help, where, read...) answer and she goes on; a command
+  that would leave the sentence behind (next, previous, go to, skip, delete, finish) says "send what you said first".
+- While a line waits for "sahi hai", info commands are answered and "सही है" said with Ctrl is still a yes.
+- Spoken "Kalam, ..." commands work as before (Automatic mode has no keys).
+- e2e: v_ctrl_commands (next, time, a question to Kalam, next with unsent words).

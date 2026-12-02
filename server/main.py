@@ -37,6 +37,7 @@ from pydantic import BaseModel, Field
 
 from . import asr, tts
 from .papers import MAX_QUESTIONS, PaperError, Papers
+from .access import Access
 from .store import CLIP_KINDS, SERVER_TYPES, Store
 
 VERSION = "0.1.0"
@@ -57,6 +58,24 @@ logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),
 log = logging.getLogger("kalam")
 store = Store(DATA_DIR)
 papers_store = Papers(WEB / "papers", DATA_DIR)
+access = Access(DATA_DIR)        # the exam key and the optional teacher PIN (server/access.py)
+
+
+def exam_key(request: Request) -> str:
+    """The exam key (X-Kalam-Key header). Never in the URL: URLs end up in access logs."""
+    return request.headers.get("x-kalam-key") or ""
+
+
+def teacher_pin(request: Request) -> str:
+    return request.headers.get("x-kalam-pin") or ""
+
+
+def teacher_ok(request: Request) -> bool:
+    return access.teacher_ok(teacher_pin(request))
+
+
+def denied() -> JSONResponse:
+    return error("teacher_pin_needed", 403, locked=access.locked())
 
 
 @asynccontextmanager
@@ -148,8 +167,10 @@ async def stt(request: Request, lang: str = "hi", mode: str = "answer",
         if mode == "fix":
             if not (line or "").strip():                 # the line being read back, as plain text
                 return error("bad_line", 400)
-            # her original recording of that line (already on this laptop), scored too
-            path = store.clip_path(session or "", clip or "") if session and clip else None
+            # her original recording of that line (already on this laptop), scored too: only for the
+            # exam's own tab (its key), never someone else reaching into another exam's recordings
+            own = bool(session and clip and store.check_key(session, exam_key(request)))
+            path = store.clip_path(session or "", clip or "") if own else None
             orig = path.read_bytes() if path else None
         return await run_in_threadpool(asr.transcribe, body, lang, mode, prompt, echo, codes,
                                        bool(math), ear, bool(math_prompt), mprompt, cands, (line or "")[:2000], orig,
@@ -219,6 +240,8 @@ async def _paper_body(request: Request):
 
 @app.post("/api/papers")
 async def create_paper(request: Request):
+    if not teacher_ok(request):
+        return denied()
     body, bad = await _paper_body(request)
     if bad:
         return bad
@@ -232,6 +255,8 @@ async def create_paper(request: Request):
 
 @app.put("/api/papers/{pid}")
 async def update_paper(pid: str, request: Request):
+    if not teacher_ok(request):
+        return denied()
     body, bad = await _paper_body(request)
     if bad:
         return bad
@@ -245,7 +270,9 @@ async def update_paper(pid: str, request: Request):
 
 
 @app.delete("/api/papers/{pid}")
-def delete_paper(pid: str):
+def delete_paper(pid: str, request: Request):
+    if not teacher_ok(request):
+        return denied()
     try:
         papers_store.delete(pid)
     except (KeyError, PaperError):
@@ -279,18 +306,47 @@ def create_session(body: SessionIn):
     paper = next((p for p in load_papers() if p["id"] == body.paper_id), None)
     session = store.create_session(body.student.strip(), body.paper_id, body.minutes,
                                    body.extra, body.lang, paper, roll=body.roll.strip())
-    return {"id": session["id"]}
+    # The key lets this exam's tab (and only it) write to the exam and read it back.
+    return {"id": session["id"], "key": session["key"]}
 
 
 @app.get("/api/sessions")
-def list_sessions():
+def list_sessions(request: Request):
+    if not teacher_ok(request):
+        return denied()
     return store.list_sessions()
 
 
 @app.get("/api/sessions/{sid}")
-def get_session(sid: str):
+def get_session(sid: str, request: Request):
+    if not (store.check_key(sid, exam_key(request)) or teacher_ok(request)):
+        return denied()
     summary = store.summary(sid)
     return summary if summary is not None else error("no_session", 404)
+
+
+# ---- the teacher PIN (server/access.py) ------------------------------------------
+
+class PinIn(BaseModel):
+    pin: str = Field("", max_length=32)
+    old: str = Field("", max_length=32)
+
+
+@app.get("/api/teacher")
+def teacher_state(request: Request):
+    """Is a PIN set, and is the one sent (X-Kalam-Pin) right? Never says what it is."""
+    sent = teacher_pin(request)
+    return {"pin_set": access.pin_set(), "from_env": access.from_env(),
+            "ok": access.teacher_ok(sent) if (sent or not access.pin_set()) else False, "locked": access.locked()}
+
+
+@app.post("/api/teacher/pin")
+def set_teacher_pin(body: PinIn):
+    bad = access.set_pin(body.pin, body.old)
+    if bad:
+        return error(bad, 403 if bad in ("wrong_pin", "locked", "pin_from_env") else 400)
+    log.info("Teacher PIN set")
+    return {"pin_set": True}
 
 
 @app.post("/api/sessions/{sid}/clips")
@@ -299,6 +355,8 @@ async def add_clip(sid: str, request: Request, kind: str = "answer"):
         return error("bad_kind", 400, detail=f"kind must be one of {CLIP_KINDS}")
     if not store.exists(sid):
         return error("no_session", 404)
+    if not store.check_key(sid, exam_key(request)):
+        return error("bad_key", 403)
     body = await read_body(request, MAX_AUDIO_BYTES)
     if body is None:
         return error("too_large", 413)
@@ -309,7 +367,9 @@ async def add_clip(sid: str, request: Request, kind: str = "answer"):
 
 
 @app.get("/api/sessions/{sid}/clips/{clip_id}")
-def get_clip(sid: str, clip_id: str):
+def get_clip(sid: str, clip_id: str, request: Request):
+    if not (store.check_key(sid, exam_key(request)) or teacher_ok(request)):
+        return denied()
     path = store.clip_path(sid, clip_id)
     if path is None:
         return error("no_clip", 404)
@@ -320,6 +380,8 @@ def get_clip(sid: str, clip_id: str):
 async def add_event(sid: str, request: Request):
     if not store.exists(sid):
         return error("no_session", 404)
+    if not store.check_key(sid, exam_key(request)):
+        return error("bad_key", 403)
     raw = await read_body(request, MAX_EVENT_BYTES)
     if raw is None:
         return error("too_large", 413)

@@ -377,6 +377,7 @@ export const BEEPS = Object.freeze({
     { at: 0, dur: 0.08, f0: 880, type: 'sine', gain: 0.3 },
     { at: 0.1, dur: 0.18, f0: 1320, type: 'sine', gain: 0.3 },
   ],
+  command: [{ at: 0, dur: 0.07, f0: 520, type: 'sine', gain: 0.2 }], // Ctrl down: "say the command"
 });
 
 /** The tones of a beep kind, with f1 filled in (empty list for an unknown kind). */
@@ -757,6 +758,9 @@ export function createAudio(options = {}) {
   let turnSeq = 0; // bumps with every new sentence, so a mark from an old one is never applied
   let quietSamples = 0; // her quiet in this sentence since her last real speech (see 'silence')
 
+  // ---- Ctrl held: a command, recorded apart from her sentence (startCommand / endCommand)
+  let cmdRec = null; // {chunks, n, from, startedAt, peakDb} while Ctrl is down
+
   const now = () => performance.now();
 
   // ---- echo gate
@@ -800,6 +804,17 @@ export function createAudio(options = {}) {
   }
 
   function handleFrame(f) {
+    if (cmdRec) {
+      // Ctrl is held: these frames are her command. They never go into her sentence or the VAD
+      // (no segment, no utterance, no answer). Kalam's voice (cut short at the press) and its echo
+      // tail are left out; the start cue is too (see startCommand).
+      if (!current && now() >= Math.max(gateUntil, cmdRec.from)) {
+        cmdRec.chunks.push(f);
+        cmdRec.n += f.length;
+        cmdRec.peakDb = Math.max(cmdRec.peakDb, frameDb(f));
+      }
+      return;
+    }
     const gated = isGated();
     // Key mode: every un-gated frame while recording goes into the sentence, speech or not.
     const kept = !!turn && turnLive && !gated && turn.append(f);
@@ -1248,6 +1263,52 @@ export function createAudio(options = {}) {
     return had;
   }
 
+  /**
+   * Ctrl down (app.js): record her command apart from her sentence until endCommand(). The open
+   * sentence keeps what it holds and records nothing meanwhile. A short cue plays outside the
+   * echo gate (it gates nothing); the first 100 ms + the output latency are not recorded, so the
+   * cue is not in the clip (she starts speaking after she hears it). Returns false if already on.
+   */
+  function startCommand() {
+    if (cmdRec) return false;
+    if (turn && turnLive) closeSegment();
+    cmdRec = { chunks: [], n: 0, from: now() + 100 + latencyMs(), startedAt: Date.now(), peakDb: -140 };
+    ensureContext().then(() => playPlan(beepPlan('command'), { stopped: false })).catch(() => {});
+    return true;
+  }
+
+  /** Ctrl up: the command clip ({wav, samples, ms, reason:'command', ...}), also emitted as 'command'. */
+  function endCommand() {
+    const r = cmdRec;
+    cmdRec = null;
+    if (!r) return null;
+    const samples = new Float32Array(r.n);
+    let at = 0;
+    for (const c of r.chunks) { samples.set(c, at); at += c.length; }
+    const clip = {
+      wav: encodeWav(samples, SAMPLE_RATE),
+      samples,
+      sampleRate: SAMPLE_RATE,
+      ms: Math.round((samples.length / SAMPLE_RATE) * 1000),
+      reason: 'command',
+      mode: 'command',
+      floorDb: Math.round(vad.floorDb * 10) / 10,
+      peakDb: Math.round(r.peakDb * 10) / 10,
+      startedAt: r.startedAt,
+      endedAt: Date.now(),
+    };
+    if (turn) segOpen = null;      // her sentence goes on from here
+    emit('command', clip);
+    return clip;
+  }
+
+  /** Ctrl released outside the page, or a key tap: drop the command recording. */
+  function cancelCommand() {
+    const had = !!cmdRec;
+    cmdRec = null;
+    return had;
+  }
+
   /** Push-to-talk: start capturing now, whatever the level (ends with endNow()). */
   function startNow(o) {
     if (o) listenOpts = o;
@@ -1481,6 +1542,7 @@ export function createAudio(options = {}) {
   return {
     init, unlock, calibrate, listen, mute, startNow, endNow, feed,
     pauseTurn, resumeTurn, sendTurn, dropSegment, discardTurn, holdTone, markTurn,
+    startCommand, endCommand, cancelCommand,
     playWav, beep, startTicking, stopTicking, stopPlayback, hold, enqueue, setVolume, close, setInput, setOutput,
     on, encodeWav,
     vad,
@@ -1490,7 +1552,7 @@ export function createAudio(options = {}) {
         micLabel: mic ? mic.info.label : '', micDeviceId: mic ? mic.info.deviceId : '', micGroupId: mic ? mic.info.groupId : '',
         inputId, outputId,
         armed: vad.armed, mode: vad.mode, speaking: vad.speaking, gated: isGated(), playing: !!current,
-        queued: queue.length, floorDb: vad.floorDb, noisy: vad.noisy, micOpen,
+        queued: queue.length, floorDb: vad.floorDb, noisy: vad.noisy, micOpen, commanding: !!cmdRec,
         // key mode: the open sentence, or null
         turn: turn ? {
           paused: turn.paused, live: turnLive, ms: Math.round(turn.ms), heard: turnHeard(), segments: turn.segments, full: turn.full,

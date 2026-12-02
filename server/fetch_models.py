@@ -348,18 +348,63 @@ def ensure_lexicon(allow_download=True):
     return ok
 
 
+# ---- Koyal Hindi 120M on ONNX: the Hindi answer ear (server/koyal_sherpa.py) ----------------
+# Made by tools/export_koyal_onnx.py from adalat-ai/koyal-hi-120m-1.0 (CC-BY-4.0; a gated repo, so
+# a build cannot fetch the original). Hosted, with credit, wherever KOYAL_ONNX_REPO points
+# (tools/upload_koyal_onnx.py puts it there); every file is checked against the SHA-256 below,
+# whoever hosts it. Without the files Hindi answers use the Whisper path (server/asr.py).
+KOYAL_DIR = MODELS / "koyal-hi-120m-onnx"
+KOYAL_URL = "https://huggingface.co/{repo}/resolve/{rev}/{file}"
+KOYAL_FILES = {  # file: (size in bytes, sha256); the int8 set runs on any CPU, fp32 on an NVIDIA GPU
+    "tokens.txt": (6038, "2b079c26dfcb4e9246f9703f1f16aff11b1abd2950d28ca1d9af5a1cd79d6e54"),
+    "encoder.int8.onnx": (137421310, "1cd942108028f6aceaa9ca7094a2243faa3fd99f9657997663dd8cbec8419d07"),
+    "decoder.int8.onnx": (3628184, "b66e622b81480a43a5ddea3ecdd1a2337154342efee216dfcc0d18de91cb4fa2"),
+    "joiner.int8.onnx": (1081672, "3430efd0c87f38d80e35675f3eb5345c8ebfda7f9a71dd10712fac371d189909"),
+}
+KOYAL_GPU_FILES = {
+    "encoder.onnx": (481422225, "140d6fb76b795d99c1bfa5f0a4ba1efcfa6eeed8ad6757444ae30b3a97ae0246"),
+    "decoder.onnx": (14442365, "21c11d2512a8f35d82123e4050a0623de4cc4100c3486b0a02129393b2d1a495"),
+    "joiner.onnx": (4284085, "4ab54149f1273215ecf824b47d1df264f5d071c5c8a4face637978ce3773ee08"),
+    "cuda.config": (64, "2043d002306e39d529bf0bedb8b1d112c4bb7d6f0458bdbcc4eaf962f550c989"),
+}
+
+
+def ensure_koyal(allow_download=True):
+    files = dict(KOYAL_FILES, **(KOYAL_GPU_FILES if os.environ.get("GPU", "0") == "1" else {}))
+    missing = [n for n, (size, sha) in files.items() if not file_ok(KOYAL_DIR / n, size, sha)]
+    if not missing:
+        return True
+    repo = os.environ.get("KOYAL_ONNX_REPO", "").strip()
+    if not repo or not allow_download:
+        log(f"koyal: {len(missing)} file(s) not here and no KOYAL_ONNX_REPO: Hindi answers use Whisper")
+        return "not hosted yet (Hindi answers use Whisper)"
+    rev = os.environ.get("KOYAL_ONNX_REV", "main").strip() or "main"
+    KOYAL_DIR.mkdir(parents=True, exist_ok=True)
+    ok = True
+    for name in missing:
+        size, sha = files[name]
+        try:
+            if not download(KOYAL_URL.format(repo=repo, rev=rev, file=name), KOYAL_DIR / name, size, sha):
+                ok = False
+        except Exception as e:
+            log(f"koyal: {name} failed: {e}")
+            ok = False
+    return ok
+
+
 def main():
     verify_only = "--verify" in sys.argv[1:]
     log(f"models dir {MODELS}" + (" (verify only)" if verify_only else ""))
     results = {}
     for label, step in (("asr", ensure_whisper), ("asr_answers", ensure_turbo), ("asr_hindi", ensure_hindi),
-                        ("tts", ensure_piper), ("lexicon", ensure_lexicon)):
+                        ("koyal", ensure_koyal), ("tts", ensure_piper), ("lexicon", ensure_lexicon)):
         try:
             results[label] = step(allow_download=not verify_only)
         except Exception as e:  # never let one step stop the other, or the build
             log(f"{label}: unexpected error: {e}")
             results[label] = False
-    word = lambda ok: "skipped (CPU build)" if ok == "skipped" else "ready" if ok else "MISSING"
+    word = lambda ok: ("skipped (CPU build)" if ok == "skipped" else ok if isinstance(ok, str)
+                       else "ready" if ok else "MISSING")
     log("summary: " + ", ".join(f"{k} {word(ok)}" for k, ok in results.items()))
     return 1 if verify_only and not all(results.values()) else 0
 

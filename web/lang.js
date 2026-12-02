@@ -45,7 +45,7 @@ export const LINES = Object.freeze({
     practice_say_name: 'बीप के बाद अपना नाम बोलिए।{send}',
     practice_name_retry: 'ठीक है। दोबारा अपना नाम बोलिए।{send}',
     practice_good: 'बहुत बढ़िया।',
-    practice_try_command: 'अब एक कमांड आज़माइए। बोलिए: कलम, मदद।{send}', // "Kalam, madad"
+    practice_try_command: 'अब एक कमांड आज़माइए। कंट्रोल बटन दबाकर रखिए, बोलिए मदद, फिर छोड़िए। या बोलिए: कलम, मदद।{send}', // "Kalam, madad"
     practice_say_command: 'बीप के बाद बोलिए: कलम, मदद।{send}',
     practice_command_retry: 'पहले कलम बोलिए, फिर मदद। जैसे: कलम, मदद।{send}',
     practice_cmd_good: 'बहुत बढ़िया, कमांड चल गया।',
@@ -59,6 +59,10 @@ export const LINES = Object.freeze({
     saved_hint: 'लिख लिया। और बोलना है तो बोलिए। अगले सवाल के लिए बोलिए: कलम, अगला सवाल।',
     saved_hint_last: 'लिख लिया। और बोलना है तो बोलिए। एग्ज़ाम ख़त्म करने के लिए बोलिए: कलम, एग्ज़ाम ख़त्म।',
     nav_send_first: 'पहले जो बोला है उसे भेजिए: स्पेस दबाकर रखिए। फिर तीर वाला बटन दबाइए।',
+    // Ctrl held = a command (2 Dec): said apart from her sentence, never written.
+    cmd_send_first: 'पहले जो बोला है उसे भेजिए: स्पेस दबाकर रखिए। फिर कमांड दीजिए।',
+    cmd_key_unheard: 'कमांड सुनाई नहीं दी। कंट्रोल बटन दबाकर रखिए, कमांड बोलिए, फिर छोड़िए।',
+    cmd_key_unknown: 'मैंने सुना: {text}। यह कोई कमांड नहीं है, कुछ नहीं लिखा। सारे कमांड: कलम, मदद।',
     volume_up: 'आवाज़ तेज़।',
     volume_down: 'आवाज़ धीमी।',
     volume_max: 'आवाज़ सबसे तेज़ है।',
@@ -101,7 +105,7 @@ export const LINES = Object.freeze({
     time_left_one_extra: 'एक मिनट बचा है, एक्स्ट्रा टाइम मिलाकर।',
     time_left_sec: '{n} सेकंड बचे हैं।',
     time_not_started: 'टाइमर अभी बंद है। एग्ज़ाम में {n} मिनट मिलेंगे।',
-    help: 'कमांड से पहले कलम बोलिए। लाइन सुनते समय एक शब्द बदलना हो तो बोलिए, भाव नहीं भाप। कमांड हैं: पढ़ के सुनाओ। लास्ट लाइन हटाओ। लाइन दो हटाओ। नया पैराग्राफ। अगला सवाल। पिछला सवाल। सवाल तीन। सवाल दोबारा। कितना टाइम बचा। कहाँ हूँ। फिर से बोलो। छोड़ दो। धीरे बोलो। तेज़ बोलो। इंग्लिश में। एग्ज़ाम ख़त्म।',
+    help: 'कमांड के लिए कंट्रोल बटन दबाकर रखिए, कमांड बोलिए, फिर छोड़िए। या कमांड से पहले कलम बोलिए। लाइन सुनते समय एक शब्द बदलना हो तो बोलिए, भाव नहीं भाप। कमांड हैं: पढ़ के सुनाओ। लास्ट लाइन हटाओ। लाइन दो हटाओ। नया पैराग्राफ। अगला सवाल। पिछला सवाल। सवाल तीन। सवाल दोबारा। कितना टाइम बचा। कहाँ हूँ। फिर से बोलो। छोड़ दो। धीरे बोलो। तेज़ बोलो। इंग्लिश में। एग्ज़ाम ख़त्म।',
     where: 'आप सवाल {n} पर हैं, {total} में से।',
     count_none: 'इस सवाल में अभी कुछ नहीं लिखा।',
     count_one: 'इस सवाल में एक लाइन लिखी है।',
@@ -181,7 +185,7 @@ export const LINES = Object.freeze({
     practice_say_name: 'After the beep, say your name.{send}',
     practice_name_retry: 'Okay. Say your name again.{send}',
     practice_good: 'Very good.',
-    practice_try_command: 'Now try a command. Say: Kalam, help.{send}',
+    practice_try_command: 'Now try a command. Hold Control, say help, then let go. Or say: Kalam, help.{send}',
     practice_say_command: 'After the beep, say: Kalam, help.{send}',
     practice_command_retry: 'Say Kalam first, then help. Like this: Kalam, help.{send}',
     practice_cmd_good: 'Very good, the command worked.',
@@ -193,6 +197,9 @@ export const LINES = Object.freeze({
     saved_hint: 'Written. Say more if you want. For the next question, say: Kalam, next question.',
     saved_hint_last: 'Written. Say more if you want. To finish, say: Kalam, finish exam.',
     nav_send_first: 'First send what you said: hold Space. Then press the arrow key.',
+    cmd_send_first: 'First send what you said: hold Space. Then give the command.',
+    cmd_key_unheard: 'I did not hear a command. Hold Control, say the command, then let go.',
+    cmd_key_unknown: 'I heard: {text}. That is not a command, nothing was written. All commands: Kalam, help.',
     volume_up: 'Louder.',
     volume_down: 'Softer.',
     volume_max: 'This is the loudest.',
@@ -230,7 +237,7 @@ export const LINES = Object.freeze({
     time_left_one_extra: 'One minute left, including extra time.',
     time_left_sec: '{n} seconds left.',
     time_not_started: 'The timer has not started. The exam will have {n} minutes.',
-    help: 'Say Kalam before a command. To change one word while a line is read back, say the wrong word, nahi, then the right word. The commands are: read answer. Delete last line. Delete line two. New paragraph. Next question. Previous question. Question three. Repeat question. How much time left. Where am I. Say again. Skip. Slower. Faster. Hindi mein. Finish exam.',
+    help: 'For a command, hold Control, say the command, then let go. Or say Kalam before a command. To change one word while a line is read back, say the wrong word, nahi, then the right word. The commands are: read answer. Delete last line. Delete line two. New paragraph. Next question. Previous question. Question three. Repeat question. How much time left. Where am I. Say again. Skip. Slower. Faster. Hindi mein. Finish exam.',
     where: 'You are on question {n} of {total}.',
     count_none: 'Nothing is written for this question yet.',
     count_one: 'This question has one line written.',
@@ -485,6 +492,7 @@ const WAKE = setOf(['kalam', 'qalam', 'calm', 'column', 'kalm', 'callum', 'क�
 const LEAD_FILLERS = setOf(['um', 'umm', 'uh', 'hmm', 'hm', 'ok', 'okay', 'oh', 'acha', 'achha', 'accha', 'अच्छा', 'हम्म', 'ओके', 'उम']);
 const MAX_COMMAND_WORDS = 6; // longer than this after "Kalam": not a command Kalam knows ('unknown')
 const SOUND_MAX_WORDS = 3;   // sound-alike command words count in phrases up to this long (see parseCommand)
+const LOOKALIKE_WAKE = /^[फपब][लर]म$/u;   // "कलम" as Koyal sometimes hears it: फलम फरम परम पलम बलम
 
 // ---------------------------------------------------------------------------
 // Sound skeleton: the consonants of a word as sound classes, vowels dropped, in
@@ -777,6 +785,14 @@ function turnCommandOf(rest) {
 export function parseCommand(text) {
   let words = tokens(text);
   if (words.length > 1 && LEAD_FILLERS.has(words[0]) && isWakeWord(words[1])) words = words.slice(1);
+  if (words.length > 1 && LOOKALIKE_WAKE.test(words[0])) {
+    // Koyal (the Hindi ear) often hears "कलम" as फलम / फरम / परम (2 Dec GPU exams: practice
+    // "कलम, मदद" understood 15 of 18; the command listen heard "वाल मुमदद"). As the first word
+    // it counts as Kalam only before a command Kalam knows ("फलम मदद", "परम मदद करो"); anything
+    // else stays her words ("परम सत्य एक है").
+    const c = parseCommand('kalam ' + words.slice(1).join(' '));
+    return c && c.cmd !== 'unknown' ? c : null;
+  }
   if (!words.length || !isWakeWord(words[0])) return null;
 
   const rest = joinSplitWords(words.slice(1));
@@ -849,8 +865,38 @@ export function commandFromAlt(text, alt) {
   const lead = altWords.findIndex((w) => isWakeWord(w));
   const rest = lead >= 0 ? altWords.slice(lead + 1) : [];
   const s = soundSkeleton(words[0]);
-  if (s.length >= 2 && s.length <= 4 && s[0] === 'K' && editDistance(s, 'KLM') <= 2) return altCmd;   // 1
-  if (s.length > 3 && s.startsWith('KLM') && words.length === rest.length) return altCmd;      // 2
+  // 1 and 2 trust alt's command, unless the first listen's own words (its garbled wake word left
+  // out) clearly name a DIFFERENT command: then those win. In a loud room (GPU e2e d_ at 5 dB,
+  // 2 Dec) Koyal heard "कल हम एग्जाम खत्म" while the command listen invented "कलम, पिछला सवाल"
+  // every time, and Kalam went back a question instead of asking to finish the exam.
+  const own = () => {
+    for (const skip of [1, 2]) {
+      if (words.length - skip < 1) break;
+      const c = parseCommand('kalam ' + words.slice(skip).join(' '));
+      if (c && c.cmd !== 'unknown' && c.cmd !== 'repeat_question' && !TURN_COMMANDS.includes(c.cmd)) return c;
+    }
+    return null;
+  };
+  // ...and alt is trusted only when its words agree with something the first listen heard, or the
+  // first listen heard little besides the garbled wake word. "कल हम एग्जाम खाते" against an
+  // invented "कलम, पिछला सवाल" shares no word: no command is acted on blind (the app then scores
+  // Kalam's command phrases against the clip and asks "did you say ...?").
+  const agrees = () => {
+    const mine = words.slice(1);
+    if (mine.length <= 1) return true;
+    const altSk = rest.map((w) => soundSkeleton(w)).filter((x) => x.length >= 2);
+    return mine.some((w) => {
+      const a = soundSkeleton(w);
+      return a.length >= 2 && altSk.some((b) => editDistance(a, b) <= 1);
+    });
+  };
+  const trustAlt = () => {
+    const mine = own();
+    if (mine && mine.cmd !== altCmd.cmd) return mine;
+    return agrees() ? altCmd : null;
+  };
+  if (s.length >= 2 && s.length <= 4 && s[0] === 'K' && editDistance(s, 'KLM') <= 2) return trustAlt();   // 1
+  if (s.length > 3 && s.startsWith('KLM') && words.length === rest.length) return trustAlt();      // 2
   if (words.length > 5 || ORDINARY_FIRST.has(words[0])) return null;
   const same = (ws) => { const c = parseCommand('kalam ' + ws.join(' ')); return !!c && c.cmd === altCmd.cmd; };
   for (const skip of [1, 2]) {                                                                 // 3

@@ -55,8 +55,9 @@ body:has(> #exam:not([hidden])) > #exam { flex: 1 1 auto; min-height: 0; height:
 .badge .be { grid-column: 2; font-size: var(--lab); font-weight: 750; letter-spacing: .08em; text-transform: uppercase; line-height: 1.2; white-space: nowrap; }
 
 /* per-state shape + pattern (solid = her turn, outline = Kalam's turn, dashed = her think-pause) */
-.badge[data-state="LISTENING"], .badge[data-state="PRACTICE"] { background: var(--st); color: var(--st-ink); }
-.badge[data-state="LISTENING"]::before, .badge[data-state="PRACTICE"]::before { background-color: var(--st-ink); }
+.badge[data-state="LISTENING"], .badge[data-state="PRACTICE"], .badge[data-state="COMMAND"] { background: var(--st); color: var(--st-ink); }
+.badge[data-state="LISTENING"]::before, .badge[data-state="PRACTICE"]::before, .badge[data-state="COMMAND"]::before { background-color: var(--st-ink); }
+.badge[data-state="COMMAND"] { border-style: double; border-width: 4px; }   /* Ctrl held: a command, not her answer */
 .badge[data-state="CONFIRMING"], .badge[data-state="CONFIRM_ACTION"] {
   color: var(--st-ink);
   background: var(--st);

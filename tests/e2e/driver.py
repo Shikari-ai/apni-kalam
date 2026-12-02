@@ -72,6 +72,8 @@ APP_LINES = {
     "review_progress": r"में से .*(सवाल|जवाब)|Answered \d+ of \d+",
     "time_left": r"मिनट|सेकंड|minute|second",
     "review_go_on": r"आगे बोलने के लिए|Tap Space to go on",
+    "cmd_send_first": r"फिर कमांड दीजिए|Then give the command",
+    "cmd_key_unknown": r"यह कोई कमांड नहीं है|That is not a command",
 }
 
 
@@ -165,8 +167,13 @@ def now_ms() -> int:
     return int(time.time() * 1000)
 
 
+# A teacher PIN set on the server under test (server/access.py): the harness reads exams and
+# makes papers as the teacher would.
+PIN_HEADERS = {"X-Kalam-Pin": os.environ["KALAM_TEACHER_PIN"]} if os.environ.get("KALAM_TEACHER_PIN") else {}
+
+
 def http_json(url: str, timeout: float = 10):
-    with urllib.request.urlopen(url, timeout=timeout) as r:
+    with urllib.request.urlopen(urllib.request.Request(url, headers=PIN_HEADERS), timeout=timeout) as r:
         return json.load(r)
 
 
@@ -1096,13 +1103,106 @@ class Student:
         self.idle(1500)
         return {"do": "room", "ok": True, "noise": st.get("noise")}
 
+    def step_ctrl(self, st: dict) -> dict:
+        """Hold Ctrl, say a command, let go (the user's idea, 2 Dec 2026): a real Control keydown /
+        keyup around the clip. Kalam must act on it as a command ("Kalam" optional) and never
+        write it into her answer. With "before": she first says those words of her answer (not
+        sent), gives the command, then sends her sentence: the saved line must be her words only."""
+        expect = st["expect"]
+        res = {"do": "ctrl", "text": st["text"], "expect": expect, "ok": False, "heard": None, "acted": None}
+        s = self.wait_ready(90)
+        if self.done(s):
+            return res
+        before = st.get("before")
+        u_before = None
+        if before:
+            self.human_delay()
+            # recorded as her utterance (the echo check pairs it with what the app heard)
+            u_before = self.say(before, "answer", st.get("voice"), None, "answer before a Ctrl command")
+            self.idle(600)
+        q0, lines0 = s.get("q"), len(s.get("lines") or [])
+        self.human_delay()
+        log_from = len(self.log)
+        self.page.keyboard.down("Control")
+        self.idle(450)                                   # she waits for the start cue
+        u_cmd = self.say(st["text"], "command", st.get("voice"), None, "ctrl:" + expect)
+        self.idle(250)
+        self.page.keyboard.up("Control")
+        stt = None
+        acted = None
+        t_end = time.time() + 25           # the app logs a Ctrl command within a few seconds
+        while time.time() < t_end and not self.done():
+            self.check_deadline()
+            self.poll()
+            new = self.log[log_from:]
+            if stt is None:
+                i_stt = next((log_from + j for j, e in enumerate(new)
+                              if e.get("type") == "stt" and e["data"].get("kind") == "command_key"), None)
+                if i_stt is not None:
+                    stt = self.log[i_stt]["data"]
+                    u_cmd["stt"] = {"text": stt.get("text"), "log_index": i_stt, "kind": "command_key"}
+            cmds = [e["data"].get("cmd") for e in new if e.get("type") == "command"]
+            unknown = any(e.get("type") == "heard" and e["data"].get("kind") in ("unknown_command", "command_key") for e in new)
+            if stt is not None and (cmds or unknown):
+                acted = cmds[-1] if cmds else "unknown"
+                break
+            if stt is not None and expect == "send_first":
+                acted = "send_first"
+                break
+            s = self.snap
+            a = s.get("action") or {}
+            if s.get("state") == "CONFIRM_ACTION" and a.get("kind") == "guess" and not res.get("guess"):
+                # Kalam scored her command and asks "did you say ...?": yes only if it is what she meant
+                q_now = s.get("q") or 0
+                right = a.get("cmd") == expect or (a.get("cmd") == "goto" and expect == "next" and a.get("arg") == q_now + 1)
+                res["guess"] = {"cmd": a.get("cmd"), "right": right}
+                self.reply(right, why=f"did you say {a.get('cmd')}? ({'yes' if right else 'no'})")
+                continue
+            time.sleep(0.2)
+        res["heard"] = (stt or {}).get("text")
+        res["acted"] = acted
+        t_said = now_ms()
+        s = self.wait_ready(60)
+        res["app_said"] = [e["text"] for e in self.app_speech(t_said - 3000)][-3:]
+        res["q_before"], res["q_after"] = q0, s.get("q")
+        res["written"] = len(s.get("lines") or []) > lines0
+        ok = acted == expect and not res["written"]
+        if expect == "next":
+            ok = ok and (s.get("q") or 0) == (q0 or 0) + 1
+        if expect == "send_first":     # words waiting + "next question": she is asked to send them first
+            ok = (s.get("q") == q0) and not res["written"] and any(says("cmd_send_first", t) for t in res["app_said"])
+        if before:
+            # she goes on: sends her sentence; the read-back must be her words only, then "sahi hai"
+            log_send = len(self.log)
+            k = self.hold_send("send after a Ctrl command") or {}
+            if u_before is not None:
+                u_before["sent_at"] = k.get("sent_at")
+                i_sent = next((log_send + j for j, e in enumerate(self.log[log_send:])
+                               if e.get("type") == "stt" and e["data"].get("end") == "send"), None)
+                if i_sent is None and self.wait_log(log_send, ("stt",), 30):
+                    i_sent = next((log_send + j for j, e in enumerate(self.log[log_send:])
+                                   if e.get("type") == "stt" and e["data"].get("end") == "send"), None)
+                if i_sent is not None:
+                    u_before["stt"] = {"text": self.log[i_sent]["data"].get("text"), "log_index": i_sent}
+            t_end = time.time() + 60
+            while time.time() < t_end and not self.done() and self.poll().get("state") != "CONFIRMING":
+                time.sleep(0.2)
+            pend = (self.snap.get("pending") or {}).get("text") or ""
+            res["sentence_heard"] = pend
+            res["sentence_clean"] = same_words(before, pend)
+            ok = ok and res["sentence_clean"]
+            if self.snap.get("state") == "CONFIRMING":
+                self.reply(True, why="her sentence, without the command")
+        res["ok"] = bool(ok)
+        return res
+
     def run_steps(self) -> None:
         for st in self.sc.get("steps", []):
             if self.done() and st["do"] != "room":
                 self.steps.append({"do": st["do"], "ok": False, "skipped": "exam already finished"})
                 continue
             fn = {"practice": self.step_practice, "answer": self.step_answer, "command": self.step_command,
-                  "finish": self.step_command, "wait_warning": self.step_wait, "wait_finish": self.step_wait,
+                  "finish": self.step_command, "ctrl": self.step_ctrl, "wait_warning": self.step_wait, "wait_finish": self.step_wait,
                   "room": self.step_room}[st["do"]]
             t0 = time.time()
             r = fn(st)
@@ -1594,7 +1694,7 @@ def main() -> int:
             if (sc.get("setup") or {}).get("create_paper"):
                 req = urllib.request.Request(f"{args.base}/api/papers", method="POST",
                                              data=json.dumps(sc["setup"]["create_paper"], ensure_ascii=False).encode("utf-8"),
-                                             headers={"Content-Type": "application/json"})
+                                             headers={"Content-Type": "application/json", **PIN_HEADERS})
                 with urllib.request.urlopen(req, timeout=20) as resp:
                     sc["setup"]["paper"] = json.load(resp)["id"]
                 result["paper_created"] = sc["setup"]["paper"]
@@ -1677,7 +1777,8 @@ def main() -> int:
             if result.get("paper_created"):        # leave no test paper in the teacher's list
                 try:
                     urllib.request.urlopen(urllib.request.Request(
-                        f"{args.base}/api/papers/{result['paper_created']}", method="DELETE"), timeout=10).read()
+                        f"{args.base}/api/papers/{result['paper_created']}", method="DELETE", headers=PIN_HEADERS),
+                        timeout=10).read()
                 except Exception as e:
                     result["paper_cleanup_error"] = str(e)[:200]
             stu.poll()

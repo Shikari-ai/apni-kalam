@@ -261,3 +261,26 @@ def test_real_cpu_decode_without_torch():
     lines = r.stdout.strip().splitlines()
     assert lines[-2] == "sherpa cpu int8 False False", lines
     assert lines[-1] == "True"
+
+
+@pytest.mark.skipif(not HAVE_ONNX, reason="Koyal ONNX files or sherpa_onnx not present")
+def test_koyal_in_its_own_process(monkeypatch):
+    """KOYAL_WORKER=1: Koyal runs in server/koyal_worker.py (Linux + GPU uses it by default, because
+    sherpa's CUDA onnxruntime and Piper's onnxruntime cannot share a process there). Here on the CPU:
+    it starts, answers, and a dead worker is replaced by a fresh one."""
+    monkeypatch.setenv("KOYAL_WORKER", "1")
+    monkeypatch.setenv("KOYAL_BACKEND", "sherpa")
+    for name, value in (("_model", None), ("_rec", None), ("_cpu_rec", None), ("_worker", None), ("_backend", None)):
+        monkeypatch.setattr(koyal_ear, name, value)
+    try:
+        assert koyal_ear.load(False) == "cpu" and koyal_ear._worker is not None and koyal_ear.loaded()
+        t = np.arange(16000, dtype=np.float32) / 16000
+        assert isinstance(koyal_ear.hear(0.01 * np.sin(2 * np.pi * 220 * t))["text"], str)
+        first = koyal_ear._worker.pid
+        koyal_ear._worker.kill()
+        koyal_ear._worker.wait()
+        assert isinstance(koyal_ear.hear(np.zeros(16000, np.float32))["text"], str)
+        assert koyal_ear._worker is not None and koyal_ear._worker.pid != first      # a fresh worker
+    finally:
+        if koyal_ear._worker is not None:
+            koyal_ear._worker.kill()

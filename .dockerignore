@@ -6,6 +6,8 @@
 **/*.pyc
 .pytest_cache/
 data/
+# exam data folders of local runs (students' recordings): never sent to Docker
+data-*/
 eval/
 deck/
 docs/
@@ -18,4 +20,6 @@ models/**/.cache
 models/piper/voices.json
 .claude
 models/faster-whisper-small-hindi-*
+# an experiment the app never loads (2.9 GB)
+models/faster-whisper-hindi-large-v3-vaani
 models/faster-whisper-hindi-large-v3-*

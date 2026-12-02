@@ -54,6 +54,8 @@ def sine(seconds=1.5, freq=440.0, amp=0.3, sr=SR):
 def client(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "store", Store(tmp_path))
     monkeypatch.setattr(main, "papers_store", main.Papers(main.WEB / "papers", tmp_path))
+    monkeypatch.setattr(main, "access", main.Access(tmp_path))    # no teacher PIN unless a test sets one
+    monkeypatch.delenv("KALAM_TEACHER_PIN", raising=False)
     return TestClient(main.app)      # no `with`: the model loaders do not start
 
 
@@ -361,19 +363,20 @@ def test_index_and_papers(client):
 
 
 def test_session_flow(client):
-    sid = client.post("/api/sessions", json={"student": "Asha", "paper_id": "x", "minutes": 60,
-                                             "extra": 20, "lang": "hi"}).json()["id"]
+    made = client.post("/api/sessions", json={"student": "Asha", "paper_id": "x", "minutes": 60,
+                                              "extra": 20, "lang": "hi"}).json()
+    sid, key = made["id"], {"X-Kalam-Key": made["key"]}      # the exam key: this tab writes the exam
     audio = wav_bytes(sine(0.4))
     r = client.post(f"/api/sessions/{sid}/clips?kind=answer", content=audio,
-                    headers={"content-type": "audio/wav"})
+                    headers={"content-type": "audio/wav", **key})
     clip = r.json()
     assert clip["sha256"] == hashlib.sha256(audio).hexdigest()
-    reply = client.post(f"/api/sessions/{sid}/clips?kind=reply", content=audio).json()
-    assert client.post(f"/api/sessions/{sid}/clips?kind=bad", content=audio).status_code == 400
-    assert client.post(f"/api/sessions/{sid}/clips", content=b"hello").status_code == 400
+    reply = client.post(f"/api/sessions/{sid}/clips?kind=reply", content=audio, headers=key).json()
+    assert client.post(f"/api/sessions/{sid}/clips?kind=bad", content=audio, headers=key).status_code == 400
+    assert client.post(f"/api/sessions/{sid}/clips", content=b"hello", headers=key).status_code == 400
 
     def ev(type_, data):
-        r = client.post(f"/api/sessions/{sid}/events", json={"type": type_, "data": data})
+        r = client.post(f"/api/sessions/{sid}/events", json={"type": type_, "data": data}, headers=key)
         assert r.status_code == 200, r.text
         return r.json()
 
@@ -383,7 +386,7 @@ def test_session_flow(client):
     ev("line_saved", {"q": 1, "text": "गलत लाइन", "clip_id": "zz"})
     ev("line_deleted", {"q": 1, "clip_id": "zz"})
     last = ev("finished", {})
-    assert client.post(f"/api/sessions/{sid}/events", json={"type": "clip", "data": {}}).status_code == 400
+    assert client.post(f"/api/sessions/{sid}/events", json={"type": "clip", "data": {}}, headers=key).status_code == 400
 
     s = client.get(f"/api/sessions/{sid}").json()
     assert s["session"]["student"] == "Asha" and s["session"]["extra"] == 20
@@ -1062,19 +1065,103 @@ def test_command_double_check_keeps_one_sentence():
     assert asr.first_sentence("") == "" and asr.ALT_MAX_TOKENS == 32
 
 
+# ---- who may read and write (server/access.py, 2 Dec 2026) -----------------------------
+
+def _exam(client):
+    return client.post("/api/sessions", json={"student": "Asha", "paper_id": "science-hi", "minutes": 30,
+                                              "extra": 0, "lang": "hi"}).json()
+
+
+def test_only_the_exams_own_tab_can_write_it(client, tmp_path):
+    a, b = _exam(client), _exam(client)
+    injected = {"type": "line_saved", "data": {"q": 1, "text": "किसी और का लिखा", "clip_id": "x"}}
+    url = f"/api/sessions/{a['id']}/events"
+    assert client.post(url, json=injected).status_code == 403                                   # no key
+    assert client.post(url, json=injected, headers={"X-Kalam-Key": b["key"]}).status_code == 403  # another exam's key
+    assert client.post(url, json=injected, headers={"X-Kalam-Key": "A" * 32}).status_code == 403
+    clip_url = f"/api/sessions/{a['id']}/clips?kind=answer"
+    assert client.post(clip_url, content=wav_bytes(sine(0.3))).status_code == 403
+    assert client.get(f"/api/sessions/{a['id']}").json()["lines"] == []                        # nothing got in
+    assert client.post(url, json=injected, headers={"X-Kalam-Key": a["key"]}).status_code == 200
+    # the key is kept only as its hash, never in the record, the log or the answer sheet
+    d = tmp_path / "sessions" / a["id"]
+    assert a["key"] not in (d / "session.json").read_text("utf-8") + (d / "log.jsonl").read_text("utf-8")
+    assert a["key"] not in client.get(f"/api/sessions/{a['id']}").text
+    assert (d / "key.sha256").read_text("ascii") == hashlib.sha256(a["key"].encode()).hexdigest()
+
+
+def test_teacher_pin_guards_papers_and_past_exams(client):
+    a = _exam(client)
+    clip = client.post(f"/api/sessions/{a['id']}/clips?kind=answer", content=wav_bytes(sine(0.3)),
+                       headers={"X-Kalam-Key": a["key"]}).json()["clip_id"]
+    paper = {"title": "Test", "lang": "hi", "questions": ["एक", "दो"]}
+    # no PIN set: as before
+    assert client.get("/api/teacher").json() == {"pin_set": False, "from_env": False, "ok": True, "locked": False}
+    assert client.get("/api/sessions").status_code == 200
+    assert client.post("/api/teacher/pin", json={"pin": "12"}).json()["error"] == "bad_pin"
+    assert client.post("/api/teacher/pin", json={"pin": "4321"}).status_code == 200
+    pin = {"X-Kalam-Pin": "4321"}
+    # now papers, the exam list and other exams need it
+    assert client.post("/api/papers", json=paper).status_code == 403
+    pid = client.post("/api/papers", json=paper, headers=pin).json()["id"]
+    assert client.put(f"/api/papers/{pid}", json=paper).status_code == 403
+    assert client.delete(f"/api/papers/{pid}").status_code == 403
+    assert client.get("/api/sessions").status_code == 403
+    assert client.get("/api/sessions", headers=pin).status_code == 200
+    assert client.get(f"/api/sessions/{a['id']}").status_code == 403
+    assert client.get(f"/api/sessions/{a['id']}/clips/{clip}").status_code == 403
+    assert client.get(f"/api/sessions/{a['id']}", headers=pin).status_code == 200
+    # her own tab reads her own exam with its key, no PIN
+    assert client.get(f"/api/sessions/{a['id']}", headers={"X-Kalam-Key": a["key"]}).status_code == 200
+    assert client.get(f"/api/sessions/{a['id']}/clips/{clip}", headers={"X-Kalam-Key": a["key"]}).status_code == 200
+    # students still find a paper by its exam code, and papers still list for the setup screen
+    assert client.get("/api/papers").status_code == 200
+    # changing the PIN needs the old one; five wrong PINs lock checks for a minute
+    assert client.post("/api/teacher/pin", json={"pin": "5555", "old": "0000"}).json()["error"] == "wrong_pin"
+    for _ in range(4):
+        client.get("/api/sessions", headers={"X-Kalam-Pin": "9999"})
+    assert client.get("/api/sessions", headers=pin).status_code == 403        # locked, even with the right PIN
+    assert client.get("/api/teacher").json()["locked"] is True
+
+
+def test_teacher_pin_from_the_environment(client, monkeypatch):
+    monkeypatch.setenv("KALAM_TEACHER_PIN", "2468")
+    assert client.get("/api/teacher").json()["from_env"] is True
+    assert client.post("/api/teacher/pin", json={"pin": "1357", "old": "2468"}).json()["error"] == "pin_from_env"
+    assert client.get("/api/sessions").status_code == 403
+    assert client.get("/api/sessions", headers={"X-Kalam-Pin": "2468"}).status_code == 200
+
+
+def test_fix_reads_her_recording_only_with_her_key(client, monkeypatch):
+    a = _exam(client)
+    clip = client.post(f"/api/sessions/{a['id']}/clips?kind=answer", content=wav_bytes(sine(0.3)),
+                       headers={"X-Kalam-Key": a["key"]}).json()["clip_id"]
+    seen = []
+    monkeypatch.setattr(asr, "status", lambda: {"ready": True, "loading": False, "error": None})
+    monkeypatch.setattr(asr, "transcribe", lambda *args: seen.append(args[12]) or {"text": ""})   # orig
+    q = f"/api/stt?lang=hi&mode=fix&line=x&session={a['id']}&clip={clip}"
+    client.post(q, content=wav_bytes(sine(0.3)))
+    client.post(q, content=wav_bytes(sine(0.3)), headers={"X-Kalam-Key": a["key"]})
+    assert seen[0] is None and seen[1] is not None      # someone else: never her recording
+
+
 def test_student_mode_name_comes_from_her_voice(client):
     # student mode: no typed name; the name she confirms in practice goes on her answer book
-    sid = client.post("/api/sessions", json={"student": "Student", "paper_id": "science-hi", "minutes": 60,
-                                              "extra": 20, "lang": "hi"}).json()["id"]
-    assert client.post(f"/api/sessions/{sid}/events", json={"type": "student_name", "data": {"name": "प्रिया  शर्मा"}}).status_code == 200
+    made = client.post("/api/sessions", json={"student": "Student", "paper_id": "science-hi", "minutes": 60,
+                                               "extra": 20, "lang": "hi"}).json()
+    sid = made["id"]
+    assert client.post(f"/api/sessions/{sid}/events", json={"type": "student_name", "data": {"name": "प्रिया  शर्मा"}},
+                       headers={"X-Kalam-Key": made["key"]}).status_code == 200
     s = client.get(f"/api/sessions/{sid}").json()["session"]
     assert s["student"] == "प्रिया शर्मा" and s["student_from"] == "voice"
     assert any(e["type"] == "student_name" for e in client.get(f"/api/sessions/{sid}").json()["log"])
     assert client.get("/api/sessions").json()[0]["student"] == "प्रिया शर्मा"
     # a name the invigilator typed is never replaced
-    sid2 = client.post("/api/sessions", json={"student": "Meena Kumari", "paper_id": "science-hi", "minutes": 60,
-                                               "extra": 0, "lang": "hi"}).json()["id"]
-    client.post(f"/api/sessions/{sid2}/events", json={"type": "student_name", "data": {"name": "मीना"}})
+    made2 = client.post("/api/sessions", json={"student": "Meena Kumari", "paper_id": "science-hi", "minutes": 60,
+                                                "extra": 0, "lang": "hi"}).json()
+    sid2 = made2["id"]
+    client.post(f"/api/sessions/{sid2}/events", json={"type": "student_name", "data": {"name": "मीना"}},
+                headers={"X-Kalam-Key": made2["key"]})
     assert client.get(f"/api/sessions/{sid2}").json()["session"]["student"] == "Meena Kumari"
 
 

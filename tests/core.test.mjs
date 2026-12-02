@@ -1162,6 +1162,109 @@ test('voice: "Kalam, ruko" pauses, "Kalam, suno" resumes, "Kalam, likho" sends; 
   assert.equal(k.logs('command').length, 3); // practice "madad" + ruko + likho
 });
 
+test('Koyal hears "कलम" as फलम / फरम / परम: Kalam before a known command only', () => {
+  // the exact practice clips of the 2 Dec GPU exams (the command listen heard "वाल मुमदद", "कलम, पिखो")
+  assert.equal(parseCommand('फरम मदद')?.cmd, 'help');
+  assert.equal(parseCommand('परम मदद')?.cmd, 'help');
+  assert.equal(parseCommand('फलम मदद करो।')?.cmd, 'help');
+  assert.equal(resolveCommand('फलम मदद करो।', 'कलम, पिखो।').cmd?.cmd, 'help');
+  assert.equal(parseCommand('परम बदल'), null);                 // बदल is no command: not guessed
+  assert.equal(parseCommand('परम सत्य एक है'), null);          // her answer stays her answer
+  assert.equal(parseCommand('फलम'), null);
+  const h = boot();
+  h.say('फलम, कितना टाइम बचा');
+  assert.equal(h.logs('command').at(-1).cmd, 'time');
+  h.say('परम सत्य एक है');
+  assert.equal(h.s.name, STATES.CONFIRMING);                   // read back as her answer
+});
+
+// ---- Ctrl held = a command (the user's idea, 2 Dec 2026) ---------------------------------
+let ctrlClip = 0;
+const ctrl = (h, text, extra = {}) => h.send({ type: 'cmd_key', text, clipId: 'k' + ++ctrlClip, ...extra });
+
+test('Ctrl command: "Kalam" optional, always a command, never written', () => {
+  const h = boot();
+  ctrl(h, 'अगला सवाल');
+  assert.equal(h.s.q, 2);
+  ctrl(h, 'कलम, पिछला सवाल');                                       // "Kalam" said anyway: fine
+  assert.equal(h.s.q, 1);
+  ctrl(h, 'कितना टाइम बचा');
+  assert.equal(h.logs('command').at(-1).cmd, 'time');
+  let fx = ctrl(h, '2 गुना 3 कितना होता है');                         // not a command: said back
+  assert.deepEqual(keys(fx), ['cmd_key_unknown']);
+  assert.equal(spoken(fx), 'मैंने सुना: 2 गुना 3 कितना होता है। यह कोई कमांड नहीं है, कुछ नहीं लिखा। सारे कमांड: कलम, मदद।');
+  assert.equal(h.logs('heard').at(-1).via, 'ctrl');
+  fx = ctrl(h, 'प्रकाश संश्लेषण में पौधे भोजन बनाते हैं');                 // an answer said with Ctrl: still not written
+  assert.deepEqual(keys(fx), ['cmd_key_unknown']);
+  fx = ctrl(h, '');                                                   // nothing heard
+  assert.deepEqual(keys(fx), ['cmd_key_unheard']);
+  assert.ok(fx.some((e) => e.type === 'beep' && e.kind === 'error'));
+  assert.equal(h.s.name, STATES.LISTENING);
+  assert.equal(h.s.lines.length, 0);
+  assert.equal(h.s.pending, null);
+});
+
+test('Ctrl command while a line waits: info answered, "सही है" still a yes, moving on asks first', () => {
+  const h = boot();
+  h.say('Paudhe hare hote hain');
+  assert.equal(h.s.name, STATES.CONFIRMING);
+  ctrl(h, 'कितना टाइम बचा');
+  assert.equal(h.s.name, STATES.CONFIRMING);
+  assert.deepEqual(keys(ctrl(h, 'अगला सवाल')), ['confirm_first']);
+  ctrl(h, 'सही है');
+  assert.deepEqual(h.s.lines.map((l) => l.text), ['Paudhe hare hote hain']);
+});
+
+test('Ctrl command in key mode: her unsent sentence stays; moving on asks her to send it first', () => {
+  const h = boot({ turnMode: 'key' });
+  assert.ok(h.s.turn);
+  let fx = ctrl(h, 'अगला सवाल', { heard: true });                     // words not sent yet
+  assert.deepEqual(keys(fx), ['cmd_send_first']);
+  assert.equal(h.s.q, 1);
+  assert.ok(h.s.turn && !caps(fx).includes('discard'));
+  fx = ctrl(h, 'कितना टाइम बचा', { heard: true });                    // info: her sentence goes on
+  assert.equal(h.logs('command').at(-1).cmd, 'time');
+  assert.ok(h.s.turn && !caps(fx).includes('discard'));
+  fx = ctrl(h, 'रुको', { heard: true });                              // ruko / likho steer her sentence
+  assert.equal(h.s.turn.paused, true);
+  fx = ctrl(h, 'अगला सवाल', { heard: false });                        // nothing said: the empty sentence goes
+  assert.ok(caps(fx).includes('discard'));
+  assert.equal(h.s.q, 2);
+  assert.equal(h.s.lines.length, 0);
+});
+
+test('Ctrl command misheard ("अबला सवाल"): the scored command is asked about, never acted on blind', () => {
+  const guess = { cmd: 'next', arg: null, phrase: 'अगला सवाल', p: 0.9, gap: 0.5 };
+  const h = boot();
+  let fx = ctrl(h, 'अबला सवाल', { guess });                    // heard "abla sawaal" = repeat question
+  assert.equal(h.s.name, STATES.CONFIRM_ACTION);
+  assert.equal(h.s.q, 1);
+  fx = h.say('हाँ');
+  assert.equal(h.s.q, 2);
+  // Key mode, words not sent yet: the scored "next" says "send first" (no yes/no: it would drop them).
+  const k = boot({ turnMode: 'key' });
+  fx = ctrl(k, 'अबला सवाल', { guess, heard: true });
+  assert.deepEqual(keys(fx), ['cmd_send_first']);
+  assert.equal(k.s.q, 1);
+  assert.ok(k.s.turn);
+});
+
+test('Ctrl command in practice: a command passes, other words never become her name', () => {
+  const h = exam();
+  h.send({ type: 'start' });
+  h.step({ type: 'tts_done' });
+  h.send({ type: 'calibrated', floorDb: -52 });
+  assert.equal(h.s.name, STATES.PRACTICE);
+  assert.deepEqual(keys(ctrl(h, 'प्रिया शर्मा')), ['cmd_key_unknown']);   // her name said with Ctrl
+  assert.equal(h.s.pending, null);
+  assert.deepEqual(keys(ctrl(h, 'मदद')), ['help', 'practice_say_name']);
+  h.say('Priya Sharma');
+  h.say('सही है');
+  ctrl(h, 'मदद');                                                     // the command round: passes
+  assert.equal(h.s.name, STATES.LISTENING);
+  assert.equal(h.s.practice.commandDone, true);
+});
+
 test('turn commands outside a key-mode answer mean what they always did', () => {
   const h = boot();
   h.say('Paudhe hare hote hain');
@@ -1590,7 +1693,14 @@ test('commandFromAlt: a damaged wake word still counts, her answers never become
   assert.equal(cmd('Tell them, next question', 'Kalam, next question'), 'next');
   assert.equal(cmd('Kanan, next question', 'Kalam, next question'), 'next');
   assert.equal(cmd('कोलम लेक्स्ट सबाल', 'कलम, नेक्स्ट सवाल'), 'next');
-  assert.equal(cmd('Column, a glass of water.', 'Column, next question.'), 'next');
+  // Since 2 Dec: when the first listen's words share nothing with alt's command, alt is not acted on
+  // blind (the app scores the command phrases and asks "did you say ...?"). This one used to act.
+  assert.equal(cmd('Column, a glass of water.', 'Column, next question.'), null);
+  // The loud room (GPU e2e d_ at 5 dB, the exact clips): Koyal heard her words, the command listen
+  // invented "कलम, पिछला सवाल" every time. Her words win; words that name no command: nothing blind.
+  assert.equal(cmd('कल हम एग्जाम खत्म', 'कलम, पिछला सवाल।'), 'finish');
+  assert.equal(cmd('कल हम एग्जाम खाते', 'कलम, पिछला सवाल।'), null);
+  assert.equal(cmd('कल हम एग्जाम खत्म करो।', 'कलम, एग्ज़ाम ख़त्म।'), 'finish');
   // her answers stay answers, even when the second listen "heard" a command
   assert.equal(cmd('The next question is hard', 'Kalam, next question'), null);
   assert.equal(cmd('अगला सवाल कठिन है', 'कलम, अगला सवाल'), null);

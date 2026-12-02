@@ -21,7 +21,14 @@ RUN pip install -r requirements.txt
 # The server always tries the GPU first and falls back to the CPU (server/asr.py).
 ARG GPU=0
 RUN if [ "$GPU" = "1" ]; then pip install "nvidia-cublas-cu12==12.*" "nvidia-cudnn-cu12==9.*"; fi
-ENV LD_LIBRARY_PATH=/usr/local/lib/python3.12/site-packages/nvidia/cublas/lib:/usr/local/lib/python3.12/site-packages/nvidia/cudnn/lib
+# Koyal on the GPU: sherpa-onnx's CUDA 12 / cuDNN 9 build (k2-fsa's own wheel index) and the two
+# CUDA libraries its onnxruntime needs besides cuBLAS / cuDNN. If it cannot be installed the build
+# still succeeds: requirements.txt's CPU sherpa-onnx stays, and Koyal runs on the CPU.
+RUN if [ "$GPU" = "1" ]; then \
+      pip install "nvidia-cuda-runtime-cu12==12.*" "nvidia-cufft-cu12==11.*" "nvidia-curand-cu12==10.*" \
+      && pip install --no-deps --force-reinstall "sherpa-onnx==2.0.1+cuda12.cudnn9.onnxruntime1.28.2" -f https://k2-fsa.github.io/sherpa/onnx/cuda.html \
+      || echo "sherpa-onnx CUDA build not installed: Koyal runs on the CPU"; fi
+ENV LD_LIBRARY_PATH=/usr/local/lib/python3.12/site-packages/nvidia/cublas/lib:/usr/local/lib/python3.12/site-packages/nvidia/cudnn/lib:/usr/local/lib/python3.12/site-packages/nvidia/cuda_runtime/lib:/usr/local/lib/python3.12/site-packages/nvidia/cufft/lib:/usr/local/lib/python3.12/site-packages/nvidia/curand/lib
 
 # Models: ./models (gitignored local cache) is copied first, then fetch_models.py
 # verifies every file by SHA-256 and downloads only what is missing or wrong.
@@ -32,6 +39,9 @@ COPY models/ /models/
 COPY server/fetch_models.py server/fetch_models.py
 ARG HI_VOICE=
 ARG EN_VOICE=
+# Koyal's ONNX files (fetch_models.py ensure_koyal): where they are hosted, if they are not in ./models.
+ARG KOYAL_ONNX_REPO=
+ARG KOYAL_ONNX_REV=main
 RUN GPU=$GPU python server/fetch_models.py
 
 # From here on nothing may reach the internet: the exam runs fully offline.

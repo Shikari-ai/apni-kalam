@@ -5,6 +5,7 @@ uvicorn==0.46.0             # ASGI server
 faster-whisper==1.2.1       # offline speech-to-text (CTranslate2, int8 on CPU)
 piper-tts==1.8.0            # offline neural text-to-speech; bundles its own espeak-ng phonemizer
 numpy==2.5.5                # audio maths (RMS gate, WAV joining)
+sherpa-onnx==2.0.1          # Koyal Hindi ear on ONNX (server/koyal_sherpa.py), no PyTorch; no dependencies
 
 # Transitive dependencies, pinned to the versions resolved on python:3.12-slim-bookworm (2026-11-28).
 annotated-doc==0.0.7

@@ -1,0 +1,14 @@
+Apni Kalam: credits for the speech models it runs on this laptop
+==================================================================
+
+Hindi answers
+  Koyal Hindi 120M (adalat-ai/koyal-hi-120m-1.0 on Hugging Face), licensed CC-BY-4.0
+  https://creativecommons.org/licenses/by/4.0/
+  Used for Hindi answers. Converted to ONNX for sherpa-onnx (tools/export_koyal_onnx.py) with its
+  weights unchanged; int8 copies are made for laptops without an NVIDIA GPU.
+
+Engines
+  sherpa-onnx (k2-fsa) runs Koyal; faster-whisper / CTranslate2 runs Whisper (English, commands,
+  replies); Piper speaks Kalam's lines.
+
+The Koyal folder (models/koyal-hi-120m-onnx) also carries a README with its source and licence.

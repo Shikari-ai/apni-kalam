@@ -1,0 +1,17 @@
+{
+  "id": "v_ctrl_commands",
+  "title": "Key mode, commands by holding Ctrl (2 Dec): next question, time, a question to Kalam (not written), 'next' with unsent words (send first; her sentence stays clean), then 'Kalam, exam khatam'",
+  "setup": {"student": "Asha", "paper": "science-hi", "minutes": 30, "extra": 0, "lang": "hi", "turnMode": "key"},
+  "voice": "hi",
+  "room": {"noise": null, "echo_db": -10, "echo_delay_ms": 50},
+  "steps": [
+    {"do": "practice", "name": "आशा", "command": "कलम, मदद", "command_alts": ["कलम, मदद करो"], "expect_cmd": "help"},
+    {"do": "answer", "text": "प्रकाश संश्लेषण में पौधे सूरज की रोशनी से अपना खाना बनाते हैं"},
+    {"do": "ctrl", "text": "अगला सवाल", "expect": "next"},
+    {"do": "ctrl", "text": "कितना टाइम बचा", "expect": "time"},
+    {"do": "ctrl", "text": "दो गुना तीन कितना होता है", "expect": "unknown"},
+    {"do": "ctrl", "text": "अगला सवाल", "expect": "send_first", "before": "मानव हृदय में चार कक्ष होते हैं"},
+    {"do": "finish", "text": "कलम, एग्ज़ाम ख़त्म", "alts": ["कलम, एग्ज़ाम ख़त्म करो", "कलम, परीक्षा समाप्त"], "expect": "finish", "confirm": "yes"}
+  ],
+  "expect": {"lines_per_q": {"1": 1, "2": 1}, "finished_reason": "student"}
+}

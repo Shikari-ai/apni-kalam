@@ -88,6 +88,8 @@ function autoSendOf(v) {
 // is waiting; the waiting question is asked again afterwards.
 const INFO_CMDS = new Set(['help', 'repeat', 'where', 'read', 'time', 'repeat_question', 'slower', 'faster', 'lang']);
 const LISTEN_STATES = new Set([PRACTICE, LISTENING, CONFIRMING, CONFIRM_ACTION]);
+// Commands that leave her unsent sentence behind: a Ctrl command asks her to send it first.
+const LEAVES_SENTENCE = new Set(['next', 'prev', 'goto', 'skip', 'delete', 'finish']);
 // "Kalam, ruko / likho / suno" steer a key-mode answer turn and nothing else.
 const TURN_CMDS = new Set(TURN_COMMANDS);
 
@@ -350,6 +352,60 @@ export function createMachine(config = {}) {
       out({ type: 'capture', op: 'discard' });
     }
     return onCommand(cmd, { text: ev.dir === 'prev' ? '[key: left arrow]' : '[key: right arrow]', clipId: null });
+  }
+
+  // Ctrl held (the user's idea, 2 Dec 2026): she holds Ctrl, says a command, lets go. app.js
+  // records that apart from her sentence and sends its transcript here as `cmd_key`. It is
+  // always a command, never her answer, and "Kalam" is optional ("अगला सवाल" is enough). Her
+  // unsent sentence stays as it is; a command that would leave it behind (next question,
+  // delete, finish...) asks her to send it first, as the arrow keys do.
+  function onCmdKey(ev) {
+    if (!LISTEN_STATES.has(S.name)) return;                       // Kalam is talking or paused: nothing
+    const raw = String(ev.text ?? '').trim();
+    const text = raw && !parseCommand(raw) ? 'कलम ' + raw : raw;  // "Kalam" is optional with Ctrl
+    const u = { text, words: [], unsure: [], clipId: ev.clipId ?? null, guess: ev.guess ?? null, cmdKey: true };
+    if (!raw && !u.guess) {
+      log('heard', { kind: 'command_key', q: S.q, text: '', clip_id: u.clipId, t: examT() });
+      out({ type: 'beep', kind: 'error' });
+      return speak([line('cmd_key_unheard')], S.name);
+    }
+    if (S.name === CONFIRMING) return onReply(u);                 // info answered; "सही है" still a yes
+    if (S.name === CONFIRM_ACTION) return onActionReply(u);
+    const turnCmd = parseCommand(text);
+    if (turnCmd && TURN_CMDS.has(turnCmd.cmd) && turnOpen()) {   // ruko / likho / suno: her sentence
+      logCommand(turnCmd, u);
+      return turnCommand(turnCmd, 'voice');
+    }
+    const cmd = plainCommand(turnCmd);
+    if (S.name === PRACTICE) {
+      const known = cmd && cmd.cmd !== 'unknown';
+      if (S.practice.step === 'name') {
+        if (!known) return onCommand({ cmd: 'unknown', arg: cmd?.arg ?? raw }, u);   // never her name
+        return onPractice(u);            // answered; she is asked for her name again (her sentence kept)
+      }
+      discardTurn();                     // the command round: what she said there is practice only
+      return onPractice(u);
+    }
+    // LISTENING with an unsent sentence. Moving on (or deleting, or finishing) would lose her words:
+    // she sends them first. A yes/no question ("did you mean ...?") would too (a reply listen drops
+    // the sentence), so with words waiting the command is taken as heard.
+    if (S.turn && !S.turn.sending) {
+      if (ev.heard) {
+        const g = u.guess;   // the scored command ("अबला सवाल" heard, "अगला सवाल" scored) counts here too
+        if ((cmd && LEAVES_SENTENCE.has(cmd.cmd)) || (g && LEAVES_SENTENCE.has(g.cmd))) {
+          return speak([line('cmd_send_first')], LISTENING);
+        }
+        u.guess = null;
+      } else if ((cmd && LEAVES_SENTENCE.has(cmd.cmd)) || u.guess) discardTurn();
+    }
+    return onAnswer(u);   // its text starts with "Kalam": a command (or "did you mean...?"), never her words
+  }
+
+  // Throw the open key-mode sentence away (it holds nothing she needs).
+  function discardTurn() {
+    if (!S.turn || S.turn.sending) return;
+    S.turn = null;
+    out({ type: 'capture', op: 'discard' });
   }
 
   function onKeyTap() {
@@ -991,8 +1047,10 @@ export function createMachine(config = {}) {
       // Kalam does not know ("कलम, 2 गुना 3 कितना होता है") is said back and nothing is written.
       // Her answers are what she says WITHOUT "Kalam", questions included. (Before: "मैंने सुना: ...
       // आंसर में लिखूँ?", and yes wrote it.)
-      log('heard', { kind: 'unknown_command', q: S.q, text: u.text, written: false, clip_id: u.clipId, t: examT() });
-      return speak([line('unknown_command', { text: trimEnd(cmd.arg || '') })], LISTENING);
+      log('heard', { kind: 'unknown_command', q: S.q, text: u.text, written: false, clip_id: u.clipId,
+        ...(u.cmdKey ? { via: 'ctrl' } : {}), t: examT() });
+      return speak([line(u.cmdKey ? 'cmd_key_unknown' : 'unknown_command', { text: trimEnd(cmd.arg || '') })],
+        S.name === PRACTICE ? PRACTICE : LISTENING);
     }
     logCommand(cmd, u);
     switch (cmd.cmd) {
@@ -1227,6 +1285,7 @@ export function createMachine(config = {}) {
       case 'key_double': onKeyDouble(ev); break;
       case 'segment': onSegment(ev); break;
       case 'key_nav': onKeyNav(ev); break;
+      case 'cmd_key': onCmdKey(ev); break;
       case 'turn_full': onTurnFull(ev); break;
       default: break;
     }
