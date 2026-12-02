@@ -971,7 +971,8 @@ class Student:
                 res["ok"] = expect == "finish" and res["issued"]
                 break
             state = s.get("state")
-            if res["issued"] and expect not in ("delete", "finish", "unknown") and state == "LISTENING":
+            # (an unknown command asks nothing since 2 Dec: Kalam says it back and listens on)
+            if res["issued"] and expect not in ("delete", "finish") and state == "LISTENING":
                 res["ok"] = True
                 break
             if res.get("confirmed") and state == "LISTENING":
@@ -1048,9 +1049,10 @@ class Student:
             res["deleted"] = [e["data"].get("text") for e in self.new_log(log_from, "line_deleted")]
             res["ok"] = res["ok"] and bool(res["deleted"])
         if expect == "unknown":
-            saved = [e for e in self.new_log(log_from, "line_saved") if e["data"].get("via") == "unknown_command"]
+            # Everything after "Kalam" is a command, never her answer (2 Dec): nothing is written.
+            saved = self.new_log(log_from, "line_saved")
             res["written"] = bool(saved)
-            res["ok"] = res["ok"] and (res["written"] == (confirm == "yes"))
+            res["ok"] = res["ok"] and not res["written"]
         if issued_at:
             spoke = [e["text"] for e in self.app_speech(issued_at)][:3]
             res["app_said"] = spoke

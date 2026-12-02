@@ -138,7 +138,7 @@ export function createMachine(config = {}) {
     question: questions[0],
     lines: [], // saved lines, deleted ones removed: {id,q,text,words,unsure,clip_id,reply_clip_id,t,...}
     pending: null, // sentence waiting for sahi hai: {q,text,words,unsure,clipId,tries,practice,t}
-    action: null, // yes/no question waiting: {kind:'delete'|'finish'|'write_unknown'|'write_unsure', line?, tries}
+    action: null, // yes/no question waiting: {kind:'delete'|'finish'|'guess'|'write_unsure', line?, tries}
     galatStreak: 0, // galat replies in a row (3rd -> offer to write it marked unsure)
     practice: null, // {step:'name'|'command', tries, nudges, commandDone, done}
     timer: { totalMs, elapsedMs: 0, started: false, running: false, startedAt: null, lastTick: null, warned: {}, shownSec: null },
@@ -493,7 +493,6 @@ export function createMachine(config = {}) {
       : line('confirm_delete', { line: trimEnd(spokenOf(a.line)) });
     if (a.kind === 'finish') return line('confirm_finish');
     if (a.kind === 'guess') return line('did_you_mean', { phrase: a.phrase });
-    if (a.kind === 'write_unknown') return line('unknown_command', { text: trimEnd(spokenWithMarks(S.pending.text, S.pending.words, S.pending.unsure, marker())) });
     return line('offer_unsure');
   }
 
@@ -891,12 +890,6 @@ export function createMachine(config = {}) {
       return onAnswer(a.u, a.prefix, a.meta);       // not a command: what it would have been
     }
     const p = S.pending;
-    if (a.kind === 'write_unknown') {
-      if (r === 'yes') return saveLine(p, u.clipId, { via: 'unknown_command' }); // written exactly
-      log('line_rejected', { q: p.q, text: p.text, clip_id: p.clipId, reply_clip_id: u.clipId, reason: 'not_written', t: examT() });
-      S.pending = null;
-      return speak([line('nothing_changed')], LISTENING);
-    }
     // write_unsure: sahi hai writes it fully underlined, galat discards it.
     S.galatStreak = 0;
     if (r === 'yes') return saveLine({ ...p, unsure: p.words.map((_, i) => i) }, u.clipId, { all_unsure: true });
@@ -909,14 +902,12 @@ export function createMachine(config = {}) {
   function cancelAction(reason) {
     const a = S.action;
     S.action = null;
-    if (a.kind === 'write_unsure' || a.kind === 'write_unknown') {
+    if (a.kind === 'write_unsure') {
       const p = S.pending;
-      log('line_rejected', { q: p.q, text: p.text, clip_id: p.clipId, reason: a.kind === 'write_unsure' ? reason : 'not_written', t: examT() });
+      log('line_rejected', { q: p.q, text: p.text, clip_id: p.clipId, reason, t: examT() });
       S.pending = null;
-      if (a.kind === 'write_unsure') {
-        S.galatStreak = 0;
-        return speak([line('gave_up')], LISTENING);
-      }
+      S.galatStreak = 0;
+      return speak([line('gave_up')], LISTENING);
     }
     speak([line('nothing_changed')], LISTENING);
   }
@@ -996,11 +987,12 @@ export function createMachine(config = {}) {
 
   function onCommand(cmd, u) {
     if (cmd.cmd === 'unknown') {
-      // "Kalam" heard but no command: maybe it is her answer ("Column ...").
-      setPending(u);
-      S.action = { kind: 'write_unknown', tries: 0 };
-      log('heard', { kind: 'unknown_command', q: S.q, text: u.text, unsure: S.pending.unsure, clip_id: u.clipId, t: examT() });
-      return speak([actionLine()], CONFIRM_ACTION);
+      // Everything after "Kalam" is a command, never her answer (the user's rule, 2 Dec 2026): one
+      // Kalam does not know ("कलम, 2 गुना 3 कितना होता है") is said back and nothing is written.
+      // Her answers are what she says WITHOUT "Kalam", questions included. (Before: "मैंने सुना: ...
+      // आंसर में लिखूँ?", and yes wrote it.)
+      log('heard', { kind: 'unknown_command', q: S.q, text: u.text, written: false, clip_id: u.clipId, t: examT() });
+      return speak([line('unknown_command', { text: trimEnd(cmd.arg || '') })], LISTENING);
     }
     logCommand(cmd, u);
     switch (cmd.cmd) {

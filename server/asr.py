@@ -1391,10 +1391,16 @@ def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
             # skip long silent stretches when the decoder starts inventing (needs word timestamps)
             extra["hallucination_silence_threshold"] = 1.0
         language = extra.pop("language", None) or lang
+        if language == "auto":
+            # The language router's English lane: Whisper picks the language itself. Forcing
+            # language="en" on Hindi speech makes Whisper TRANSLATE it even with task="transcribe"
+            # ("कलम, कितना टाइम बचा" -> "Column, how many times do you have?", 2 Dec GPU exams),
+            # and forcing "hi" on an English sentence can loop ("प्रोसेस ब्रोसेस ब्रोसेस ...").
+            language = None
         segments, _info = (m or model).transcribe(
             speech,
             **extra,
-            language=language,                 # forced: never auto-detect mid-exam (the router may pick it)
+            language=language,                 # forced (the paper's language) except on the router's lane
             task="transcribe",
             beam_size=beam,
             best_of=1,
@@ -1405,6 +1411,8 @@ def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
             initial_prompt=initial_prompt,
             no_speech_threshold=None,          # we apply Whisper's silence rule ourselves (judge)
         )
+        if language is None:
+            lane_heard["lang"] = getattr(_info, "language", None)
         return [{
             "text": s.text, "no_speech_prob": float(s.no_speech_prob),
             "avg_logprob": float(s.avg_logprob), "n_tokens": len(s.tokens),
@@ -1414,6 +1422,7 @@ def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
         } for s in segments]
 
     alt_text = None
+    lane_heard: dict = {}          # the language Whisper picked on the router's lane (run_once)
     # Her answers go to the accurate model when it is loaded. On a GPU that model is also the
     # fastest (fewer decoder layers), so it does everything there; on the CPU replies and
     # commands stay on the small model, which is a few seconds quicker.
@@ -1446,14 +1455,23 @@ def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
                         lane = _state.lane_model or big or _state.model
                         t_lane = time.perf_counter()
                         try:
-                            wsegs = run(prompt or vocab, BEAM[mode], lane, language=route["lang"])
+                            # never a forced language here: forced English translates Hindi speech
+                            wsegs = run(prompt or vocab, BEAM[mode], lane, language="auto")
                         except RuntimeError as exc:      # the lane failed: Koyal's hearing stands
                             if not _out_of_memory(exc):
                                 raise
                             wsegs = None
                         route["lane_ms"] = int((time.perf_counter() - t_lane) * 1000)
+                        route["lang"] = lane_heard.get("lang") or route["lang"]
                         if wsegs is None:
                             route.update(lane="koyal", why=route["why"] + "+lane_failed")
+                        elif route["lang"] not in langroute.lane_languages():
+                            # The English lane is for English sentences (hinglish mode: English or
+                            # Hindi). Whisper heard something else in this one: Hindi (Koyal writes it
+                            # better), or on a short clip Urdu, Arabic, French... (2 Dec replay, every
+                            # exam clip forced into the lane): Koyal's hearing stands.
+                            route.update(lane="koyal", why=route["why"] + "+lane_heard_" + str(route["lang"]),
+                                         lane_text=" ".join(s["text"].strip() for s in wsegs).strip()[:200])
                         else:
                             route["koyal_text"] = segs[0]["text"]
                             segs, use_koyal, main_model = wsegs, False, lane

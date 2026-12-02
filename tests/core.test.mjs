@@ -105,7 +105,8 @@ test('LINES: the spoken lines from the spec are present', () => {
   assert.equal(t('time_up', 'hi'), 'समय ख़त्म। आंसर सेव हो गया।');
   assert.equal(t('nothing_changed', 'hi'), 'ठीक है, कुछ नहीं बदला।');
   assert.equal(t('confirm_finish', 'hi'), 'एग्ज़ाम ख़त्म करें?');
-  assert.equal(t('unknown_command', 'hi', { text: 'कलम चलो' }), 'मैंने सुना: कलम चलो। आंसर में लिखूँ?');
+  assert.equal(t('unknown_command', 'hi', { text: 'चलो' }),
+    'मैंने सुना: कलम, चलो। यह कोई कमांड नहीं है, कुछ नहीं लिखा। आंसर "कलम" कहे बिना बोलिए। सारे कमांड: कलम, मदद।');
   assert.equal(t('confirm_delete', 'hi', { line: 'पौधे हरे हैं' }), 'आख़िरी लाइन: पौधे हरे हैं। हटा दूँ?');
   assert.equal(t('time_left_extra', 'hi', { n: 15 }), '15 मिनट बचे हैं, एक्स्ट्रा टाइम मिलाकर।');
   assert.match(t('offer_unsure', 'hi'), /^धीरे और माइक के पास बोलिए।/);
@@ -545,22 +546,41 @@ test('commands outrank replies while confirming; info answers, then "Sahi hai?" 
   assert.equal(h.s.lines.length, 1);
 });
 
-test('unknown command: "Maine suna: ... Answer mein likhun?" and sahi hai writes it exactly', () => {
+test('after "Kalam" it is always a command: one Kalam does not know is said back, nothing written', () => {
   const h = boot();
-  const text = 'Column chromatography se rang alag hote hain';
-  let fx = h.say(text);
-  assert.equal(h.s.name, STATES.CONFIRM_ACTION);
-  assert.equal(spoken(fx), `मैंने सुना: ${text}। आंसर में लिखूँ?`);
-  fx = h.say('haan');
-  assert.equal(h.s.lines[0].text, text);
-  assert.equal(h.s.lines[0].via, 'unknown_command');
-  assert.ok(fx.some((e) => e.type === 'beep' && e.kind === 'saved'));
+  // The user's rule (2 Dec): words after "Kalam" are never her answer. "कितना" alone is not
+  // "time", and a look-alike word ("स्क्वायर" ~ slower) does not make a question a command.
+  for (const said of ['कलम, 2 गुना 3 कितना होता है', 'कलम दो गुना तीन कितना होता है', 'kalam 2 guna 3 kitna hota hai',
+    'कलम, 2 × 3 कितना होता है?', 'कलम, 25 का स्क्वायर रूट क्या है', 'कलम, सूरज एक तारा है',
+    'Column chromatography se rang alag hote hain', 'Kalam, chai lao',
+    'कलम, आज मौसम बहुत अच्छा है और धूप भी निकली है']) {
+    const fx = h.say(said);
+    assert.deepEqual(keys(fx), ['unknown_command'], said);
+    assert.equal(h.s.name, STATES.LISTENING, said);
+    assert.equal(h.s.pending, null, said);
+    assert.equal(h.s.action, null, said);
+  }
+  assert.equal(h.s.lines.length, 0);
+  assert.equal(spoken(h.say('कलम, 2 गुना 3 कितना होता है')),
+    'मैंने सुना: कलम, 2 गुना 3 कितना होता है। यह कोई कमांड नहीं है, कुछ नहीं लिखा। आंसर "कलम" कहे बिना बोलिए। सारे कमांड: कलम, मदद।');
+  const heard = h.logs('heard').filter((e) => e.kind === 'unknown_command');
+  assert.equal(heard.length, 10);
+  assert.ok(heard.every((e) => e.written === false));
+  // Real commands are unchanged.
+  assert.notDeepEqual(keys(h.say('कलम, कितना टाइम बचा')), ['unknown_command']);
+  assert.equal(h.logs('command').at(-1).cmd, 'time');
+  assert.equal(h.s.lines.length, 0);
+});
 
-  h.say('Kalam, chai lao');
-  fx = h.say('galat');
-  assert.deepEqual(keys(fx), ['nothing_changed']);
-  assert.equal(h.s.lines.length, 1);
-  assert.equal(h.logs('line_rejected').at(-1).reason, 'not_written');
+test('without "Kalam" a question is her answer: read back, then written', () => {
+  const h = boot();
+  for (const said of ['2 गुना 3 कितना होता है', '25 का स्क्वायर रूट क्या है']) {
+    h.say(said);
+    assert.equal(h.s.name, STATES.CONFIRMING, said);
+    assert.equal(h.s.pending.text, said);
+    h.say('sahi hai');
+  }
+  assert.deepEqual(h.s.lines.map((l) => l.text), ['2 गुना 3 कितना होता है', '25 का स्क्वायर रूट क्या है']);
 });
 
 test('hatao: nothing to delete, galat keeps it, 16 s silence keeps it', () => {
@@ -1150,10 +1170,11 @@ test('turn commands outside a key-mode answer mean what they always did', () => 
   h.say('Paudhe hare hote hain');
   assert.deepEqual(keys(h.say('Kalam, ruko')), ['ask_reply_key']);
   assert.deepEqual(keys(h.say('Kalam, likho mat')), ['rejected'], '"likho mat" = galat');
-  // Auto mode: words after Kalam, as before ("Maine suna: ... Answer mein likhun?").
+  // Auto mode: no turn to pause, so not a command Kalam knows: said back, nothing written.
   const a = boot({ turnMode: 'auto' });
   assert.deepEqual(keys(a.say('Kalam, ruko')), ['unknown_command']);
-  assert.equal(a.s.name, STATES.CONFIRM_ACTION);
+  assert.equal(a.s.name, STATES.LISTENING);
+  assert.equal(a.s.lines.length, 0);
   // Practice in key mode: "Kalam, likho" sends, as it does for an answer (a hold works too).
   const p = exam();
   p.send({ type: 'start' }); p.step({ type: 'tts_done' }); p.send({ type: 'calibrated' });

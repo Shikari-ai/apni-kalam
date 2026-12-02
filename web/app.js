@@ -1739,8 +1739,7 @@ function renderExam() {
   } else if (st.pending?.text) {
     const tag = st.pending.practice ? tagHTML('अभ्यास, लिखा नहीं जाएगा', 'Practice, not written', hi)
       : a?.kind === 'write_unsure' ? tagHTML('“शायद” मार्क करके लिखूँ?', 'Write it marked unsure?', hi)
-        : a?.kind === 'write_unknown' ? tagHTML('आंसर में लिखूँ?', 'Write it in the answer?', hi)
-          : tagHTML('अभी लिखा नहीं — सही है?', 'Not written yet', hi);
+        : tagHTML('अभी लिखा नहीं — सही है?', 'Not written yet', hi);
     const hint = a?.kind ? hintHTML('हाँ या नहीं बोलिए', 'Say yes or no', hi) : hintHTML('गलत हो तो “गलत” बोलिए', 'Wrong? Say “galat”', hi);
     pendHTML = tag + `<span class="pt">${srUnsure(lineHTML(st.pending))}</span>` + hint;
   }

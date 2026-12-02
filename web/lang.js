@@ -76,7 +76,9 @@ export const LINES = Object.freeze({
     confirm_action_first: 'पहले बताइए, सही है या गलत?',
     // "Dheere aur mic ke paas boliye. Ise shayad mark karke likh doon?"
     offer_unsure: 'धीरे और माइक के पास बोलिए। इसे शायद मार्क करके लिख दूँ?',
-    unknown_command: 'मैंने सुना: {text}। आंसर में लिखूँ?', // "Maine suna: ... Answer mein likhun?"
+    // Everything after "Kalam" is a command, never her answer (the user's rule, 2 Dec): a command
+    // Kalam does not know is said back, and nothing is written.
+    unknown_command: 'मैंने सुना: कलम, {text}। यह कोई कमांड नहीं है, कुछ नहीं लिखा। आंसर "कलम" कहे बिना बोलिए। सारे कमांड: कलम, मदद।',
     nothing_changed: 'ठीक है, कुछ नहीं बदला।', // "Theek hai, kuch nahi badla."
 
     // Commands
@@ -206,7 +208,7 @@ export const LINES = Object.freeze({
     confirm_first: 'First tell me, is the last line right or wrong?',
     confirm_action_first: 'First tell me, yes or no?',
     offer_unsure: 'Speak slowly and close to the mic. Shall I write it marked as unsure?',
-    unknown_command: 'I heard: {text}. Shall I write it in the answer?',
+    unknown_command: 'I heard: Kalam, {text}. That is not a command, nothing was written. Say your answer without "Kalam". All commands: Kalam, help.',
     nothing_changed: 'Okay, nothing changed.',
 
     confirm_delete: 'Last line: {line}. Shall I remove it?',
@@ -481,7 +483,8 @@ export function parseReply(text) {
 // ---------------------------------------------------------------------------
 const WAKE = setOf(['kalam', 'qalam', 'calm', 'column', 'kalm', 'callum', 'कलम', 'क़लम']);
 const LEAD_FILLERS = setOf(['um', 'umm', 'uh', 'hmm', 'hm', 'ok', 'okay', 'oh', 'acha', 'achha', 'accha', 'अच्छा', 'हम्म', 'ओके', 'उम']);
-const MAX_COMMAND_WORDS = 6; // longer than this after "Kalam" = she is dictating
+const MAX_COMMAND_WORDS = 6; // longer than this after "Kalam": not a command Kalam knows ('unknown')
+const SOUND_MAX_WORDS = 3;   // sound-alike command words count in phrases up to this long (see parseCommand)
 
 // ---------------------------------------------------------------------------
 // Sound skeleton: the consonants of a word as sound classes, vowels dropped, in
@@ -565,8 +568,9 @@ const CONCEPT_WORDS = {
     'previous', 'प्रीवियस', 'peeche', 'piche', 'पीछे'],
   QUESTION: ['sawaal', 'sawal', 'saval', 'savaal', 'swaal', 'swal', 'सवाल', 'question', 'questions',
     'क्वेश्चन', 'क्वेशन', 'क्वेस्चन', 'prashn', 'prashna', 'प्रश्न'],
-  TIME: ['time', 'taim', 'टाइम', 'टाईम', 'samay', 'समय', 'waqt', 'vakt', 'वक़्त', 'वक्त', 'kitna', 'kitne',
-    'kitni', 'कितना', 'कितने', 'कितनी', 'bacha', 'bache', 'bachi', 'bachaa', 'बचा', 'बचे', 'बची', 'baki',
+  // Not "कितना" on its own: "कलम, 2 गुना 3 कितना होता है" is not "how much time is left" (2 Dec).
+  TIME: ['time', 'taim', 'टाइम', 'टाईम', 'samay', 'समय', 'waqt', 'vakt', 'वक़्त', 'वक्त',
+    'bacha', 'bache', 'bachi', 'bachaa', 'बचा', 'बचे', 'बची', 'baki',
     'baaki', 'बाकी', 'बाक़ी', 'left', 'remaining'],
   END: ['khatam', 'khatm', 'khattam', 'khatum', 'khtam', 'ख़त्म', 'खत्म', 'खतम', 'समाप्त', 'samapt',
     'finish', 'फिनिश', 'end', 'एंड', 'submit', 'सबमिट', 'band', 'बंद', 'over', 'ओवर'],
@@ -781,7 +785,12 @@ export function parseCommand(text) {
   if (turn) return { cmd: turn, arg };
   if (rest.length > MAX_COMMAND_WORDS) return { cmd: 'unknown', arg };
 
-  const ideas = rest.map(conceptsOf);
+  // Sound-alike matches ("लेक्स्ट" ~ next) are for short, noise-garbled commands, or alongside a
+  // clear command word. A longer phrase with no command word in it is a question to Kalam, and one
+  // look-alike word must not turn it into a command: "कलम, 25 का स्क्वायर रूट क्या है" was
+  // "speak slower" (स्क्वायर ~ slower).
+  const exact = rest.map(conceptsByExact);
+  const ideas = rest.length <= SOUND_MAX_WORDS || exact.some((s) => s !== NONE) ? rest.map(conceptsOf) : exact;
   const has = (idea) => ideas.some((s) => s.has(idea));
   const n = questionNumber(rest, ideas);
   const cmd = (name, a = null) => ({ cmd: name, arg: a });

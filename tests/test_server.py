@@ -710,19 +710,22 @@ class FakeWhisper:
     """Stands in for a faster-whisper model: her words over the tone, and (when `invent`)
     two made-up words starting 0.8 s and 1.2 s after her voice stopped in the clip it got."""
 
-    def __init__(self, invent=True):
+    def __init__(self, invent=True, language=None):
         self.invent, self.heard = invent, []
+        self.language, self.langs = language, []      # what it "hears" when not told; what it was told
 
     def transcribe(self, audio, **kw):
         from types import SimpleNamespace as NS
         self.heard.append(len(audio))
+        self.langs.append(kw.get("language"))
         end = asr.voice_end(audio)
         words = [("Plants", 0.5, 0.9), ("make", 0.9, 1.2), ("food.", 1.2, end)]
         if self.invent:
             words += [("Thank", end + 0.8, end + 1.1), ("you.", end + 1.2, end + 1.4)]
         ws = [NS(word=" " + w, start=a, end=b, probability=0.9) for w, a, b in words]
         text = "".join(w.word for w in ws)
-        return iter([NS(text=text, no_speech_prob=0.05, avg_logprob=-0.2, tokens=[1] * 8, words=ws)]), None
+        info = NS(language=kw.get("language") or self.language) if self.language else None
+        return iter([NS(text=text, no_speech_prob=0.05, avg_logprob=-0.2, tokens=[1] * 8, words=ws)]), info
 
 
 @pytest.mark.parametrize("invent", [True, False])
@@ -804,6 +807,51 @@ def test_router_default_keeps_hinglish_on_koyal(client, monkeypatch):
     assert body["text"] == KOYAL_HINGLISH, body
     assert body["route"]["lane"] == "koyal" and body["route"]["why"] in ("hinglish_kept", "no_language_id")
     assert fake.heard == []
+
+
+# Koyal's hearing of an English sentence (Devanagari): 8 words, not a command.
+KOYAL_ENGLISH = "द सीपीयू इज़ द ब्रेन ऑफ़ द कंप्यूटर"
+LID_ENGLISH = {"p_en": 0.99, "p_hi": 0.01, "p_ur": 0.0, "top": "en", "ms": 1, "window": "full"}
+
+
+def _english_lane(client, monkeypatch, whisper_hears):
+    monkeypatch.delenv("ASR_LANG_ROUTER", raising=False)
+    fake = _koyal_says(monkeypatch, KOYAL_ENGLISH)
+    fake.language = whisper_hears
+    monkeypatch.setattr(asr.langroute, "detect", lambda model, speech, window="full": dict(LID_ENGLISH))
+    body = client.post("/api/stt?lang=hi&mode=answer", content=wav_bytes(_long_answer())).json()
+    return fake, body
+
+
+def test_english_lane_lets_whisper_pick_the_language(client, monkeypatch):
+    """An English sentence leaves Koyal, and the lane does NOT force language="en": forced English
+    translates Hindi speech ("कलम, कितना टाइम बचा" -> "Column, how many times do you have?")."""
+    fake, body = _english_lane(client, monkeypatch, whisper_hears="en")
+    assert fake.langs == [None]                          # one lane decode, language left to Whisper
+    assert body["text"] == "Plants make food.", body
+    assert body["route"]["lane"] == "whisper" and body["route"]["lang"] == "en"
+
+
+def test_english_lane_keeps_koyal_when_whisper_hears_hindi(client, monkeypatch):
+    """The language check said English but the lane's own Whisper heard Hindi: Koyal's text stands."""
+    fake, body = _english_lane(client, monkeypatch, whisper_hears="hi")
+    assert fake.langs == [None]
+    assert body["text"] == KOYAL_ENGLISH, body
+    r = body["route"]
+    assert r["lane"] == "koyal" and r["why"].endswith("+lane_heard_hi") and r["lang"] == "hi"
+    assert r["lane_text"] == "Plants make food."
+
+
+def test_lane_in_another_language_keeps_koyal_even_in_hinglish_mode(client, monkeypatch):
+    """On a short clip Whisper may pick Urdu, Arabic, French...: that text is never kept."""
+    monkeypatch.setenv("ASR_LANG_ROUTER", "hinglish")
+    fake = _koyal_says(monkeypatch, KOYAL_HINGLISH)
+    fake.language = "ur"
+    body = client.post("/api/stt?lang=hi&mode=answer", content=wav_bytes(_long_answer())).json()
+    assert body["text"] == KOYAL_HINGLISH and body["route"]["why"].endswith("+lane_heard_ur"), body
+    fake.language = "hi"                                  # Hinglish written by Whisper: kept in this mode
+    body = client.post("/api/stt?lang=hi&mode=answer", content=wav_bytes(_long_answer())).json()
+    assert body["text"] == "Plants make food." and body["route"]["lane"] == "whisper"
 
 
 def test_router_sends_hinglish_to_the_whisper_lane(client, monkeypatch):

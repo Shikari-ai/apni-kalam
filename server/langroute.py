@@ -23,9 +23,12 @@ Signals (measured in eval/langroute_eval.md, CPU):
          AND signs that Koyal mangled some). Tuned on half A of the test clips; half B held out.
   lid    Whisper language ID (detect_language) on her speech only (not a padded 30 s window):
          p(en) vs p(hi) + p(ur). It does NOT spot Hinglish (Whisper calls Hinglish speech Hindi:
-         median p(en) 0.005), so it never decides the lane; it runs only for an answer that is
-         leaving Koyal, to pick the lane's language: English sentences are written in English
-         (with ASR_LANG_ROUTER=english it also decides: only answers it hears as English leave).
+         median p(en) 0.005); it runs only for an answer the text check flags, and with
+         ASR_LANG_ROUTER=english it decides: only answers it hears as English leave.
+  lane   the Whisper lane never forces a language: forced English TRANSLATES Hindi speech
+         ("कलम, कितना टाइम बचा" -> "Column, how many times do you have?", 2 Dec). Whisper picks
+         the language itself, and its text is kept only in lane_languages(); otherwise Koyal's
+         text stands (asr.transcribe).
 Not used: the unknown-word share alone (pure Hindi news reaches 0.14 with names), and the
 language ID as a Hinglish detector (above).
 
@@ -81,6 +84,14 @@ def mode() -> str:
 
 def enabled() -> bool:
     return mode() != "off"
+
+
+def lane_languages() -> tuple[str, ...]:
+    """The languages the Whisper lane's text may be in. The lane never forces a language (forced
+    English TRANSLATES Hindi speech: "कलम, कितना टाइम बचा" -> "Column, how many times do you
+    have?"); Whisper picks it, and when it picks another one Koyal's text stands.
+    english mode: English sentences only. hinglish mode: English, or Hindi with English words."""
+    return ("en", "hi") if mode() == "hinglish" else ("en",)
 
 
 def lane_name() -> str:
