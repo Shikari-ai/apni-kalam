@@ -3,7 +3,8 @@ services:
     build:
       context: .
       args:
-        KOYAL_ONNX_REPO: ${KOYAL_ONNX_REPO:-}   # where Koyal's ONNX files are hosted (server/fetch_models.py)
+        KOYAL_ZIP_URL: ${KOYAL_ZIP_URL:-}       # Koyal's zip on Cloudflare R2 (empty = fetch_models.py's default)
+        KOYAL_ONNX_REPO: ${KOYAL_ONNX_REPO:-}   # or Koyal's single files on Hugging Face (server/fetch_models.py)
     ports:
       # This laptop only (127.0.0.1): nobody else on the school Wi-Fi can reach the exam, its answers
       # or its recordings. To serve a whole room from one laptop, set APP_BIND=0.0.0.0 AND a teacher

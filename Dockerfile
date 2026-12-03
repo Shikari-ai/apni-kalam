@@ -39,7 +39,9 @@ COPY models/ /models/
 COPY server/fetch_models.py server/fetch_models.py
 ARG HI_VOICE=
 ARG EN_VOICE=
-# Koyal's ONNX files (fetch_models.py ensure_koyal): where they are hosted, if they are not in ./models.
+# Koyal's ONNX files (fetch_models.py ensure_koyal), if they are not in ./models: the zip's folder on
+# Cloudflare R2 (empty = the default in fetch_models.py), or single files on Hugging Face.
+ARG KOYAL_ZIP_URL=
 ARG KOYAL_ONNX_REPO=
 ARG KOYAL_ONNX_REV=main
 RUN GPU=$GPU python server/fetch_models.py

@@ -29,7 +29,8 @@ A phone hotspot is still worth having for anything that does need the network.
 - **Slow: "a test answer took N s":** something else is using the GPU. Close renders (Blender, ffmpeg), OBS,
   games and the Shorts pipeline; the app needs about 2 GB of the 4 GB card. Then run check.ps1 again.
 - **Koyal: "Hindi ear is ..., not Koyal":** Koyal's files are not in `models\koyal-hi-120m-onnx`. Copy the folder
-  from the backup, or rebuild with `KOYAL_ONNX_REPO` set (README, "Hosting Koyal"). Without Koyal, Hindi answers
+  from the backup (or unzip `koyal-hi-120m-onnx.zip` from the Desktop into `models\`), or rebuild with internet
+  so the build downloads it from Cloudflare R2 (`KOYAL_ZIP_URL`). Without Koyal, Hindi answers
   fall back to Whisper: slower and less accurate, but the exam still works.
 
 ## Microphone and sound

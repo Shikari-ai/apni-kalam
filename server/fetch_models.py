@@ -25,6 +25,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -350,10 +351,20 @@ def ensure_lexicon(allow_download=True):
 
 # ---- Koyal Hindi 120M on ONNX: the Hindi answer ear (server/koyal_sherpa.py) ----------------
 # Made by tools/export_koyal_onnx.py from adalat-ai/koyal-hi-120m-1.0 (CC-BY-4.0; a gated repo, so
-# a build cannot fetch the original). Hosted, with credit, wherever KOYAL_ONNX_REPO points
-# (tools/upload_koyal_onnx.py puts it there); every file is checked against the SHA-256 below,
-# whoever hosts it. Without the files Hindi answers use the Whisper path (server/asr.py).
+# a build cannot fetch the original). Hosted, with credit, as a zip on Cloudflare R2 (KOYAL_ZIP_URL),
+# or as single files wherever KOYAL_ONNX_REPO points (tools/upload_koyal_onnx.py); every file is
+# checked against the SHA-256 below, whoever hosts it. Without the files Hindi answers use the
+# Whisper path (server/asr.py).
 KOYAL_DIR = MODELS / "koyal-hi-120m-onnx"
+# The zip is in two parts (Wrangler uploads at most 315 MB a file). KOYAL_ZIP_URL is the folder that
+# holds them; the default is filled in once the bucket's public link is switched on.
+KOYAL_ZIP_URL = ""
+KOYAL_ZIP = ("koyal-hi-120m-onnx.zip", 566356436, "be6afacd4fe8a0f73bd3848f5d132c813544918b67119d4260c6dc227693e648")
+KOYAL_ZIP_PARTS = {
+    "koyal-hi-120m-onnx.zip.001": (293601280, "5c5f0c033839293474a8da2cebe2738e340760ae16e4a2bb076a7f7bdba4aa83"),
+    "koyal-hi-120m-onnx.zip.002": (272755156, "0abdb6956476a103985e039b333baddd1068c453af3ae579c7b13a690eb99a6a"),
+}
+KOYAL_ZIP_FOLDER = "koyal-hi-120m-onnx/"   # the files sit in this folder inside the zip
 KOYAL_URL = "https://huggingface.co/{repo}/resolve/{rev}/{file}"
 KOYAL_FILES = {  # file: (size in bytes, sha256); the int8 set runs on any CPU, fp32 on an NVIDIA GPU
     "tokens.txt": (6038, "2b079c26dfcb4e9246f9703f1f16aff11b1abd2950d28ca1d9af5a1cd79d6e54"),
@@ -374,12 +385,20 @@ def ensure_koyal(allow_download=True):
     missing = [n for n, (size, sha) in files.items() if not file_ok(KOYAL_DIR / n, size, sha)]
     if not missing:
         return True
+    zip_url = os.environ.get("KOYAL_ZIP_URL", "").strip() or KOYAL_ZIP_URL
     repo = os.environ.get("KOYAL_ONNX_REPO", "").strip()
-    if not repo or not allow_download:
-        log(f"koyal: {len(missing)} file(s) not here and no KOYAL_ONNX_REPO: Hindi answers use Whisper")
+    if not zip_url and not repo:
+        log(f"koyal: {len(missing)} file(s) not here and no KOYAL_ZIP_URL: Hindi answers use Whisper")
         return "not hosted yet (Hindi answers use Whisper)"
-    rev = os.environ.get("KOYAL_ONNX_REV", "main").strip() or "main"
+    if not allow_download:
+        log(f"koyal: {len(missing)} file(s) missing: {', '.join(missing)}")
+        return False
     KOYAL_DIR.mkdir(parents=True, exist_ok=True)
+    if zip_url and koyal_from_zip(zip_url, {n: files[n] for n in missing}):
+        return True
+    if not repo:
+        return False
+    rev = os.environ.get("KOYAL_ONNX_REV", "main").strip() or "main"
     ok = True
     for name in missing:
         size, sha = files[name]
@@ -390,6 +409,49 @@ def ensure_koyal(allow_download=True):
             log(f"koyal: {name} failed: {e}")
             ok = False
     return ok
+
+
+def koyal_from_zip(base, want):
+    """Download Koyal's zip parts from the folder URL base, join them, check the zip's SHA-256 and
+    unpack the files in want ({name: (size, sha256)}) into KOYAL_DIR, each checked against its pin.
+    The parts and the zip are deleted afterwards (also inside `docker build`, so the image stays small).
+    A CPU build unpacks only the int8 files but still downloads the whole zip (566 MB)."""
+    base = base.rstrip("/") + "/"
+    work = MODELS / ".koyal-zip"
+    name, size, sha = KOYAL_ZIP
+    try:
+        work.mkdir(parents=True, exist_ok=True)
+        log(f"koyal: downloading the zip ({size / 1e6:.0f} MB in {len(KOYAL_ZIP_PARTS)} parts) from {base}")
+        for part, (psize, psha) in KOYAL_ZIP_PARTS.items():
+            if not download(base + part, work / part, psize, psha):
+                return False
+        with open(work / name, "wb") as out:      # join, dropping each part as it is copied
+            for part in KOYAL_ZIP_PARTS:
+                with open(work / part, "rb") as f:
+                    shutil.copyfileobj(f, out, 1 << 20)
+                (work / part).unlink()
+        if not file_ok(work / name, size, sha):
+            log("koyal: the joined zip does not match its SHA-256")
+            return False
+        ok = True
+        with zipfile.ZipFile(work / name) as z:
+            for f, (fsize, fsha) in want.items():
+                tmp = KOYAL_DIR / (f + ".part")
+                with z.open(KOYAL_ZIP_FOLDER + f) as src, open(tmp, "wb") as out:
+                    shutil.copyfileobj(src, out, 1 << 20)
+                if file_ok(tmp, fsize, fsha):
+                    os.replace(tmp, KOYAL_DIR / f)
+                    log(f"  unpacked {f}: {fsize / 1e6:.1f} MB")
+                else:
+                    tmp.unlink(missing_ok=True)
+                    log(f"  {f}: does not match its SHA-256, not used")
+                    ok = False
+        return ok
+    except Exception as e:  # disk full, bad zip, ...: Hindi answers use Whisper
+        log(f"koyal: the zip failed: {e}")
+        return False
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
 
 
 def main():
