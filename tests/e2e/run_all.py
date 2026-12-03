@@ -38,6 +38,11 @@ from common import (BASE_URL, BENCH_UTTERANCES, CLIPS_DIR, EVAL_DIR, HERE, MANIF
 SCENARIO_TIMEOUT_S = 540   # hard kill; the driver's own deadline is 420 s (key) / 330 s (auto)
 
 
+def timeout_of(sc: dict) -> int:
+    """The hard kill comes 2 minutes after the driver's own deadline (a scenario's deadline_s raises both)."""
+    return max(SCENARIO_TIMEOUT_S, int(sc.get("deadline_s") or 0) + 120)
+
+
 def health(base: str, timeout: float = 5):
     try:
         with urllib.request.urlopen(f"{base}/api/health", timeout=timeout) as r:
@@ -101,7 +106,7 @@ def run_scenario(sc: dict, run_dir: Path, base: str, headed: bool) -> dict:
     with open(out / "driver.log", "w", encoding="utf-8") as logf:
         p = subprocess.Popen(cmd, stdout=logf, stderr=subprocess.STDOUT, env=env, **kw)
         try:
-            p.wait(timeout=SCENARIO_TIMEOUT_S)
+            p.wait(timeout=timeout_of(sc))
         except subprocess.TimeoutExpired:
             kill_tree(p.pid)
             p.wait(timeout=30)
@@ -109,7 +114,7 @@ def run_scenario(sc: dict, run_dir: Path, base: str, headed: bool) -> dict:
     if res_file.is_file() and res_file.stat().st_mtime >= t0:
         return json.loads(res_file.read_text("utf-8"))
     return {"id": sc["id"], "title": sc.get("title"), "passed": False, "finished_unaided": False,
-            "error": f"driver killed after {SCENARIO_TIMEOUT_S} s or crashed (see driver.log)",
+            "error": f"driver killed after {timeout_of(sc)} s or crashed (see driver.log)",
             "fail_reasons": ["harness timeout / crash"], "secs": round(time.time() - t0, 1)}
 
 

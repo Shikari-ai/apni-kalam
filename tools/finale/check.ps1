@@ -65,7 +65,8 @@ if ($free -gt 3GB) { Ok ("RAM: {0:N1} GB free" -f ($free / 1GB)) } else { Bad ("
 python server\fetch_models.py --verify *> $env:TEMP\kalam_verify.txt
 if ($LASTEXITCODE -eq 0) { Ok 'all model files present (fetch_models --verify)' } else { Bad "a model file is missing: see $env:TEMP\kalam_verify.txt" }
 
-$n = node --test tests/core.test.mjs tests/math.test.mjs tests/paper.test.mjs tests/guess.test.mjs tests/audio.test.mjs 2>&1 | Select-String -Pattern '^. (pass|fail) '
-if ($n -match 'fail 0') { Ok ("unit tests: " + ($n -join ', ')) } else { Bad ("unit tests: " + ($n -join ', ')) }
+# node marks its totals with a non-ASCII sign that PowerShell 5.1 can read as 1-3 odd characters
+$n = node --test tests/core.test.mjs tests/math.test.mjs tests/paper.test.mjs tests/guess.test.mjs tests/audio.test.mjs 2>&1 | ForEach-Object { if ("$_" -match '^\S{1,4} ((pass|fail) \d+)\s*$') { $Matches[1] } }
+if (($n -join ' ') -match 'pass [1-9]' -and ($n -join ' ') -match 'fail 0') { Ok ("unit tests: " + ($n -join ', ')) } else { Bad ("unit tests: " + ($n -join ', ')) }
 
 if ($bad -eq 0) { Write-Host "`nAll good." } else { Write-Host "`n$bad problem(s): see tools\finale\FIXIT.md" }

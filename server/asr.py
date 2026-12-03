@@ -196,6 +196,11 @@ def score_digits(speech: np.ndarray, lang: str) -> dict:
     if cpu_fast:
         big = _state.model
     hindi = _state.hindi_model if lang == "hi" else None
+    # Koyal cannot score a fixed list of words, so with Koyal as the Hindi ear the command ear
+    # (Whisper small, already loaded) gives the Hindi second opinion. DIGIT_SECOND=off: big alone.
+    if (hindi is None and lang == "hi" and _state.koyal and _state.model is not None and _state.model is not big
+            and os.environ.get("DIGIT_SECOND", "auto").strip().lower() != "off"):
+        hindi = _state.model
     if big is not None:
         models.append((big, ("hi", "en"), 0.5 if hindi is not None else 1.0))   # hears both languages
     if hindi is not None:

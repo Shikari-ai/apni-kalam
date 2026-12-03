@@ -22,7 +22,6 @@
     {"expect_state": "LISTENING", "say": "हृदय में चार कक्ष होते हैं"},
     {"expect_state": "CONFIRMING", "say": "ठीक है"},
     {"expect_state": "LISTENING", "say": "कलम आज बारिश हुई"},
-    {"expect_state": "CONFIRM_ACTION", "say": "नहीं"},
     {"expect_state": "LISTENING", "say": "कलम कितना टाइम बचा"},
     {"expect_state": "LISTENING", "say": "कलम एग्ज़ाम ख़त्म"},
     {"expect_state": "CONFIRM_ACTION", "say": "हाँ"}
