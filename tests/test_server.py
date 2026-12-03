@@ -953,6 +953,124 @@ def test_router_leaves_english_papers_and_forced_ears_alone(client, monkeypatch)
     assert body["text"] == "Plants make food." and "route" not in body
 
 
+class TwoScriptWhisper(FakeWhisper):
+    """A Whisper model that writes Devanagari when told language="hi" and English when it picks the
+    language itself (language=None), the way vasista22 / turbo did on 3 Dec without Koyal."""
+
+    def __init__(self, hindi, english, language="en"):
+        super().__init__(invent=False, language=language, says=hindi)
+        self.hindi, self.english = hindi, english
+
+    def transcribe(self, audio, **kw):
+        self.says = self.hindi if kw.get("language") == "hi" else self.english
+        return super().transcribe(audio, **kw)
+
+
+# vasista22's hearing of "Mitochondria is the powerhouse of the cell." (3 Dec, no Koyal): no
+# English-looking word, no Hindi grammar word.
+WHISPER_HI_ENGLISH = "मां इस पास सेल"
+WHISPER_EN = "Mitochondria is the powerhouse of the cell."
+
+
+def _no_koyal(monkeypatch, hindi_says, english_says=WHISPER_EN, gpu=True, lid=LID_ENGLISH, picks="en"):
+    """Koyal not installed. GPU: vasista22 hears Hindi answers, turbo is the lane. CPU: turbo does both."""
+    monkeypatch.delenv("ASR_LANG_ROUTER", raising=False)
+    monkeypatch.setenv("ASR_PAPER_WORDS", "off")
+    small = FakeWhisper(invent=False)
+    big = TwoScriptWhisper(hindi_says, english_says, language=picks)
+    hindi = TwoScriptWhisper(hindi_says, english_says, language=picks) if gpu else None
+    for attr, val in (("model", small), ("answer_model", big), ("answer_device", "cuda" if gpu else "cpu"),
+                      ("hindi_model", hindi), ("lane_model", None), ("koyal", False)):
+        monkeypatch.setattr(asr._state, attr, val)
+    monkeypatch.setattr(asr.langroute, "detect", lambda model, speech, window="full": dict(lid))
+    return small, big, hindi
+
+
+@pytest.mark.parametrize("gpu", [True, False])
+def test_no_koyal_english_answer_stays_english(client, monkeypatch, gpu):
+    """Koyal not installed: the Whisper Hindi ear wrote an English sentence in Devanagari; the router
+    checks its text, the language ID hears English, and the lane (Whisper picks the language) writes it."""
+    small, big, hindi = _no_koyal(monkeypatch, WHISPER_HI_ENGLISH, gpu=gpu)
+    body = client.post("/api/stt?lang=hi&mode=answer", content=wav_bytes(_long_answer())).json()
+    assert body["text"] == WHISPER_EN, body
+    r = body["route"]
+    assert r["lane"] == "whisper" and r["lang"] == "en" and r["why"] == "no_hindi_grammar"
+    assert r["hindi_text"] == WHISPER_HI_ENGLISH and "koyal_text" not in r
+    if gpu:
+        assert hindi.langs == ["hi"] and big.langs == [None]       # vasista22, then the turbo lane
+    else:
+        assert big.langs == ["hi", None]                           # turbo forced Hindi, then turbo free
+    assert client.get("/api/health").json()["asr"]["lang_router_ear"] == "whisper"
+
+
+def test_no_koyal_router_reads_the_text_without_the_invented_bulletin(client, monkeypatch):
+    """vasista22 added a news bulletin after "Photosynthesis is the process by which plants make their
+    food" (3 Dec live run); its Hindi words kept the answer on the Hindi ear. Cut first, then routed."""
+    heard = "फोटोसिंथेसिस प्रोसेसिंग सनलाइट प्रादेशिक समाचारों के इस बुलेटिन में आपका फिर से स्वागत है"
+    small, big, hindi = _no_koyal(monkeypatch, heard, english_says="Photosynthesis is the process.")
+    body = client.post("/api/stt?lang=hi&mode=answer", content=wav_bytes(_long_answer())).json()
+    assert body["text"] == "Photosynthesis is the process.", body
+    assert body["route"]["hindi_text"] == "फोटोसिंथेसिस प्रोसेसिंग सनलाइट"
+    assert body["hallucination_removed"] == ["प्रादेशिक समाचारों के इस बुलेटिन में आपका फिर से स्वागत है"]
+    # Hindi with the same tail: cut once, and the answer stays
+    small, big, hindi = _no_koyal(monkeypatch, "पौधे धूप से खाना बनाते हैं प्रादेशिक समाचारों के इस बुलेटिन में आपका फिर से स्वागत है")
+    body = client.post("/api/stt?lang=hi&mode=answer", content=wav_bytes(_long_answer())).json()
+    assert body["text"] == "पौधे धूप से खाना बनाते हैं" and body["route"]["why"] == "hindi" and big.langs == [], body
+    assert len(body["hallucination_removed"]) == 1
+
+
+def test_no_koyal_router_ignores_words_invented_after_her_voice(client, monkeypatch):
+    """vasista22 added Hindi words after her voice stopped (3 Dec: 22 of them after "रेनफॉल इन इंडिया
+    डिपेंड मॉनसून"); their grammar words kept the English sentence on the Hindi ear. The timing guard
+    runs on the router's copy too."""
+    from types import SimpleNamespace as NS
+    small, big, hindi = _no_koyal(monkeypatch, WHISPER_HI_ENGLISH)
+    inner = hindi.transcribe
+
+    def with_tail(audio, **kw):
+        segs, info = inner(audio, **kw)
+        segs = list(segs)
+        if kw.get("language") == "hi":
+            end = asr.voice_end(audio)
+            tail = [NS(word=" " + w, start=end + 1.0 + 0.3 * i, end=end + 1.25 + 0.3 * i, probability=0.5)
+                    for i, w in enumerate("यह जानकारी हमें बहुत पसंद है और हम इसे सुनते रहेंगे".split())]
+            s = segs[0]
+            segs = [NS(text=s.text + "".join(w.word for w in tail), no_speech_prob=s.no_speech_prob,
+                       avg_logprob=s.avg_logprob, tokens=s.tokens, words=list(s.words) + tail)]
+        return iter(segs), info
+    monkeypatch.setattr(hindi, "transcribe", with_tail)
+    body = client.post("/api/stt?lang=hi&mode=answer", content=wav_bytes(_long_answer())).json()
+    assert body["text"] == WHISPER_EN, body
+    assert body["route"]["hindi_text"] == WHISPER_HI_ENGLISH and body["route"]["why"] == "no_hindi_grammar"
+
+
+def test_no_koyal_english_already_in_latin_is_decoded_once(client, monkeypatch):
+    """CPU, no Koyal: turbo forced to Hindi already wrote the English sentence in English; it stands
+    and nothing decodes it again (that second decode cost ~11 s on a CPU, 3 Dec)."""
+    small, big, hindi = _no_koyal(monkeypatch, "the CPU is the brain of the computer", gpu=False)
+    body = client.post("/api/stt?lang=hi&mode=answer", content=wav_bytes(_long_answer())).json()
+    assert body["text"] == "the CPU is the brain of the computer", body
+    assert body["route"]["why"] == "already_english" and big.langs == ["hi"]
+
+
+def test_no_koyal_hindi_and_hinglish_stay(client, monkeypatch):
+    """Hindi speech (the language ID says Hindi) and Hinglish with grammar words keep the Hindi ear's text."""
+    small, big, hindi = _no_koyal(monkeypatch, WHISPER_HI_ENGLISH, lid={**LID_ENGLISH, "p_en": 0.02, "p_hi": 0.97})
+    body = client.post("/api/stt?lang=hi&mode=answer", content=wav_bytes(_long_answer())).json()
+    assert body["text"] == WHISPER_HI_ENGLISH and body["route"]["why"] == "hindi" and big.langs == [], body
+    hinglish = "हिमालय इंडिया के नॉर्थ में है और यह बहुत ऊंचे माउंटेन है"
+    small, big, hindi = _no_koyal(monkeypatch, hinglish)
+    body = client.post("/api/stt?lang=hi&mode=answer", content=wav_bytes(_long_answer())).json()
+    assert body["text"] == hinglish and body["route"]["lane"] == "koyal" and big.langs == [], body
+
+
+def test_no_koyal_lane_that_hears_hindi_keeps_the_hindi_ear(client, monkeypatch):
+    """The language ID said English but the lane's Whisper picked Hindi: the Hindi ear's text stands."""
+    small, big, hindi = _no_koyal(monkeypatch, WHISPER_HI_ENGLISH, picks="hi")
+    body = client.post("/api/stt?lang=hi&mode=answer", content=wav_bytes(_long_answer())).json()
+    assert body["text"] == WHISPER_HI_ENGLISH and body["route"]["why"].endswith("+lane_heard_hi"), body
+
+
 def test_english_and_maths_stay_off_koyal(client, monkeypatch):
     fake = FakeWhisper(invent=False)
     monkeypatch.setattr(asr._state, "model", fake)

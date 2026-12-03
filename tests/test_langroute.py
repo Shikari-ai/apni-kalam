@@ -78,6 +78,49 @@ def test_english_mode_lets_only_english_answers_leave():
     assert langroute.decide(sig(12), None, "english")["lane"] == "koyal"
 
 
+def test_whisper_ear_asks_the_language_id_when_no_hindi_grammar(monkeypatch):
+    """Koyal not installed: vasista22 wrote "मां इस पास सेल" for "Mitochondria is the powerhouse of the
+    cell." -- no English-looking word, but no Hindi grammar word either. Only the language ID lets it
+    leave, in every mode; Koyal's text check is unchanged."""
+    for how in ("english", "hinglish"):
+        s = {**sig(4), "hi_grammar": 0}
+        first = langroute.decide(s, None, how, ear="whisper")
+        assert first["lane"] == "koyal" and first["why"] == "no_language_id" and langroute.needs_lid(first)
+        r = langroute.decide(s, lid(0.97, 0.02), how, ear="whisper")
+        assert r["lane"] == "whisper" and r["why"] == "no_hindi_grammar" and r["lang"] == "en"
+        r = langroute.decide(s, lid(0.03, 0.9), how, ear="whisper")             # Hindi speech: stays
+        assert r["lane"] == "koyal" and r["why"] == "hindi" and not langroute.needs_lid(r)
+        assert langroute.decide(s, None, how)["why"] == "hindi"                  # Koyal: as before
+    # a Hindi grammar word, or fewer than 3 words: the text decides alone, as for Koyal
+    assert langroute.decide({**sig(4), "hi_grammar": 1}, None, "english", ear="whisper")["why"] == "hindi"
+    assert langroute.decide({**sig(2), "hi_grammar": 0}, None, "english", ear="whisper")["why"] == "hindi"
+
+
+def test_whisper_ear_text_already_in_english_stands():
+    """turbo forced to Hindi on a CPU wrote "the CPU is the brain of the computer" (3 Dec): English
+    already, no language ID, no second decode. Koyal never writes Latin, so its check is unchanged."""
+    s = langroute.text_signal("the CPU is the brain of the computer")
+    r = langroute.decide(s, None, "english", ear="whisper")
+    assert r["lane"] == "koyal" and r["why"] == "already_english" and r["lang"] == "en"
+    assert not langroute.needs_lid(r)
+    assert langroute.decide(s, None, "english")["why"] != "already_english"
+    # Devanagari with a Latin word or two is not "already English"
+    s = langroute.text_signal("पौधे sunlight से खाना बनाते हैं")
+    assert langroute.decide(s, None, "english", ear="whisper")["why"] != "already_english"
+
+
+def test_whisper_ear_text_of_real_answers():
+    """What the no-Koyal ears wrote on 3 Dec (vasista22 on a GPU, turbo forced to Hindi on a CPU)."""
+    def go(text):
+        return langroute.decide(langroute.text_signal(text), lid(0.95, 0.04), "english", ear="whisper")
+    assert go("सीपीयू इस ब्रेन कंप्यूटर")["lane"] == "whisper"          # The CPU is the brain of the computer.
+    assert go("स्पीड डिस्टेंस डिवाइडेड बाय टाइम")["lane"] == "whisper"
+    assert go("मां इस पास सेल")["lane"] == "whisper"                    # needs the grammar rule
+    # Hindi and Hinglish with grammar words never ask (the language ID above would say English)
+    assert go("हिमालय इंडिया के नॉर्थ में है और यह बहुत ऊंचे माउंटेन है")["lane"] == "koyal"
+    assert go("पौधे धूप से खाना बनाते हैं")["lane"] == "koyal"
+
+
 def test_en_share_counts_urdu_as_hindi():
     assert langroute.en_share(lid(0.1, 0.45, 0.45)) == pytest.approx(0.1)
     assert langroute.en_share({"p_en": 0.0, "p_hi": 0.0, "p_ur": 0.0}) == 0.0

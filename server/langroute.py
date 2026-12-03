@@ -10,6 +10,12 @@ The paper's language stays the default: Koyal keeps the answer unless a signal s
 is in it. A wrong route can never silently save wrong text, because every line is read back
 to her before it is saved.
 
+Koyal not installed: a Whisper model forced to Hindi is the Hindi ear (the vasista22 Hindi model on
+a GPU, the answer model on a CPU), and it writes an English sentence in Devanagari too ("सीपीयू इस
+ब्रेन कंप्यूटर"; 3 Dec: 0 of 8 English answers stayed English). The same check runs on its text
+(decide(ear="whisper"), which also asks the language ID when 3+ words hold no Hindi grammar word),
+and the same lane decodes an English answer again.
+
 Signals (measured in eval/langroute_eval.md, CPU):
   text   Koyal's own words, free (Koyal ran anyway):
            eng   English-looking words: English function words as Koyal spells them ("द",
@@ -58,6 +64,10 @@ ENG_MIXED = float(os.environ.get("LANGROUTE_ENG_MIXED", "0.10"))    # ...or this
 OOV_MIXED = float(os.environ.get("LANGROUTE_OOV", "0.10"))          # ...with this much unknown to the dictionary
 LID_EN = float(os.environ.get("LANGROUTE_LID_EN", "0.50"))          # p(en) share: the lane writes English
 HI_GRAMMAR = float(os.environ.get("LANGROUTE_HI_GRAMMAR", "0.15"))  # Hindi grammar words: Hinglish, stays (english mode)
+# A Whisper Hindi ear (Koyal not installed): this many words and not one Hindi grammar word -> ask the language ID
+NOGRAM_MIN_WORDS = int(os.environ.get("LANGROUTE_NOGRAM_WORDS", "3"))
+# ...and when that Whisper ear already wrote this share of the words in Latin letters, it is English already
+LATIN_DONE = float(os.environ.get("LANGROUTE_LATIN_DONE", "0.6"))
 
 # Whisper lane: ASR_HINGLISH_MODEL value -> the key the eval scores it by, and its model + language
 LANE_EVAL_KEY = {"answer": "turbo-hi", "turbo": "turbo-hi", "hindi-large-v2-vasista22": "vasista22-hi",
@@ -202,7 +212,7 @@ def text_signal(text: str, hint: str | None = None) -> dict:
     words = _words(text)
     hint_words = set(_words(hint)) if hint else set()
     eng, oov = [], []
-    n = 0
+    n = n_latin = 0
     hi_grammar = sum(w in HI_FUNCTION for w in words)
     for w in words:
         if w in EN_FUNCTION:
@@ -213,6 +223,7 @@ def text_signal(text: str, hint: str | None = None) -> dict:
             continue
         n += 1
         latin = bool(_LATIN.search(w))
+        n_latin += latin
         known = not latin and lexicon.known(w)
         if not known:
             oov.append(w)
@@ -220,30 +231,43 @@ def text_signal(text: str, hint: str | None = None) -> dict:
             continue
         if latin or english_looking(w):
             eng.append(w)
-    return {"n": n, "oov": len(oov), "eng": len(eng), "hi_grammar": hi_grammar,
+    return {"n": n, "oov": len(oov), "eng": len(eng), "hi_grammar": hi_grammar, "latin": n_latin,
             "share": round(len(oov) / n, 3) if n else 0.0,
             "eng_share": round(len(eng) / n, 3) if n else 0.0, "dict": lexicon.available(),
             "unknown": oov[:12], "english": eng[:12]}
 
 
-def decide(sig: dict, lid: dict | None = None, how: str | None = None) -> dict:
+def decide(sig: dict, lid: dict | None = None, how: str | None = None, ear: str = "koyal") -> dict:
     """{lane: 'koyal'|'whisper', why, lang, eng, oov, n, p_en?, check_lid?}. Pure: no model, no clock.
 
-    sig = text_signal(koyal_text). lid = detect(...) or None. how = 'hinglish' | 'english' (default:
-    the ASR_LANG_ROUTER setting). The text decides which answers may leave; for those the
+    sig = text_signal(the Hindi ear's text). lid = detect(...) or None. how = 'hinglish' | 'english'
+    (default: the ASR_LANG_ROUTER setting). The text decides which answers may leave; for those the
     language ID is asked (check_lid) and only picks the lane's language ('en' when Whisper hears
-    English, else 'hi') -- or, with how='english', lets only English answers leave."""
+    English, else 'hi') -- or, with how='english', lets only English answers leave.
+    ear = 'koyal' (default) or 'whisper': a Whisper model forced to Hindi is the Hindi ear (Koyal not
+    installed). lane 'koyal' then means "the Hindi ear's text stands"."""
     how = how or mode()
     n = sig["n"]
     base = {"eng": sig["eng"], "oov": sig["oov"], "n": n, "lang": "hi"}
     if not n:
         return {"lane": "koyal", "why": "empty", **base}
+    if ear == "whisper" and sig.get("latin", 0) / n >= LATIN_DONE:
+        # Whisper forced to Hindi often writes an English sentence in English anyway (turbo on a CPU:
+        # 6 of 8, 3 Dec). It stands: a second decode only made her wait ~11 s longer on a CPU.
+        return {"lane": "koyal", "why": "already_english", **{**base, "lang": "en"}}
     eng = sig["eng"] / n
     oov = sig["oov"] / n if sig.get("dict", True) else 0.0      # no dictionary installed: English spelling only
     if eng >= ENG_LEAVE:
         why = "english_words"
     elif eng >= ENG_MIXED and oov >= OOV_MIXED:
         why = "english_and_unknown_words"
+    elif ear == "whisper" and n >= NOGRAM_MIN_WORDS and not sig.get("hi_grammar", 0):
+        # A Whisper model forced to Hindi shortens an English sentence to a few Devanagari words that
+        # look Hindi: "मां इस पास सेल" for "Mitochondria is the powerhouse of the cell." (vasista22,
+        # 3 Dec: 8 of 30 English sentences had no English-looking word). Hindi answers of 3+ words
+        # nearly always have a grammar word (0 of 418 FLEURS sentences, 2 of 300 Hinglish lines
+        # without one). Only the language ID lets such an answer leave, in every mode.
+        why = "no_hindi_grammar"
     else:
         return {"lane": "koyal", "why": "hindi", **base}
     # Hindi grammar: Hinglish, not an English sentence. The default (english) mode keeps it on Koyal
@@ -260,8 +284,10 @@ def decide(sig: dict, lid: dict | None = None, how: str | None = None) -> dict:
         english = p_en >= LID_EN
         if english:
             base["lang"] = "en"
-    if how == "english" and not english:
-        return {"lane": "koyal", "why": "hinglish_kept" if lid is not None else "no_language_id", **base}
+    if (how == "english" or why == "no_hindi_grammar") and not english:
+        if lid is None:
+            return {"lane": "koyal", "why": "no_language_id", **base}
+        return {"lane": "koyal", "why": "hindi" if why == "no_hindi_grammar" else "hinglish_kept", **base}
     return {"lane": "whisper", "why": why, **base}
 
 

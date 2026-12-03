@@ -472,8 +472,10 @@ def status() -> dict:
             "answer_error": _state.answer_error,
             "hindi_model": _state.hindi_name if (_state.hindi_model is not None or _state.koyal) else None,
             "hindi_error": _state.hindi_error,
-            # the language router on Hindi papers (server/langroute.py): only when Koyal is the Hindi ear
-            "lang_router": langroute.mode() if _state.koyal else None,
+            # the language router on Hindi papers (server/langroute.py): Koyal or, when Koyal is not
+            # installed, the Whisper model that hears Hindi answers
+            "lang_router": langroute.mode() if _state.model is not None else None,
+            "lang_router_ear": ("koyal" if _state.koyal else "whisper") if _state.model is not None else None,
             # English words of Hinglish answers from the Whisper lane (server/hinglish.py)
             "english_words": langroute.words_setting() if _state.koyal and langroute.enabled() else None,
             "paper_words": "on" if paperwords_on() else "off",
@@ -1316,15 +1318,16 @@ def _out_of_memory(exc: BaseException) -> bool:
     return "out of memory" in m or "cuda" in m or "cudaerror" in m
 
 
-def _route_answer(speech: np.ndarray, koyal_text: str, hint: str | None = None) -> dict:
+def _route_answer(speech: np.ndarray, koyal_text: str, hint: str | None = None, ear: str = "koyal") -> dict:
     """Should Koyal's hearing of this Hindi-paper answer stand? (server/langroute.py)
     `hint` = the question / key words the app sent (the paper's own terms do not count as English).
+    `ear` = "whisper" when a Whisper model forced to Hindi heard it (Koyal not installed).
     Returns the router's decision plus ms (its own time: the text check, and for an answer that
     leaves Koyal the language ID that picks the lane's language). The language ID uses the
     quickest Whisper model loaded: turbo on a GPU, small on a CPU; if it fails, the lane writes Hindi."""
     t0 = time.perf_counter()
     sig = langroute.text_signal(koyal_text, hint)
-    r = langroute.decide(sig)
+    r = langroute.decide(sig, ear=ear)
     if langroute.needs_lid(r) and koyal_may_be_command(koyal_text):
         # "कलम, कितना टाइम बचा" has an English word, but it is a command: it stays on Koyal and
         # the command double-check hears it (2 Dec GPU exams: the English lane wrote "Column, how
@@ -1333,7 +1336,7 @@ def _route_answer(speech: np.ndarray, koyal_text: str, hint: str | None = None) 
     elif langroute.needs_lid(r):
         lm = _state.answer_model if (_state.answer_model is not None and _state.answer_device == "cuda") else _state.model
         try:
-            r = langroute.decide(sig, langroute.detect(lm, speech))
+            r = langroute.decide(sig, langroute.detect(lm, speech), ear=ear)
         except Exception as exc:          # optional: the lane then decodes in the paper's language
             log.warning("STT route: language ID failed (%s)", exc)
     r.pop("check_lid", None)
@@ -1448,6 +1451,18 @@ def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
             log.warning("STT: GPU out of memory again: beam 1")
             return run_once(None, 1, m, **extra)
 
+    def strip_invented(segs):
+        """The newsreader text and a lone invented last word a Whisper Hindi model adds (see
+        strip_bulletin): cut, and listed in out["hallucination_removed"]."""
+        segs, cut = strip_bulletin(segs)
+        segs, stray = strip_stray_tail(segs)
+        if stray:
+            cut = cut + [stray]
+        if cut:
+            out["hallucination_removed"] = out.get("hallucination_removed", []) + cut
+            log.info("STT removed newsreader hallucination: %r", cut)
+        return segs
+
     def run_once(initial_prompt, beam, m=None, **extra):
         if (m or model) is _state.hindi_model or (_state.lane_model is not None and (m or model) is _state.lane_model):
             # skip long silent stretches when the decoder starts inventing (needs word timestamps)
@@ -1506,88 +1521,110 @@ def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
     model = big if on_gpu else model
     # The language router (server/langroute.py): a Hindi-paper answer Koyal heard stays on Koyal
     # unless English is in it; then the Whisper lane decodes it again. Not when the ear is forced.
-    routed = use_koyal and ear not in EARS and langroute.enabled()
+    # Koyal not installed (or failed to load): a Whisper model forced to Hindi is the Hindi ear, and
+    # it writes an English sentence in Devanagari ("सीपीयू इस ब्रेन कंप्यूटर" for "The CPU is the brain of
+    # the computer.", 3 Dec: 0 of 8 English answers stayed English). The same router checks its text.
+    whisper_ear = (not use_koyal and not _state.koyal and mode == "answer" and lang == "hi" and not math
+                   and ear not in EARS)
+    routed = (use_koyal or whisper_ear) and ear not in EARS and langroute.enabled()
+    heard_key = "koyal_text" if use_koyal else "hindi_text"     # in the route: what the Hindi ear wrote
     with _run_lock:
         try:
             if use_koyal:
                 segs = [koyal_ear.hear(speech)]
-                if routed:
-                    wsegs = None
-                    route = _route_answer(speech, segs[0]["text"], prompt)
-                    if route["lane"] == "whisper":
-                        lane = _state.lane_model or big or _state.model
-                        t_lane = time.perf_counter()
-                        try:
-                            # never a forced language here: forced English translates Hindi speech
-                            wsegs = run(prompt or vocab, BEAM[mode], lane, language="auto")
-                        except RuntimeError as exc:      # the lane failed: Koyal's hearing stands
-                            if not _out_of_memory(exc):
-                                raise
-                            wsegs = None
-                        route["lane_ms"] = int((time.perf_counter() - t_lane) * 1000)
-                        route["lang"] = lane_heard.get("lang") or route["lang"]
-                        if wsegs is None:
-                            route.update(lane="koyal", why=route["why"] + "+lane_failed")
-                        elif route["lang"] not in langroute.lane_languages():
-                            # The English lane is for English sentences (hinglish mode: English or
-                            # Hindi). Whisper heard something else in this one: Hindi (Koyal writes it
-                            # better), or on a short clip Urdu, Arabic, French... (2 Dec replay, every
-                            # exam clip forced into the lane): Koyal's hearing stands.
-                            route.update(lane="koyal", why=route["why"] + "+lane_heard_" + str(route["lang"]),
-                                         lane_text=" ".join(s["text"].strip() for s in wsegs).strip()[:200])
-                        elif (agree := hinglish.agreement(
-                                segs[0]["text"], " ".join(s["text"].strip() for s in wsegs))) < LANE_AGREE_MIN \
-                                and route.get("hi_grammar", 0) > 0:
-                            # Whisper picked English for Hinglish speech and TRANSLATED it ("My mom was
-                            # telling me to go to school..." for "मेरी मॉम बोलती थी स्कूल में जाके...", real
-                            # interviews 3 Dec). A transcription of an English sentence lines up, sound for
-                            # sound, with Koyal's Devanagari of it; a translation does not: Koyal's stands.
-                            # Only with Hindi grammar in Koyal's text: on a real English sentence the sound
-                            # match is rough ("द सीपीयू इज़" / "The CPU is" 0.38) and Whisper's text is kept.
-                            route.update(lane="koyal", why=route["why"] + "+lane_translated", lane_agree=agree,
-                                         lane_text=" ".join(s["text"].strip() for s in wsegs).strip()[:200])
-                        else:
-                            route["koyal_text"] = segs[0]["text"]
-                            route["lane_agree"] = agree
-                            segs, use_koyal, main_model = wsegs, False, lane
-                    # Hinglish that stays on Koyal: its Hindi words stand, its English words come
-                    # from the Whisper lane where they sound alike (server/hinglish.py; Koyal wrote
-                    # "फ़ोटोसिंथिस ... डाइगोक्साइड", b_hinglish_galat 2 Dec). Never for a possible
-                    # command: "कलम, ..." must reach the app exactly as Koyal heard it.
-                    lane = _state.lane_model or big or _state.model
-                    lane_gpu = lane is not None and (
-                        (lane is _state.lane_model and _state.lane_model is not None) or
-                        (lane is big and _state.answer_device == "cuda"))
-                    if use_koyal and langroute.merge_wanted(
-                            route, lane_gpu, paper_word=hinglish.paper_word_heard(segs[0]["text"], prompt)) and \
-                            not koyal_may_be_command(segs[0]["text"]):
-                        t_m = time.perf_counter()
-                        if route.get("lang") == "hi" and route.get("lane_text") and wsegs:
-                            mtext = " ".join(s["text"].strip() for s in wsegs).strip()   # already decoded
-                        else:
-                            try:
-                                # Hindi forced: Hindi speech is transcribed (English words in Latin),
-                                # never translated; a word that does not sound like Koyal's is not taken
-                                msegs = run(prompt or vocab, BEAM[mode], lane, language="hi")
-                            except RuntimeError as exc:      # optional: Koyal's spelling stands
-                                if not _out_of_memory(exc):
-                                    raise
-                                msegs = []
-                            mtext = " ".join(s["text"].strip() for s in msegs).strip()
-                        mg = hinglish.merge(segs[0]["text"], mtext)
-                        route["words_ms"] = int((time.perf_counter() - t_m) * 1000)
-                        if mg["swaps"]:
-                            route["koyal_text"] = segs[0]["text"]
-                            route["english_words"] = [[k, w] for k, w, _ in mg["swaps"]]
-                            segs = [{**segs[0], "text": mg["text"]}]
-                    out["route"] = route
-                    log.info("STT route: %s/%s (%s) english=%s unknown=%s of %s p_en=%s ms=%s lane_ms=%s "
-                             "words_ms=%s english_words=%s koyal=%r",
-                             route["lane"], route["lang"], route["why"], route.get("eng"), route.get("oov"), route.get("n"),
-                             route.get("p_en"), route["ms"], route.get("lane_ms"), route.get("words_ms"),
-                             route.get("english_words"), route.get("koyal_text") or segs[0]["text"])
             else:
                 segs = run(vocab if maths_decode else (prompt or vocab), BEAM[mode], main_model)
+                if routed and main_model is not None and (
+                        main_model is _state.hindi_model or main_model is _state.lane_model):
+                    # before the router reads it: vasista22 fills the quiet after her answer with a
+                    # news bulletin ("...सनलाइट प्रादेशिक समाचारों के इस बुलेटिन में आपका फिर से स्वागत
+                    # है"), whose Hindi kept an English sentence on the Hindi ear (3 Dec)
+                    segs = strip_invented(segs)
+            if routed:
+                rsegs = segs
+                if not use_koyal:
+                    # the timing guard (below) on a copy first: words a Whisper model invented after
+                    # her voice stopped are not hers, and 22 of them kept "रेनफॉल इन इंडिया डिपेंड
+                    # मॉनसून" (Rainfall in India depends on the monsoon.) on the Hindi ear (3 Dec)
+                    rsegs = drop_noisy_squeeze(drop_late_words(rsegs, speech)[0])[0]
+                heard = " ".join(s["text"].strip() for s in rsegs).strip()
+                wsegs = None
+                route = _route_answer(speech, heard, prompt, ear="koyal" if use_koyal else "whisper")
+                if not use_koyal:
+                    route["ear"] = _state.hindi_name if main_model is _state.hindi_model else (
+                        _state.answer_name if main_model is big else _state.name)
+                if route["lane"] == "whisper":
+                    lane = _state.lane_model or big or _state.model
+                    t_lane = time.perf_counter()
+                    try:
+                        # never a forced language here: forced English translates Hindi speech
+                        wsegs = run(prompt or vocab, BEAM[mode], lane, language="auto")
+                    except RuntimeError as exc:      # the lane failed: Koyal's hearing stands
+                        if not _out_of_memory(exc):
+                            raise
+                        wsegs = None
+                    route["lane_ms"] = int((time.perf_counter() - t_lane) * 1000)
+                    route["lang"] = lane_heard.get("lang") or route["lang"]
+                    if wsegs is None:
+                        route.update(lane="koyal", why=route["why"] + "+lane_failed")
+                    elif route["lang"] not in langroute.lane_languages():
+                        # The English lane is for English sentences (hinglish mode: English or
+                        # Hindi). Whisper heard something else in this one: Hindi (Koyal writes it
+                        # better), or on a short clip Urdu, Arabic, French... (2 Dec replay, every
+                        # exam clip forced into the lane): Koyal's hearing stands.
+                        route.update(lane="koyal", why=route["why"] + "+lane_heard_" + str(route["lang"]),
+                                     lane_text=" ".join(s["text"].strip() for s in wsegs).strip()[:200])
+                    elif (agree := hinglish.agreement(
+                            heard, " ".join(s["text"].strip() for s in wsegs))) < LANE_AGREE_MIN \
+                            and route.get("hi_grammar", 0) > 0:
+                        # Whisper picked English for Hinglish speech and TRANSLATED it ("My mom was
+                        # telling me to go to school..." for "मेरी मॉम बोलती थी स्कूल में जाके...", real
+                        # interviews 3 Dec). A transcription of an English sentence lines up, sound for
+                        # sound, with Koyal's Devanagari of it; a translation does not: Koyal's stands.
+                        # Only with Hindi grammar in Koyal's text: on a real English sentence the sound
+                        # match is rough ("द सीपीयू इज़" / "The CPU is" 0.38) and Whisper's text is kept.
+                        route.update(lane="koyal", why=route["why"] + "+lane_translated", lane_agree=agree,
+                                     lane_text=" ".join(s["text"].strip() for s in wsegs).strip()[:200])
+                    else:
+                        route[heard_key] = heard
+                        route["lane_agree"] = agree
+                        segs, use_koyal, main_model = wsegs, False, lane
+                # Hinglish that stays on Koyal: its Hindi words stand, its English words come
+                # from the Whisper lane where they sound alike (server/hinglish.py; Koyal wrote
+                # "फ़ोटोसिंथिस ... डाइगोक्साइड", b_hinglish_galat 2 Dec). Never for a possible
+                # command: "कलम, ..." must reach the app exactly as Koyal heard it.
+                lane = _state.lane_model or big or _state.model
+                lane_gpu = lane is not None and (
+                    (lane is _state.lane_model and _state.lane_model is not None) or
+                    (lane is big and _state.answer_device == "cuda"))
+                if use_koyal and langroute.merge_wanted(
+                        route, lane_gpu, paper_word=hinglish.paper_word_heard(segs[0]["text"], prompt)) and \
+                        not koyal_may_be_command(segs[0]["text"]):
+                    t_m = time.perf_counter()
+                    if route.get("lang") == "hi" and route.get("lane_text") and wsegs:
+                        mtext = " ".join(s["text"].strip() for s in wsegs).strip()   # already decoded
+                    else:
+                        try:
+                            # Hindi forced: Hindi speech is transcribed (English words in Latin),
+                            # never translated; a word that does not sound like Koyal's is not taken
+                            msegs = run(prompt or vocab, BEAM[mode], lane, language="hi")
+                        except RuntimeError as exc:      # optional: Koyal's spelling stands
+                            if not _out_of_memory(exc):
+                                raise
+                            msegs = []
+                        mtext = " ".join(s["text"].strip() for s in msegs).strip()
+                    mg = hinglish.merge(segs[0]["text"], mtext)
+                    route["words_ms"] = int((time.perf_counter() - t_m) * 1000)
+                    if mg["swaps"]:
+                        route["koyal_text"] = segs[0]["text"]
+                        route["english_words"] = [[k, w] for k, w, _ in mg["swaps"]]
+                        segs = [{**segs[0], "text": mg["text"]}]
+                out["route"] = route
+                log.info("STT route: %s/%s (%s) english=%s unknown=%s of %s p_en=%s ms=%s lane_ms=%s "
+                         "words_ms=%s english_words=%s ear=%s heard=%r",
+                         route["lane"], route["lang"], route["why"], route.get("eng"), route.get("oov"), route.get("n"),
+                         route.get("p_en"), route["ms"], route.get("lane_ms"), route.get("words_ms"),
+                         route.get("english_words"), route.get("ear", "koyal"), heard)
         except RuntimeError as exc:
             if not _out_of_memory(exc):
                 raise
@@ -1597,13 +1634,7 @@ def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
             return done(text="", dropped=True, drop_reason="gpu_busy")
         if not use_koyal and main_model is not None and (
                 main_model is _state.hindi_model or main_model is _state.lane_model):
-            segs, cut = strip_bulletin(segs)
-            segs, stray = strip_stray_tail(segs)
-            if stray:
-                cut = cut + [stray]
-            if cut:
-                out["hallucination_removed"] = cut
-                log.info("STT removed newsreader hallucination: %r", cut)
+            segs = strip_invented(segs)
         # A short answer may really be a command ("Kalam, agla sawaal"). Listen to it a
         # second time with the command vocabulary; the client uses alt_text ONLY to spot
         # commands. Her answer words always come from the first pass, untouched.
