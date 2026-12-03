@@ -573,15 +573,27 @@ def test_strip_stray_tail_cuts_a_stretched_unsure_last_word():
 # ---- server timing guard (docs/ONE_KEY_V2.md): synthetic tone + silence -----------
 
 def voice_clip(lead=0.45, voice=2.0, tail=3.0, noise=0.0005, seed=0):
-    """Room noise, then her "voice" (a 220 Hz tone at -17 dBFS), then room noise again.
-    Her voice stops at lead + voice seconds."""
+    """Room noise, then her "voice", then room noise again. Her voice stops at lead + voice seconds.
+    The voice is a pitch around 220 Hz that moves (+-50 Hz, 3 times a second) with two harmonics, at
+    -17 dBFS: like speech it has no steady single peak, so asr.steady_tone does not drop it as a beep."""
     rng = np.random.default_rng(seed)
 
     def bed(s):
         return (rng.standard_normal(int(s * SR)) * noise).astype(np.float32)
 
-    tone = (0.2 * np.sin(2 * np.pi * 220 * np.arange(int(voice * SR)) / SR)).astype(np.float32)
+    t = np.arange(int(voice * SR)) / SR
+    phase = 2 * np.pi * (220 * t - 50 / (2 * np.pi * 3) * np.cos(2 * np.pi * 3 * t))
+    v = np.sin(phase) + 0.6 * np.sin(2 * phase) + 0.4 * np.sin(3 * phase)
+    tone = (0.2 * v / np.sqrt(np.mean(v ** 2)) / np.sqrt(2)).astype(np.float32)
     return np.concatenate([bed(lead), tone + bed(voice), bed(tail)])
+
+
+def test_a_steady_beep_is_not_an_answer(client):
+    """A beep or hum is dropped before any ear hears it (Koyal, padded, wrote "पेड़ों पर" for a tone)."""
+    assert asr.steady_tone(sine(2.0)) and asr.steady_tone(sine(2.0, freq=1000.0, amp=0.05))
+    assert not asr.steady_tone(voice_clip()[int(0.45 * SR): int(2.45 * SR)])
+    body = client.post("/api/stt?lang=hi&mode=answer", content=wav_bytes(sine(2.0))).json()
+    assert body["dropped"] and body["drop_reason"] == "tone", body
 
 
 def timed(*words, nsp=0.1, lp=-0.3):
@@ -713,16 +725,22 @@ class FakeWhisper:
     """Stands in for a faster-whisper model: her words over the tone, and (when `invent`)
     two made-up words starting 0.8 s and 1.2 s after her voice stopped in the clip it got."""
 
-    def __init__(self, invent=True, language=None):
+    def __init__(self, invent=True, language=None, says="Plants make food."):
         self.invent, self.heard = invent, []
         self.language, self.langs = language, []      # what it "hears" when not told; what it was told
+        self.says = says
 
     def transcribe(self, audio, **kw):
         from types import SimpleNamespace as NS
         self.heard.append(len(audio))
         self.langs.append(kw.get("language"))
         end = asr.voice_end(audio)
-        words = [("Plants", 0.5, 0.9), ("make", 0.9, 1.2), ("food.", 1.2, end)]
+        said = self.says.split()
+        if said == ["Plants", "make", "food."]:
+            words = [("Plants", 0.5, 0.9), ("make", 0.9, 1.2), ("food.", 1.2, end)]
+        else:                                          # spread over her voice
+            step = (end - 0.5) / len(said)
+            words = [(w, 0.5 + i * step, 0.5 + (i + 1) * step) for i, w in enumerate(said)]
         if self.invent:
             words += [("Thank", end + 0.8, end + 1.1), ("you.", end + 1.2, end + 1.4)]
         ws = [NS(word=" " + w, start=a, end=b, probability=0.9) for w, a, b in words]
@@ -786,10 +804,27 @@ KOYAL_HINGLISH = "केबोर्ड और माउस इनपुट ड�
 def test_router_off_keeps_koyal_exactly_as_before(client, monkeypatch):
     """ASR_LANG_ROUTER=off: Koyal's text stands even with English in it, nothing else listens, no route field."""
     monkeypatch.setenv("ASR_LANG_ROUTER", "off")
+    monkeypatch.setenv("ASR_PAPER_WORDS", "off")  # the paper's spelling is its own switch (next test)
     fake = _koyal_says(monkeypatch, KOYAL_HINGLISH)
     body = client.post("/api/stt?lang=hi&mode=answer", content=wav_bytes(_long_answer())).json()
-    assert body["text"] == KOYAL_HINGLISH and "route" not in body, body
+    assert body["text"] == KOYAL_HINGLISH and "route" not in body and "paper_words" not in body, body
     assert fake.heard == []                       # no Whisper pass (the clip is too long for the command check)
+
+
+def test_paper_words_respell_a_subject_word_and_say_so(client, monkeypatch):
+    """ASR_PAPER_WORDS on (default): Koyal's "केबोर्ड" is written the usual way, and the answer says what changed."""
+    monkeypatch.setenv("ASR_LANG_ROUTER", "off")
+    monkeypatch.delenv("ASR_PAPER_WORDS", raising=False)
+    _koyal_says(monkeypatch, KOYAL_HINGLISH)
+    body = client.post("/api/stt?lang=hi&mode=answer", content=wav_bytes(_long_answer())).json()
+    assert body["text"] == "कीबोर्ड और माउस इनपुट डिवाइसेस हैं।", body
+    assert body["paper_words"] == [["केबोर्ड", "कीबोर्ड", "subject"]]
+    assert client.get("/api/health").json()["asr"]["paper_words"] == "on"
+    # the question's spelling wins over the heard one ("कोनों" -> "कोणों"), and "3" becomes its number word
+    _koyal_says(monkeypatch, "3 कोनों का योग 180 डिग्री होता है।")
+    q = "एक त्रिभुज के तीनों कोणों का योग कितना होता है?"
+    body = client.post("/api/stt?lang=hi&mode=answer&prompt=" + q, content=wav_bytes(_long_answer())).json()
+    assert body["text"] == "तीनों कोणों का योग 180 डिग्री होता है।", body
 
 
 def test_router_keeps_hindi_on_koyal_and_says_so(client, monkeypatch):
@@ -804,6 +839,7 @@ def test_router_keeps_hindi_on_koyal_and_says_so(client, monkeypatch):
 def test_router_default_keeps_hinglish_on_koyal(client, monkeypatch):
     """Default (ASR_LANG_ROUTER=english): only answers Whisper hears as English leave Koyal. The
     fake model has no language ID, so this Hinglish answer stays on Koyal."""
+    monkeypatch.setenv("ASR_PAPER_WORDS", "off")  # routing only; the paper's spelling has its own test
     monkeypatch.delenv("ASR_LANG_ROUTER", raising=False)
     fake = _koyal_says(monkeypatch, KOYAL_HINGLISH)
     body = client.post("/api/stt?lang=hi&mode=answer", content=wav_bytes(_long_answer())).json()
@@ -815,12 +851,14 @@ def test_router_default_keeps_hinglish_on_koyal(client, monkeypatch):
 # Koyal's hearing of an English sentence (Devanagari): 8 words, not a command.
 KOYAL_ENGLISH = "द सीपीयू इज़ द ब्रेन ऑफ़ द कंप्यूटर"
 LID_ENGLISH = {"p_en": 0.99, "p_hi": 0.01, "p_ur": 0.0, "top": "en", "ms": 1, "window": "full"}
+WHISPER_ENGLISH = "The CPU is the brain of the computer."
+WHISPER_HINGLISH = "keyboard और mouse input devices हैं।"
 
 
-def _english_lane(client, monkeypatch, whisper_hears):
+def _english_lane(client, monkeypatch, whisper_hears, whisper_says=WHISPER_ENGLISH):
     monkeypatch.delenv("ASR_LANG_ROUTER", raising=False)
     fake = _koyal_says(monkeypatch, KOYAL_ENGLISH)
-    fake.language = whisper_hears
+    fake.language, fake.says = whisper_hears, whisper_says
     monkeypatch.setattr(asr.langroute, "detect", lambda model, speech, window="full": dict(LID_ENGLISH))
     body = client.post("/api/stt?lang=hi&mode=answer", content=wav_bytes(_long_answer())).json()
     return fake, body
@@ -831,8 +869,44 @@ def test_english_lane_lets_whisper_pick_the_language(client, monkeypatch):
     translates Hindi speech ("कलम, कितना टाइम बचा" -> "Column, how many times do you have?")."""
     fake, body = _english_lane(client, monkeypatch, whisper_hears="en")
     assert fake.langs == [None]                          # one lane decode, language left to Whisper
-    assert body["text"] == "Plants make food.", body
+    assert body["text"] == WHISPER_ENGLISH, body
     assert body["route"]["lane"] == "whisper" and body["route"]["lang"] == "en"
+    # the sound match of an English sentence and Koyal's Devanagari of it is rough ("सीपीयू" / "CPU"):
+    # with no Hindi grammar in Koyal's text, Whisper's English stands whatever the match
+    assert "lane_agree" in body["route"] and body["route"]["hi_grammar"] == 0
+
+
+# Hinglish with Hindi grammar that Whisper's language ID heard as English (a blind woman's interview
+# answer, 3 Dec): the English lane wrote "My mom was telling me to go to school..." -- a translation.
+KOYAL_HINGLISH_TALK = "मेरी मॉम बोलती थी स्कूल में जाके उन्हें इन्फॉर्म किया जाता था"
+
+
+def test_hinglish_with_hindi_grammar_stays_on_koyal(client, monkeypatch):
+    """Default mode: Hindi grammar words make it Hinglish, which stays on Koyal; no English decode."""
+    monkeypatch.delenv("ASR_LANG_ROUTER", raising=False)
+    monkeypatch.setenv("ASR_PAPER_WORDS", "off")
+    fake = _koyal_says(monkeypatch, KOYAL_HINGLISH_TALK)
+    fake.language = "en"
+    monkeypatch.setattr(asr.langroute, "detect", lambda model, speech, window="full": dict(LID_ENGLISH))
+    body = client.post("/api/stt?lang=hi&mode=answer", content=wav_bytes(_long_answer())).json()
+    assert body["text"] == KOYAL_HINGLISH_TALK, body
+    assert body["route"]["lane"] == "koyal" and body["route"]["why"] == "hinglish_kept"
+    assert body["route"]["hi_grammar"] >= 5
+    assert fake.langs == []                               # nothing decoded it again
+
+
+def test_lane_never_keeps_a_translation(client, monkeypatch):
+    """Hinglish mode sends it to the lane; Whisper picks English and writes a sentence that does not
+    line up with what Koyal heard, while Koyal heard Hindi grammar: a translation. Koyal's text stands."""
+    monkeypatch.setenv("ASR_LANG_ROUTER", "hinglish")
+    monkeypatch.setenv("ASR_PAPER_WORDS", "off")
+    fake = _koyal_says(monkeypatch, KOYAL_HINGLISH_TALK)
+    fake.language, fake.says = "en", "My mom was telling me to go to school and she had informed me."
+    body = client.post("/api/stt?lang=hi&mode=answer", content=wav_bytes(_long_answer())).json()
+    assert body["text"] == KOYAL_HINGLISH_TALK, body
+    r = body["route"]
+    assert r["lane"] == "koyal" and r["why"].endswith("+lane_translated") and r["lane_agree"] < asr.LANE_AGREE_MIN
+    assert r["lane_text"].startswith("My mom was telling me")
 
 
 def test_english_lane_keeps_koyal_when_whisper_hears_hindi(client, monkeypatch):
@@ -842,32 +916,35 @@ def test_english_lane_keeps_koyal_when_whisper_hears_hindi(client, monkeypatch):
     assert body["text"] == KOYAL_ENGLISH, body
     r = body["route"]
     assert r["lane"] == "koyal" and r["why"].endswith("+lane_heard_hi") and r["lang"] == "hi"
-    assert r["lane_text"] == "Plants make food."
+    assert r["lane_text"] == WHISPER_ENGLISH
 
 
 def test_lane_in_another_language_keeps_koyal_even_in_hinglish_mode(client, monkeypatch):
     """On a short clip Whisper may pick Urdu, Arabic, French...: that text is never kept."""
+    monkeypatch.setenv("ASR_PAPER_WORDS", "off")  # routing only; the paper's spelling has its own test
     monkeypatch.setenv("ASR_LANG_ROUTER", "hinglish")
     fake = _koyal_says(monkeypatch, KOYAL_HINGLISH)
     fake.language = "ur"
     body = client.post("/api/stt?lang=hi&mode=answer", content=wav_bytes(_long_answer())).json()
     assert body["text"] == KOYAL_HINGLISH and body["route"]["why"].endswith("+lane_heard_ur"), body
-    fake.language = "hi"                                  # Hinglish written by Whisper: kept in this mode
+    fake.language, fake.says = "hi", WHISPER_HINGLISH     # Hinglish written by Whisper: kept in this mode
     body = client.post("/api/stt?lang=hi&mode=answer", content=wav_bytes(_long_answer())).json()
-    assert body["text"] == "Plants make food." and body["route"]["lane"] == "whisper"
+    assert body["text"] == WHISPER_HINGLISH and body["route"]["lane"] == "whisper", body
 
 
 def test_router_sends_hinglish_to_the_whisper_lane(client, monkeypatch):
     monkeypatch.setenv("ASR_LANG_ROUTER", "hinglish")
     fake = _koyal_says(monkeypatch, KOYAL_HINGLISH)
+    fake.says = WHISPER_HINGLISH
     body = client.post("/api/stt?lang=hi&mode=answer", content=wav_bytes(_long_answer())).json()
-    assert body["text"] == "Plants make food.", body          # the Whisper lane's words
+    assert body["text"] == WHISPER_HINGLISH, body              # the Whisper lane's words
     r = body["route"]
     assert r["lane"] == "whisper" and r["koyal_text"] == KOYAL_HINGLISH and r["lang"] == "hi"
     assert len(fake.heard) == 1                               # the lane decode (the language ID failed on the fake: Hindi)
 
 
 def test_router_leaves_english_papers_and_forced_ears_alone(client, monkeypatch):
+    monkeypatch.setenv("ASR_PAPER_WORDS", "off")  # routing only; the paper's spelling has its own test
     monkeypatch.delenv("ASR_LANG_ROUTER", raising=False)
     _koyal_says(monkeypatch, KOYAL_HINGLISH)
     body = client.post("/api/stt?lang=hi&mode=answer&ear=hindi", content=wav_bytes(_long_answer())).json()

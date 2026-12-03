@@ -87,3 +87,11 @@ def test_paper_word_triggers_the_lane():
     route = {"lane": "koyal", "why": "hindi", "eng": 0}
     assert langroute.merge_wanted(route, lane_on_gpu=True, paper_word=True)
     assert not langroute.merge_wanted(route, lane_on_gpu=True, paper_word=False)
+
+
+def test_koyal_text_ending_like_a_command_gets_the_command_check():
+    from server import asr
+    assert asr.koyal_may_be_command("वाला मूमादद")          # "कलम, मदद" (e2e r_, 3 Dec)
+    assert asr.koyal_may_be_command("कलम अगला सवाल")
+    assert not asr.koyal_may_be_command("यह एक बड़ा मुद्दा है")
+    assert not asr.koyal_may_be_command("मानव हृदय में चार कक्ष होते हैं")

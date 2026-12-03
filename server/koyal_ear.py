@@ -38,6 +38,15 @@ _rec = None            # sherpa-onnx OfflineRecognizer
 _cpu_rec = None        # the CPU one, made only when the GPU could not decode an answer
 _cuda_fails = 0        # answers in a row the GPU could not decode, even with a fresh recognizer
 CUDA_FAILS_MAX = 3
+# Silence after her speech before Koyal decodes it (KOYAL_TAIL_PAD_S). asr.transcribe trims the quiet
+# tail, and on audio that stops abruptly Koyal wrote words past the end: "...लेकिन उसके बाद उसको पढ़ाई
+# करना चाहता हूँ" where turbo heard "...लेकिन उसके" (real interviews of blind women, 3 Dec). Measured in
+# eval/koyal_pad_eval.py (GPU fp32): interviews 24.7% -> 22.1% words wrong, 110 fewer invented words of
+# 4905; FLEURS and exam clips unchanged (5.9 -> 6.0%, 7.0 -> 7.1%). The last 30 ms fade out first: a
+# sound that stops dead is a click. A pure tone could still come out as a word: asr.steady_tone drops
+# those before Koyal hears them.
+TAIL_PAD_S = float(os.environ.get("KOYAL_TAIL_PAD_S", "0.3"))
+TAIL_FADE_S = 0.03
 _backend: str | None = None
 _device = "cpu"
 _precision: str | None = None
@@ -327,6 +336,12 @@ def hear(speech: np.ndarray) -> dict:
     No word times: the timing guards keep a segment they cannot time. Koyal writes nothing
     on silence in published checks, and the quiet-clip check has already run.
     """
+    if TAIL_PAD_S > 0:
+        x = np.array(speech, dtype=np.float32).reshape(-1)
+        n = min(len(x), int(TAIL_FADE_S * 16000))
+        if n:
+            x[len(x) - n:] *= 0.5 * (1 + np.cos(np.linspace(0, np.pi, n, dtype=np.float32)))
+        speech = np.concatenate([x, np.zeros(int(TAIL_PAD_S * 16000), np.float32)])
     if _worker is not None:
         text = _hear_worker(speech)
     elif _rec is not None:

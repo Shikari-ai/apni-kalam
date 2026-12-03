@@ -43,6 +43,25 @@ the coding tool was dictated with Wispr Flow (see [BUILD_LOG.md](BUILD_LOG.md)).
   author's audio series, 43 exam-style Hinglish answers and 100 real FLEURS recordings (`eval/series_hinglish.md`):
   exam-style answers right word for word 23 -> 24 of 43; real pure-Hindi speech changed in 1 line of 100; turbo
   alone is 3x worse on real Hindi (18% vs 6% words wrong), so it never replaces Koyal's Hindi.
+- **Never a translation** (3 Dec): on real interviews of blind women answering in Hinglish, the language watcher sent
+  some answers to the English model, which wrote an English TRANSLATION ("My mom was telling me to go to school..."
+  for "मेरी मॉम बोलती थी स्कूल में जाके..."). Now an answer with Hindi grammar (है, के, में, नहीं, था...) stays on
+  Koyal, and the English model's text is used only if it lines up with what Koyal heard. Hindi grammar in Koyal's
+  text: 0 of 30 English exam sentences, 42 of 43 Hinglish and 30 of 30 Hindi answers (`eval/lane_agree_check.py`).
+- **No words past the end** (3 Dec): on interview clips cut mid-sentence Koyal kept writing after the audio stopped
+  ("...लेकिन उसके बाद उसको पढ़ाई करना चाहता हूँ" where turbo heard "...लेकिन उसके"). Koyal now hears each answer with a
+  short fade and 0.3 s of silence after it: 110 fewer invented words on 259 interview clips (24.7% -> 22.1% words
+  different from YouTube's captions), FLEURS and exam clips unchanged (`eval/koyal_pad_eval.py`). A steady beep or
+  hum is dropped before any ear hears it (`asr.steady_tone`: tones score 1.0, real speech at most 0.77).
+- **The paper's spelling** (3 Dec, `server/paperwords.py`): a word of a Hindi answer that sounds like a word of the
+  question (or the teacher's key words) is written the paper's way: "कोनों" -> "कोणों", "3 कोणों" -> "तीनों कोणों" when the
+  question says "तीनों कोणों" (the maths exam failed that line in every version, the submitted one too). A word that
+  is not plain Hindi and sounds like a school-subject word gets that word's usual spelling ("डाइवोक्साइड" ->
+  "डाइऑक्साइड"; `server/subject_words.txt`). Respelling only: never a word added or dropped. On every saved ear
+  output (418 FLEURS, 300 series, 73 exam-style lines) it changed 8 lines, all closer to what was said, 5 now word for
+  word (`eval/paperwords_check.py`). `ASR_PAPER_WORDS=off` turns it off.
+- **A command that lost its "Kalam"**: a 1-3 word clip ending like a command ("वाला मूमादद" for "कलम, मदद") gets its
+  command phrases scored even in a quiet room; Kalam asks "did you say ...?" before acting.
 - **Commands by key: hold Ctrl, say the command, let go.** "Kalam" is optional; it is never written into her answer.
 - **Everything after "Kalam" is a command, never her answer.** A command Kalam does not know is said back and nothing is
   written; what she says without "Kalam" is her answer, questions included.
@@ -443,6 +462,7 @@ All optional. Copy `.env.example` to `.env` to change them.
 | `KOYAL_WORKER` | `auto` | Koyal in its own process: on Linux with an NVIDIA GPU (the GPU Docker image), where its CUDA onnxruntime and Piper's cannot share one process |
 | `ASR_LANG_ROUTER` | `english` | the language watcher: `english` (English sentences leave Koyal), `hinglish`, `off` |
 | `ASR_HINGLISH_WORDS` | `auto` | English words inside a Hindi answer: Koyal's Hindi plus turbo's English words (`server/hinglish.py`); `auto` = when turbo runs on a GPU, `on` = also on a CPU (7-15 s more per such answer), `off` = Koyal's spelling |
+| `ASR_PAPER_WORDS` | `on` | Hindi answers: a word that sounds like a word of the question / key words, or of the school-subject list, is spelled that way (`server/paperwords.py`); `off` = as heard |
 | `KALAM_TEACHER_PIN` | (none) | a fixed teacher PIN (else set one on the Teacher page) |
 | `APP_BIND` | `127.0.0.1` | who may reach the server; `0.0.0.0` serves a room (set a teacher PIN then) |
 | `KOYAL_ONNX_REPO` | (none) | where `fetch_models.py` downloads Koyal's ONNX files from (`tools/upload_koyal_onnx.py`) |

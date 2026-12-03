@@ -257,6 +257,19 @@ def align(k_words: list[str], w_words: list[str]) -> list[tuple[list[int], list[
     return groups[::-1]
 
 
+def agreement(koyal_text: str, whisper_text: str) -> float:
+    """0..1: the share of Koyal's words that line up with a Whisper word sounding like it (either
+    script). Near 1 when both heard the same sentence; low for a translation ("I didn't join voiceover
+    for any more..." for "मैंने तो कभी अवार्ड के लिए जॉइन नहीं किया था...", real interviews 3 Dec)."""
+    k_words, w_words = [t[1] for t in _split(koyal_text)], [t[1] for t in _split(whisper_text)]
+    if not k_words or not w_words:
+        return 0.0
+    groups = align(k_words, w_words)
+    agree = sum(len(ki) for ki, wi in groups
+                if similarity("".join(k_words[i] for i in ki), "".join(w_words[j] for j in wi)) >= AGREE_MIN)
+    return round(agree / len(k_words), 3)
+
+
 def merge(koyal_text: str, whisper_text: str, take_min: float = TAKE_MIN) -> dict:
     """{text, swaps: [(koyal words, whisper words, similarity)]}: Koyal's text with each run of
     Koyal words replaced by the Whisper English word(s) lined up with it, when they sound alike."""

@@ -2,7 +2,7 @@
 // numbers measured on the 30 Nov 5 dB babble clips (turbo, mean log P per token).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mayBeCommand, commandPhrases, pickCommandGuess } from '../web/lang.js';
+import { mayBeCommand, endsLikeCommand, commandPhrases, pickCommandGuess } from '../web/lang.js';
 
 test('only a short clip that could be a command gets a second look', () => {
   for (const t of ['कलम और ग्लास दबाएं', 'पलम सवार थे', 'कलम योजना सभा', 'प्रधानमंत्री ने एक सवाल', 'कलम सवार', 'प्रधानमंत्री']) {
@@ -53,4 +53,15 @@ test('the 11-run check: a real "next" at p 0.91, gap -1.85 is now guessed; noisy
   const g = pickCommandGuess(phrases, sc, -1.35);
   assert.equal(g?.cmd, 'next');
   for (const t of ['अवधिनाथ सभा', 'कलम सवार थे', 'वालं सबाइबू']) assert.equal(mayBeCommand(t), true, t);
+});
+
+test('a short clip ending like a command gets a second look, even without a Kalam-like first word', () => {
+  // "कलम, मदद" heard as "वाला मूमादद" (e2e r_maths_paper, 3 Dec)
+  for (const t of ['वाला मूमादद', 'फरम मदद', 'कलम सबाल', 'Callum help']) {
+    assert.equal(endsLikeCommand(t), true, t);
+    assert.equal(mayBeCommand(t), true, t);
+  }
+  for (const t of ['मानव हृदय में चार कक्ष होते हैं', 'मेरा नाम मीना है', 'पानी', '', 'यह सरकार की बड़ी मदद है']) {
+    assert.equal(endsLikeCommand(t), false, t);
+  }
 });

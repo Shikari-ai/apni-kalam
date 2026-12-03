@@ -1484,7 +1484,8 @@ async function guessCommand(wav, text, cmd, lang, clip, force = false) {
   if (!force) {
     if (!L?.mayBeCommand || !L.mayBeCommand(text)) return null;
     const loud = !!lvl.noisy || (typeof clip?.floorDb === 'number' && clip.floorDb >= -40);
-    if (!loud && !(cmd && cmd.cmd === 'unknown')) return null;
+    // quiet room: only a garbled "Kalam ..." or a short clip ending like a command ("वाला मूमादद")
+    if (!loud && !(cmd && cmd.cmd === 'unknown') && !L.endsLikeCommand?.(text)) return null;
   }
   if ((clip?.ms ?? 0) > 6000) return null;
   const phrases = L.commandPhrases(lang, S()?.total ?? 0);

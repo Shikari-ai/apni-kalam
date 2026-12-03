@@ -21,6 +21,7 @@ Before those filters two cutters remove INVENTED words only (never hers), and sa
 """
 from __future__ import annotations
 
+import functools
 import io
 import logging
 import os
@@ -35,7 +36,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import hinglish, koyal_ear, langroute
+from . import hinglish, koyal_ear, langroute, paperwords
 
 log = logging.getLogger("kalam.asr")
 
@@ -53,6 +54,7 @@ MAX_COMPRESSION = 2.4
 MAX_PROMPT_CHARS = 400
 MIN_CR_CHARS = 30          # compression-ratio loop check only for segments longer than this
 ALT_MAX_TOKENS = 32        # the command-vocabulary pass: a command is one short sentence
+LANE_AGREE_MIN = 0.5       # the English lane's text replaces Koyal's only if half of Koyal's words line up with it
 ALT_MAX_SECONDS = 6.0      # answers this short (speech after trim_silence) also get a command-vocabulary pass (alt_text);
                            # 6 s: in a loud room the quiet can't be trimmed, a key-mode command measures 4.3-4.8 s
 
@@ -469,6 +471,7 @@ def status() -> dict:
             "lang_router": langroute.mode() if _state.koyal else None,
             # English words of Hinglish answers from the Whisper lane (server/hinglish.py)
             "english_words": langroute.words_setting() if _state.koyal and langroute.enabled() else None,
+            "paper_words": "on" if paperwords_on() else "off",
             "hinglish_model": (_state.lane_name if _state.lane_model is not None else (_state.answer_name or _state.name))
             if _state.koyal and langroute.enabled() else None}
 
@@ -1240,6 +1243,42 @@ KOYAL_COMMAND_WORDS = {
 }
 
 
+TONE_MIN = 0.9       # steady_tone: share of energy in one steady narrow peak (speech <= 0.77, beeps 1.0)
+
+
+def steady_tone(speech: np.ndarray) -> bool:
+    """A beep, whistle or hum, not speech: in nearly every loud frame one narrow frequency peak (5 bins,
+    above ~94 Hz) holds the energy, at the same frequency. Pure tones and mains hum score 1.0; real
+    speech at most 0.77 (418 FLEURS, 73 exam-style, 259 interview clips; speech pitch moves). Koyal,
+    with the tail padding, wrote "पेड़ों पर" for a 2 s 440 Hz tone (test_stt_smoke, 3 Dec)."""
+    frame, hop = 512, 256
+    x = np.asarray(speech, dtype=np.float32).reshape(-1)
+    if len(x) < frame * 4:
+        return False
+    win = np.hanning(frame).astype(np.float32)
+    n = 1 + (len(x) - frame) // hop
+    idx = np.arange(frame)[None, :] + hop * np.arange(n)[:, None]
+    fr = x[idx] * win
+    rms = np.sqrt(np.mean(fr ** 2, axis=1) + 1e-12)
+    keep = 20 * np.log10(rms) > 20 * np.log10(rms.max() + 1e-12) - 30
+    if keep.sum() < 4:
+        return False
+    p = np.abs(np.fft.rfft(fr[keep], axis=1)) ** 2
+    p[:, :3] = 0                                    # below ~94 Hz: rumble, not a beep
+    k = np.argmax(p, axis=1)
+    cs = np.cumsum(np.pad(p, ((0, 0), (3, 3))), axis=1)
+    rows = np.arange(len(k))
+    share = (cs[rows, k + 6] - cs[rows, k + 1]) / (p.sum(axis=1) + 1e-12)     # bins k-2..k+2
+    steady = float(np.mean(np.abs(k - np.bincount(k).argmax()) <= 1))
+    return float(np.median(share)) * steady >= TONE_MIN
+
+
+def paperwords_on() -> bool:
+    """ASR_PAPER_WORDS: on (the default) | off. Hindi answers get the paper's / subject spelling of a
+    word that sounds the same (server/paperwords.py)."""
+    return os.environ.get("ASR_PAPER_WORDS", "on").strip().lower() not in ("off", "0", "no", "false")
+
+
 def koyal_may_be_command(text: str) -> bool:
     from . import lexicon
     words = [w for w in (re.sub(r"[^\wऀ-ॿ]", "", t) for t in str(text or "").split()) if w]
@@ -1248,8 +1287,21 @@ def koyal_may_be_command(text: str) -> bool:
     k = lexicon.sound_key(words[0]) if re.search(r"[ऀ-ॿ]", words[0]) else ""
     if k and 2 <= len(k) <= 4 and lexicon._char_dist(k, "KLM") <= 1:
         return True
-    return any(lexicon.norm(w) in {lexicon.norm(c) for c in KOYAL_COMMAND_WORDS} or w.lower() in KOYAL_COMMAND_WORDS
-               for w in words)
+    if any(lexicon.norm(w) in {lexicon.norm(c) for c in KOYAL_COMMAND_WORDS} or w.lower() in KOYAL_COMMAND_WORDS
+           for w in words):
+        return True
+    # 1-3 words ending like a command's last word: "वाला मूमादद" was "कलम, मदद" (e2e r_, 3 Dec)
+    last = lexicon.sound_key(words[-1]) if re.search(r"[ऀ-ॿ]", words[-1]) else ""
+    return len(words) <= 3 and len(last) >= 2 and last in _command_ending_keys()
+
+
+KOYAL_COMMAND_ENDINGS = ("मदद", "सवाल", "सबाल", "हटाओ", "सुनाओ", "ख़त्म", "दोबारा", "बचा", "पैराग्राफ")
+
+
+@functools.lru_cache(maxsize=1)
+def _command_ending_keys() -> frozenset:
+    from . import lexicon
+    return frozenset(k for k in (lexicon.sound_key(w) for w in KOYAL_COMMAND_ENDINGS) if len(k) >= 2)
 
 
 def _out_of_memory(exc: BaseException) -> bool:
@@ -1329,6 +1381,9 @@ def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
 
     # Cut the quiet lead-in/tail first: empty audio is where Whisper invents words.
     speech = trim_silence(audio)
+    if mode == "answer" and steady_tone(speech):
+        log.info("STT dropped (tone): a steady beep / hum, not speech")
+        return done(dropped=True, drop_reason="tone")
 
     if mode == "fix":          # "भाव नहीं भाप" while her line is read back: fix that one word
         orig_audio = None
@@ -1475,8 +1530,20 @@ def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
                             # exam clip forced into the lane): Koyal's hearing stands.
                             route.update(lane="koyal", why=route["why"] + "+lane_heard_" + str(route["lang"]),
                                          lane_text=" ".join(s["text"].strip() for s in wsegs).strip()[:200])
+                        elif (agree := hinglish.agreement(
+                                segs[0]["text"], " ".join(s["text"].strip() for s in wsegs))) < LANE_AGREE_MIN \
+                                and route.get("hi_grammar", 0) > 0:
+                            # Whisper picked English for Hinglish speech and TRANSLATED it ("My mom was
+                            # telling me to go to school..." for "मेरी मॉम बोलती थी स्कूल में जाके...", real
+                            # interviews 3 Dec). A transcription of an English sentence lines up, sound for
+                            # sound, with Koyal's Devanagari of it; a translation does not: Koyal's stands.
+                            # Only with Hindi grammar in Koyal's text: on a real English sentence the sound
+                            # match is rough ("द सीपीयू इज़" / "The CPU is" 0.38) and Whisper's text is kept.
+                            route.update(lane="koyal", why=route["why"] + "+lane_translated", lane_agree=agree,
+                                         lane_text=" ".join(s["text"].strip() for s in wsegs).strip()[:200])
                         else:
                             route["koyal_text"] = segs[0]["text"]
+                            route["lane_agree"] = agree
                             segs, use_koyal, main_model = wsegs, False, lane
                     # Hinglish that stays on Koyal: its Hindi words stand, its English words come
                     # from the Whisper lane where they sound alike (server/hinglish.py; Koyal wrote
@@ -1584,5 +1651,16 @@ def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
         heard = " ".join(s["text"].strip() for s in segs).strip()
         log.info("STT dropped (%s): %r", reason, heard)
         return done(dropped=True, drop_reason=reason, **stats)
-    return done(text=" ".join(s["text"].strip() for s in kept).strip(),
-                words=[w for s in kept for w in s["words"]], **stats)
+    text = " ".join(s["text"].strip() for s in kept).strip()
+    words = [w for s in kept for w in s["words"]]
+    if mode == "answer" and lang == "hi" and text and paperwords_on():
+        # Words of the paper (the hint: key words + question) and of the school subjects, spelled
+        # the paper's way when they sound the same ("कोनों" -> "कोणों", "3 कोणों" -> "तीनों कोणों",
+        # "डाइवोक्साइड" -> "डाइऑक्साइड"): respelling only, never a word added or dropped.
+        pw = paperwords.fix(text, prompt)
+        if pw["swaps"]:
+            out["paper_words"] = [[a, b, r] for a, b, r in pw["swaps"]]
+            log.info("STT paper words: %r", out["paper_words"])
+            words = paperwords.respell_words(words, text, pw)
+            text = pw["text"]
+    return done(text=text, words=words, **stats)

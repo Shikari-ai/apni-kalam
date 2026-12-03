@@ -57,6 +57,7 @@ ENG_LEAVE = float(os.environ.get("LANGROUTE_ENG", "0.20"))          # English-lo
 ENG_MIXED = float(os.environ.get("LANGROUTE_ENG_MIXED", "0.10"))    # ...or this much English-looking
 OOV_MIXED = float(os.environ.get("LANGROUTE_OOV", "0.10"))          # ...with this much unknown to the dictionary
 LID_EN = float(os.environ.get("LANGROUTE_LID_EN", "0.50"))          # p(en) share: the lane writes English
+HI_GRAMMAR = float(os.environ.get("LANGROUTE_HI_GRAMMAR", "0.15"))  # Hindi grammar words: Hinglish, stays (english mode)
 
 # Whisper lane: ASR_HINGLISH_MODEL value -> the key the eval scores it by, and its model + language
 LANE_EVAL_KEY = {"answer": "turbo-hi", "turbo": "turbo-hi", "hindi-large-v2-vasista22": "vasista22-hi",
@@ -155,6 +156,22 @@ HINDI_SCIENCE = {lexicon.norm(w) for w in (
     "हीलियम", "यूरेनियम", "एल्युमिनियम", "सल्फर", "फॉस्फोरस", "अमोनिया", "मीथेन")}
 
 
+# Hindi grammar words (postpositions, auxiliaries, pronouns, conjunctions). A real English sentence
+# that Koyal writes in Devanagari has none of them ("द हार्ट हैज़ 4 चैम्बर्स"); Hinglish is full of them
+# ("मैंने तो कभी अवार्ड के लिए जॉइन नहीं किया था"). Whisper's language ID heard that Hinglish as English
+# and the English lane TRANSLATED it (real interviews of blind women, 3 Dec): such answers stay on Koyal.
+HI_FUNCTION = {lexicon.norm(w) for w in (
+    "है", "हैं", "था", "थी", "थे", "हो", "के", "की", "का", "को", "में", "से", "ने", "पर", "और", "तो", "कि", "भी",
+    "ही", "नहीं", "नही", "मैं", "मैंने", "मुझे", "मेरा", "मेरी", "मेरे", "हम", "हमें", "हमारा", "हमारी", "यह", "ये",
+    "वो", "वह", "जो", "क्या", "लिए", "कर", "किया", "करना", "करते", "करती", "होता", "होती", "होते", "रहा", "रही",
+    "रहे", "जाता", "जाती", "जाते", "गया", "गई", "गए", "कुछ", "बहुत", "अब", "जब", "तब", "फिर", "लेकिन", "क्योंकि",
+    "उन्हें", "उनको", "उसके", "उसको", "उसकी", "आप", "आपको", "आपके", "हमने", "वाला", "वाली", "वाले", "सकते", "सकती",
+    # verb forms and particles: "थोड़ी सी ग्रूमिंग दी जाए तो" was half translated with only "तो" counted (3 Dec);
+    # not "सी" (also "sea", "C": "वॉटर इवेपोरेट्स फ़्रॉम द सी")
+    "सा", "दी", "दिया", "दिए", "जाए", "जाये", "हुआ", "हुई", "हुए", "लगा", "लगी", "लगता", "बोलती", "बोलता",
+    "थोड़ी", "थोड़ा", "मुझसे", "उनके", "उनकी", "इसके", "इसमें", "उसमें", "करके", "जाके", "होके", "अपनी", "अपना", "अपने")}
+
+
 def english_looking(word: str) -> bool:
     """Does this (normalised) Devanagari word look like an English word written by a Hindi ear?"""
     if word in HINDI_SCIENCE:
@@ -186,6 +203,7 @@ def text_signal(text: str, hint: str | None = None) -> dict:
     hint_words = set(_words(hint)) if hint else set()
     eng, oov = [], []
     n = 0
+    hi_grammar = sum(w in HI_FUNCTION for w in words)
     for w in words:
         if w in EN_FUNCTION:
             eng.append(w)
@@ -202,7 +220,8 @@ def text_signal(text: str, hint: str | None = None) -> dict:
             continue
         if latin or english_looking(w):
             eng.append(w)
-    return {"n": n, "oov": len(oov), "eng": len(eng), "share": round(len(oov) / n, 3) if n else 0.0,
+    return {"n": n, "oov": len(oov), "eng": len(eng), "hi_grammar": hi_grammar,
+            "share": round(len(oov) / n, 3) if n else 0.0,
             "eng_share": round(len(eng) / n, 3) if n else 0.0, "dict": lexicon.available(),
             "unknown": oov[:12], "english": eng[:12]}
 
@@ -227,6 +246,12 @@ def decide(sig: dict, lid: dict | None = None, how: str | None = None) -> dict:
         why = "english_and_unknown_words"
     else:
         return {"lane": "koyal", "why": "hindi", **base}
+    # Hindi grammar: Hinglish, not an English sentence. The default (english) mode keeps it on Koyal
+    # without asking the language ID, which heard such answers as English (real interviews, 3 Dec).
+    hi_share = sig.get("hi_grammar", 0) / n
+    base["hi_grammar"] = sig.get("hi_grammar", 0)
+    if how == "english" and hi_share >= HI_GRAMMAR:
+        return {"lane": "koyal", "why": "hinglish_kept", **base}
     base["check_lid"] = True
     english = False
     if lid is not None:

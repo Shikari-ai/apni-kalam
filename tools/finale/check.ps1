@@ -17,7 +17,39 @@ try {
     else { Bad 'app answers but the ears are not ready (still loading? wait a minute)' }
     if ($h.tts.ready) { Ok ("voice: {0}" -f $h.tts.engine) } else { Bad 'Kalam''s voice is not ready' }
     if ($h.asr.answer_device -eq 'cuda' -and -not $h.asr.hindi_model) { Bad 'GPU build without the Hindi model (Hindi answers less accurate)' }
+    # 3 Dec: on the CPU a Hinglish answer waited 8-10 s and the maths exam ran out of time
+    if ($h.asr.answer_device -ne 'cuda') { Bad 'answers run on the CPU: Hindi answers wait 8-10 s, maths may run out of time (see FIXIT: CPU)' }
+    if ($h.asr.hindi_model -and $h.asr.hindi_model -notlike 'koyal*') { Bad ("Hindi ear is {0}, not Koyal (Koyal files missing? see FIXIT: Koyal)" -f $h.asr.hindi_model) }
+    elseif ($h.asr.hindi_model) { Ok ("Hindi ear: {0}; English words in Hindi answers: {1}; paper words: {2}" -f $h.asr.hindi_model, $h.asr.english_words, $h.asr.paper_words) }
 } catch { Bad 'the app does not answer on http://localhost:8790 (run tools\finale\start.ps1)' }
+
+# One real answer, end to end: Kalam's own Hindi voice says a line, the ear writes it down.
+try {
+    # a Hindi line about photosynthesis, as base64 (PowerShell 5.1 reads this file as ANSI)
+    $line = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('4KSq4KWN4KSw4KSV4KS+4KS2IOCkuOCkguCktuCljeCksuClh+Ckt+CkoyDgpK7gpYfgpIIg4KSq4KWM4KSn4KWHIOCkuOClguCksOCknCDgpJXgpYAg4KSw4KWL4KS24KSo4KWAIOCkuOClhyDgpIXgpKrgpKjgpL4g4KSW4KS+4KSo4KS+IOCkrOCkqOCkvuCkpOClhyDgpLngpYjgpII='))
+    $body = @{ text = $line; lang = 'hi' } | ConvertTo-Json
+    $wav = Join-Path $env:TEMP 'kalam_check.wav'
+    Invoke-WebRequest -Uri 'http://localhost:8790/api/tts' -Method Post -ContentType 'application/json; charset=utf-8' `
+        -Body ([Text.Encoding]::UTF8.GetBytes($body)) -OutFile $wav -TimeoutSec 30 | Out-Null
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    $resp = Invoke-WebRequest -Uri 'http://localhost:8790/api/stt?lang=hi&mode=answer' -Method Post -ContentType 'audio/wav' -InFile $wav -TimeoutSec 60 -UseBasicParsing
+    $sw.Stop()
+    # PowerShell 5.1 reads the reply as Latin-1: decode the bytes as UTF-8 ourselves
+    $r = [Text.Encoding]::UTF8.GetString($resp.RawContentStream.ToArray()) | ConvertFrom-Json
+    $s = [math]::Round($sw.Elapsed.TotalSeconds, 1)
+    $said = ($line -replace '[^\p{L}\p{M}\p{N} ]', '').Split(' ', [StringSplitOptions]::RemoveEmptyEntries)
+    $heard = ([string]$r.text -replace '[^\p{L}\p{M}\p{N} ]', '').Split(' ', [StringSplitOptions]::RemoveEmptyEntries)
+    $same = (($said -join ' ') -eq ($heard -join ' '))
+    $what = if ($same) { 'word for word' } else { "{0} words heard for {1} said, not word for word" -f $heard.Count, $said.Count }
+    if (-not $r.text) { Bad "a test answer came back empty ($s s)" }
+    elseif ($s -le 2.5) { Ok "a test answer took $s s, $what" }
+    else { Bad "a test answer took $s s (want 2.5 s or less), $what`: close other GPU programs, see FIXIT: slow" }
+} catch { Bad 'the test answer failed (is the app up? is the voice ready?)' }
+
+# Other programs on the GPU: renders, recorders and games slow the ear or run it out of memory (4 GB)
+$heavy = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^(blender|obs64|obs32|ffmpeg|Resolve|cs2|GTA5|FiveM.*|FortniteClient.*|steam)$' }
+if ($heavy) { Bad ("heavy programs running: {0} (close them before the demo)" -f (($heavy.ProcessName | Sort-Object -Unique) -join ', ')) }
+else { Ok 'no renders, recorders or games running' }
 
 try {
     $t = (nvidia-smi --query-gpu=temperature.gpu,memory.used,memory.total --format=csv,noheader 2>$null)
@@ -28,7 +60,7 @@ $d = Get-PSDrive -Name ($root.Path.Substring(0, 1))
 if ($d.Free -gt 5GB) { Ok ("disk: {0:N1} GB free" -f ($d.Free / 1GB)) } else { Bad ("disk: only {0:N1} GB free" -f ($d.Free / 1GB)) }
 $os = Get-CimInstance Win32_OperatingSystem
 $free = $os.FreePhysicalMemory * 1KB
-if ($free -gt 3GB) { Ok ("RAM: {0:N1} GB free" -f ($free / 1GB)) } else { Bad ("RAM: only {0:N1} GB free (close other programs)" -f ($free / 1GB)) }
+if ($free -gt 3GB) { Ok ("RAM: {0:N1} GB free" -f ($free / 1GB)) } else { Bad ("RAM: only {0:N1} GB free (close Chrome tabs, other Claude sessions, renders; Docker itself holds several GB)" -f ($free / 1GB)) }
 
 python server\fetch_models.py --verify *> $env:TEMP\kalam_verify.txt
 if ($LASTEXITCODE -eq 0) { Ok 'all model files present (fetch_models --verify)' } else { Bad "a model file is missing: see $env:TEMP\kalam_verify.txt" }

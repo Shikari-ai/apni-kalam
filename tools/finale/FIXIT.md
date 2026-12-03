@@ -23,6 +23,14 @@ A phone hotspot is still worth having for anything that does need the network.
 - **No GPU at the venue / "CUDA" errors in `docker compose logs`:** start the CPU build:
   `start.ps1 -Cpu`. It works on any laptop; Hindi is slower (about 7 s a line) and less accurate.
 - **GPU hot (over 83 C):** lift the laptop for airflow, close other GPU programs, let it cool.
+- **CPU: "answers run on the CPU":** the GPU build did not start or found no GPU. `docker compose down`, then
+  `start.ps1` (not `-Cpu`). On a laptop without an NVIDIA GPU the CPU build is all there is: say so before the
+  demo, and keep to Hindi/English answers (a Hinglish answer waits 8-10 s; the maths paper can run out of time).
+- **Slow: "a test answer took N s":** something else is using the GPU. Close renders (Blender, ffmpeg), OBS,
+  games and the Shorts pipeline; the app needs about 2 GB of the 4 GB card. Then run check.ps1 again.
+- **Koyal: "Hindi ear is ..., not Koyal":** Koyal's files are not in `models\koyal-hi-120m-onnx`. Copy the folder
+  from the backup, or rebuild with `KOYAL_ONNX_REPO` set (README, "Hosting Koyal"). Without Koyal, Hindi answers
+  fall back to Whisper: slower and less accurate, but the exam still works.
 
 ## Microphone and sound
 - **Chrome/Edge asks for the mic:** Allow. Blocked earlier: click the lock icon in the address bar,

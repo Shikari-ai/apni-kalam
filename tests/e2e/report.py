@@ -401,7 +401,9 @@ def write(run_dir: Path, results: list[dict], bench: dict | None, env: dict) -> 
         if m.get("saved_lines"):
             L.append("Saved lines (what she said -> what the sheet shows):\n")
             for s in m["saved_lines"]:
-                L.append(f"- \"{esc(s['said'])}\" -> \"{esc(s['saved'])}\" (folded WER {pct(s['wer_folded'])}{', unsure words ' + str(s['unsure']) if s.get('unsure') else ''}{', all marked unsure' if s.get('all_unsure') else ''})")
+                # word for word first: folded WER forgives near-spellings ("डाइवोक्साइड" for "डाइऑक्साइड"
+                # showed 0%, 3 Dec), so it must never be the only verdict on a line
+                L.append(f"- \"{esc(s['said'])}\" -> \"{esc(s['saved'])}\" ({'word for word' if line_exact(s) else '**not word for word**'}; folded WER {pct(s['wer_folded'])}{', unsure words ' + str(s['unsure']) if s.get('unsure') else ''}{', all marked unsure' if s.get('all_unsure') else ''})")
             L.append("")
         sh = r.get("sheet") or {}
         if sh.get("visible"):

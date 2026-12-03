@@ -1069,7 +1069,22 @@ export function mayBeCommand(text) {
   // a radio-news line out of a short noisy clip ("प्रधानमंत्री") is the model's glitch, not her words
   // "सवाल" as the noise leaves it: सवार, सभा, सबाल, सवाइ (5 dB e2e, 30 Nov)
   const s = ws.join(' ');
-  return wakeish(ws[0]) || QUESTION_WORD.test(s) || /सवार|सभा|सबाल|सबाद|सवाइ|सबाइ/u.test(s) || NEWSREADER.test(s);
+  return wakeish(ws[0]) || QUESTION_WORD.test(s) || /सवार|सभा|सबाल|सबाद|सवाइ|सबाइ/u.test(s) || NEWSREADER.test(s)
+    || endsLikeCommand(text);
+}
+
+// A clip of 1-3 words whose last word sounds like the last word of a Kalam command: "वाला मूमादद" was
+// "कलम, मदद" (e2e r_maths_paper, 3 Dec). Its first word did not sound like Kalam, so it was taken as
+// an answer line. Such a clip gets its command phrases scored even in a quiet room (app.js
+// guessCommand); Kalam still asks "did you say ...?" before acting on a guess.
+const COMMAND_ENDINGS = ['मदद', 'सवाल', 'सबाल', 'हटाओ', 'सुनाओ', 'ख़त्म', 'दोबारा', 'बचा', 'पैराग्राफ',
+  'help', 'question', 'exam', 'paragraph'];
+let endingSkeletons = null;
+export function endsLikeCommand(text) {
+  const ws = tokens(text);
+  if (!ws.length || ws.length > 3) return false;
+  endingSkeletons ??= new Set(COMMAND_ENDINGS.map((w) => soundSkeleton(w)).filter((sk) => sk.length >= 2));
+  return endingSkeletons.has(soundSkeleton(ws[ws.length - 1]));
 }
 
 // Thresholds from the 30 Nov 5 dB babble clips. First set (6 garbled "next question" clips): p 0.73-1.00
