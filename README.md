@@ -24,7 +24,7 @@ human scribe.
 Built for the Scaler × Wispr Flow **"India Runs on Voice"** hackathon. Every instruction to
 the coding tool was dictated with Wispr Flow (see [BUILD_LOG.md](BUILD_LOG.md)).
 
-## New on this branch (2 Dec 2026)
+## New since the round-2 submission (2-4 Dec 2026)
 
 - **A faster, more accurate Hindi ear: Koyal 120M** ([adalat-ai](https://huggingface.co/adalat-ai/koyal-hi-120m-1.0),
   CC-BY-4.0, see `web/credits.txt`), run by **sherpa-onnx** (no PyTorch): fp32 on an NVIDIA GPU, int8 on a CPU.
@@ -68,6 +68,16 @@ the coding tool was dictated with Wispr Flow (see [BUILD_LOG.md](BUILD_LOG.md)).
 - **Access:** the server answers only this laptop (`APP_BIND`); each exam has a secret key, so only its own tab can add
   to it; an optional **teacher PIN** (Teacher page, "Teacher PIN…") guards papers and past exams.
 - **Your own voice as a test set:** `/record.html` (read 45 sentences), `tools/collect_own_voice.py`, `eval/own_voice_eval.py`.
+- **If Koyal's download fails** (3 Dec): Hindi answers go to a Whisper model forced to Hindi (the Whisper Hindi model
+  on a GPU, turbo on a CPU), and the language watcher now reads that text too, after its invented news-bulletin
+  lines and trailing words are cut. An English answer on a Hindi paper stays English: 25 of 30 on a GPU (0 of 8
+  before the fix), 14 of 15 on a CPU. Hindi, Hinglish and noise clips unchanged; 7 of 7 Hindi-paper exams passed.
+- **Koyal downloads by itself** (4 Dec): the build fetches Koyal's files from a public Cloudflare R2 link (a 566 MB
+  zip in two parts, every file checked by SHA-256). Before this, a fresh clone fell back to Whisper for Hindi.
+- **Before and after, same laptop, same clips** (submitted -> now): words wrong on real Hindi speech (FLEURS, 418
+  clips) 8.5% -> **6.6%**; Hindi answer back from the ear 5.17 s -> **0.16 s** (median, GPU) and 6.94 s -> **0.56 s**
+  (CPU only); English sentences on a Hindi paper kept in English 0 of 30 -> **29 of 30**; full exams passed 23 -> **24
+  of 25**; invented lines across all exams 4 -> **0**.
 
 **Contents:** [Run it](#run-it) · [Try it in two minutes](#try-it-in-two-minutes) ·
 [How she uses it](#how-she-uses-it-eyes-closed-by-voice) · [How it works](#how-it-works-the-technical-part) ·
@@ -80,18 +90,18 @@ the coding tool was dictated with Wispr Flow (see [BUILD_LOG.md](BUILD_LOG.md)).
 | Question | Answer |
 |---|---|
 | **Does it need an NVIDIA GPU?** | **No.** Plain `docker compose up` is CPU-only and works on any machine. The GPU is an optional extra file (`docker-compose.gpu.yml`), and the server falls back to the CPU by itself (`ASR_DEVICE=auto`). |
-| **Which model runs on a CPU?** | Whisper **small** for replies, commands and the exam code, and **large-v3-turbo** for answers. The 1.5B Hindi large-v2 model loads **only on a GPU**. Measured in full exams on a fresh clone (our laptop's CPU): she waits about **7 s** from sending a sentence to hearing it read back (about 8 s on a maths paper), and about 1.8 s after a *"sahi hai"*. **Hindi is less accurate on a CPU:** turbo gets about 18% of words wrong on real Hindi speech (FLEURS) against 8.4% for the GPU's Hindi model, so she says *galat* more often; every line is still read back before it is written. |
-| **Is that wait usable?** | It is the wait for the read-back after a whole sentence; a human scribe takes longer to write the sentence down. On our laptop GPU the same wait is about 2 s for English and maths and about 5 s for Hindi (the most accurate, and slowest, model). |
+| **Which model runs on a CPU?** | **Koyal 120M** (int8, ONNX) for Hindi answers, Whisper **large-v3-turbo** for English and maths answers, and Whisper **small** for replies, commands and the exam code. The 1.5B Whisper Hindi model loads only on a GPU, and only matters when Koyal's files are missing. Measured on our laptop with the GPU hidden: a Hindi answer comes back from the ear in about **0.56 s** (median, real FLEURS clips) and she hears the read-back about **1 s** after sending; an English answer takes about 6.6 s. Koyal is as accurate on the CPU as on the GPU: 6.7% of words wrong on real Hindi speech (FLEURS), against 6.6%. 5 of 6 full exams passed on the CPU. |
+| **Is that wait usable?** | It is the wait for the read-back after a whole sentence; a human scribe takes longer to write the sentence down. On our laptop GPU the same wait is about **0.6 s** for Hindi and about 2 s for English and maths. |
 | **Does it run on a Mac?** | Yes, with the same `docker compose up`: it runs on the Mac's own processor in CPU mode (Docker cannot reach Apple's GPU). We have not measured a Mac yet. |
-| **Will it run on an old school PC (i3, 4 GB RAM)?** | Not measured yet, and it may be tight. On disk the CPU image is 3.55 GB, of which 1.4 GB is the speech models; the GPU build is 10.1 GB because it carries NVIDIA's CUDA libraries. The running GPU server uses about 1.7 GB of RAM. With Windows, Docker and Chrome on 4 GB that is tight. Next for old PCs: a smaller Indian-language model (AI4Bharat IndicConformer on ONNX), measured on the same clips, and a one-click installer without Docker. |
+| **Will it run on an old school PC (i3, 4 GB RAM)?** | Not on a real one yet. We simulated two on our laptop: held to 2 cores, Hindi answers took **0.64 s** and English answers on an English paper 9.3 s, and 4 of 6 full exams passed; with AVX also switched off (the cheapest chips), Hindi took 0.71 s and English 14.8 s. Hindi is fast everywhere because Koyal is small (120M); English (turbo) is the slow part on old CPUs. The CPU server peaked at about 2.9 GB of RAM, so with Windows, Docker and Chrome 4 GB is tight. On disk the CPU image was 3.55 GB at submission (1.4 GB of speech models; Koyal's int8 files add 142 MB) and the GPU build 10.1 GB, because it carries NVIDIA's CUDA libraries. Next for old PCs: a one-click installer without Docker. |
 | **Isn't Python too slow?** | The speech models do not run in Python. faster-whisper runs them on CTranslate2, a native C++ engine with int8 weights; Python (FastAPI) only passes the audio in and the text out. The wait comes from the model's size, so the next step for old PCs is a smaller model, not a rewrite in another language. |
 | **What about exam-hall noise?** | Three layers. The page's voice detection measures the room's noise floor and moves it up when the room gets louder; the server runs Silero voice detection inside faster-whisper; and in key mode she holds Space, so she decides when a sentence ends. Two full exams with crowd chatter and hiss mixed in (15 dB and 5 dB) pass with no help. When a command is lost in very loud noise, the clip is scored against Kalam's own command list and Kalam asks *"did you say …?"*; nothing moves without her yes. That check takes under 1 s on a GPU and about 6 s on a CPU, and runs only when a command is lost in noise. Not yet tried in a real noisy hall. |
 | **Who pays for it?** | Students never pay, and government schools run it free. Exam bodies pay: in Aug 2025 UPSC, SSC and NTA were asked to build their own scribe pools, and that revision now waits for a "suitable digital system". Also university exam cells, boards, private schools and coaching institutes: a yearly licence per exam centre for setup, invigilator training, support and checking the sealed log. There is no cloud bill per exam. Pitch deck, slide 13. |
 | **Does any audio go to the cloud?** | **Never, in the exam app.** It is strictly offline and needs no internet after the first build. If its speech server is not running, the page says so and listens to nothing; it never falls back to an online service. The separate **browser preview** at [apni-kalam.pages.dev](https://apni-kalam.pages.dev), made only for trying the flow without installing, uses Chrome's online speech recognition and says so on screen. |
-| **Were the tests only synthetic voices?** | No. Recognition was measured on **418 real recorded human Hindi clips** (Google FLEURS): 8.4% word errors with the Hindi model on a GPU. That is a best case, because that model was trained on FLEURS too; turbo, which never was, gets 18.2%. Two full exams were taken with **every answer a real person's recording** (9 men, 9 women); every line is read back to her before it is written. **The builder took 3 exams with eyes covered** (12 lines, 4 sent back with *galat*, 15 voice commands); the bugs his first two found were fixed the same night. The other full-exam tests use offline Piper and Windows voices, in quiet and noisy rooms. Trials with blind students are the next step. |
+| **Were the tests only synthetic voices?** | No. Recognition was measured on **418 real recorded human Hindi clips** (Google FLEURS): **6.6%** of words wrong with Koyal through the app (9.4% counting every spelling difference). That is a best case, because Koyal was trained on FLEURS too; turbo, which never was, gets 18.2%. Also on **259 clips of 5 blind and low-vision women** speaking in public interviews: 22.1% of words differ from YouTube's captions (32.2% at submission); those captions are machine-made too, so this is a rough measure. Two full exams were taken with **every answer a real person's recording** (9 men, 9 women); every line is read back to her before it is written. **The builder took 3 exams with eyes covered** (12 lines, 4 sent back with *galat*, 15 voice commands); the bugs his first two found were fixed the same night. The other full-exam tests use offline Piper and Windows voices, in quiet and noisy rooms. Trials with blind students are the next step. |
 | **Must she say exactly "sahi hai"?** | No. *haan, haan ji, theek hai, bilkul, yes, ok, likho, likh do, yahi likho* all save the line; *galat, nahi, no, wrong, mat* reject it. A reject word always wins. |
 | **Can it do maths?** | Yes, on maths papers: spoken maths is written as notation (x² + 2x = 8) and read back in words. 22-24 of 25 test sentences right across runs; a full maths exam runs with no human help on the GPU and on a CPU. Diagrams still need a human scribe. |
-| **Is it just a wrapper around Whisper?** | The models are open Whisper checkpoints; the product is what makes them safe in an exam: the read-back loop, closed-vocabulary exam codes, silence and timing guards against invented words, the echo gate, one-key turns, maths notation, and a hash-sealed answer book with her voice behind every line. See [How it works](#how-it-works-the-technical-part). |
+| **Is it just a wrapper around Whisper?** | The models are open checkpoints: Koyal for Hindi answers, Whisper for English, maths, replies and commands. The product is what makes them safe in an exam: the read-back loop, the language watcher (an English sentence on a Hindi paper goes to the English model, never translated), closed-vocabulary exam codes, silence and timing guards against invented words, the echo gate, one-key turns, maths notation, and a hash-sealed answer book with her voice behind every line. See [How it works](#how-it-works-the-technical-part). |
 
 ---
 
@@ -117,12 +127,13 @@ Then open **http://localhost:8790** in Chrome or Edge and allow the microphone.
 
 - No API keys, no accounts, no `.env` needed. [.env.example](.env.example) lists the optional
   settings and their defaults.
-- The first build downloads the speech models (about 1.4 GB, or 2.9 GB for the GPU build; each
-  file is checked by SHA-256) from Hugging Face. After that the app runs **fully offline**.
+- The first build downloads the speech models (about 1.4 GB, or 2.9 GB for the GPU build) from
+  Hugging Face, and Koyal's 566 MB zip from Cloudflare R2 (it keeps 142 MB of it on a CPU, 642 MB on
+  a GPU). Every file is checked by SHA-256. After that the app runs **fully offline**.
 - The page shows up straight away. The first 1-2 minutes after a start, the models are still
   loading (`/api/health` says when they are ready).
 - Plain `docker compose up` runs on the **CPU** on any machine. With an NVIDIA GPU, add the GPU
-  file for faster recognition and the Hindi specialist model:
+  file for faster recognition (Koyal in full precision, plus the Whisper Hindi model as a fallback):
 
   ```bash
   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up --build
@@ -248,6 +259,7 @@ web/audio.js        20 ms frames · voice detection against the room's measured 
 POST /api/stt?mode=answer|reply|command|code|digits&lang=hi|en[&math=1]
   ▼
 server/asr.py       trim the quiet → pick the model for this job → decode
+                    (Hindi answers: Koyal; the language watcher sends an English sentence to turbo)
                     → guards: silence phrases, timing, newsreader lines, loops, echo
                     → text + every word's confidence
   ▼
@@ -270,19 +282,20 @@ come back instantly. The exam code is six digits where one wrong digit opens the
 Maths is numbers and single letters, exactly what normal dictation drops. So each job gets the
 model, and the settings, that measured best for it:
 
-| Job | Model (all int8, CTranslate2 / faster-whisper) | Why this one | Measured |
+| Job | Model (Whisper: int8 on CTranslate2 / faster-whisper; Koyal: sherpa-onnx) | Why this one | Measured |
 |---|---|---|---|
-| **Hindi and Hinglish answers** (GPU) | [vasista22 Whisper Hindi large-v2](https://huggingface.co/digikar/vasista22-whisper-hindi-large-v2-ct2-int8) | Fine-tuned on Indian Hindi speech; writes clean Devanagari | **8.4%** word errors on real Hindi speech (FLEURS), a best case because it was trained on FLEURS too; turbo 18.2%, small 34.6%. About 4-5 s per sentence on our GPU (with the command double-check) |
-| **English answers** | [Whisper large-v3-turbo](https://huggingface.co/Zoont/faster-whisper-large-v3-turbo-int8-ct2) | Best English model that fits a 4 GB laptop GPU; 4 decoder layers, so fast | **7%** word errors on our answer clips, against 20% for small. About 0.7 s per sentence |
+| **Hindi and Hinglish answers** | [Koyal 120M](https://huggingface.co/adalat-ai/koyal-hi-120m-1.0) (fp32 on a GPU, int8 on a CPU); the [vasista22 Whisper Hindi large-v2](https://huggingface.co/digikar/vasista22-whisper-hindi-large-v2-ct2-int8) only when Koyal's files are missing (GPU) | Trained on Indian Hindi speech, small enough to be fast on a CPU too; writes clean Devanagari | **6.6%** of words wrong through the app on real Hindi speech (FLEURS, 418 clips), a best case because it was trained on FLEURS too; the Whisper Hindi model 8.5%, turbo 18.2%, small 34.6%. About **0.16 s** per answer on our GPU and 0.56 s on the CPU (median) |
+| **English answers** | [Whisper large-v3-turbo](https://huggingface.co/Zoont/faster-whisper-large-v3-turbo-int8-ct2) | Best English model that fits a 4 GB laptop GPU; 4 decoder layers, so fast | **7%** word errors on our answer clips, against 20% for small. About 0.7 s per sentence. An English sentence on a Hindi paper is sent here by the language watcher: 29 of 30 kept in English |
 | **Maths answers** (both languages) | turbo + a **maths prompt** + a **loop cutter**, then `web/math.js` | The Hindi model wrote "एक्स" (x) as "एक" (one) and 180 as "एक". Turbo, shown what a maths answer looks like, writes digits and letter names | **22-24 of 25** maths sentences right in the answer book across runs, against 11 of 25 before. About **1.2 s** per line |
 | **Replies and commands** | turbo on the GPU, [Whisper small](https://huggingface.co/Systran/faster-whisper-small) on the CPU; beam 1; a vocabulary prompt | A few words that must come back at once | About **0.17 s** on the GPU |
 | **Command double-check** | the same fast model, a second short pass with the command vocabulary | Catches "Kalam, …" said inside an answer turn | Runs only on answers of 6 s or less, at most 32 tokens |
-| **The exam code** | closed vocabulary: turbo + the Hindi model score each digit (GPU); small (CPU) | Free transcription got 11 of 30 single digits right | Whole code **24/24**, fake codes **0/16**; single digits **95%** GPU, **87%** CPU |
+| **The exam code** | closed vocabulary: turbo + Whisper small score each digit (GPU); small (CPU) | Free transcription got 11 of 30 single digits right | Whole code **32/32**, fake codes **0/16**; single digits **93%** GPU, **86%** CPU |
 | **Kalam's voice** | [Piper](https://huggingface.co/rhasspy/piper-voices) `hi_IN-pratham-medium`, `en_US-hfc_male-medium`; espeak-ng fallback; the browser's voice last | Offline, natural Indian Hindi, fast on a CPU | Never needs the internet |
 | **Browser preview only** | Chrome's built-in speech recognition | A static site has no speech server | Needs internet; not used by the real product |
 
-The GPU comes first and everything falls back to the CPU by itself (`ASR_DEVICE=auto`). The
-Hindi model loads only on a GPU; on a CPU, Hindi answers go to turbo.
+The GPU comes first and everything falls back to the CPU by itself (`ASR_DEVICE=auto`). Koyal
+runs on both. Without Koyal's files, Hindi answers go to the Whisper Hindi model on a GPU and to
+turbo on a CPU.
 
 ### 3. Models and ideas we tried and dropped
 
@@ -306,11 +319,13 @@ Hindi model loads only on a GPU; on a CPU, Hindi answers go to turbo.
 - A segment is dropped when Whisper itself says it is probably silence (no-speech probability over
   0.6 with low confidence), when it loops (compression ratio over 2.4), or when it is a known
   silence phrase.
-- **Timing guard:** a word that starts more than 0.5 s after her voice stopped is dropped. Her voice
+- **Timing guard** (Whisper ears; Koyal gives no word times): a word that starts more than 0.5 s after her voice stopped is dropped. Her voice
   is the 20 ms frames at least 8 dB above the clip's own noise floor. A second rule catches a
   sentence crammed into the last instant.
-- The Hindi model sometimes recites All India Radio bulletin lines it learned in training: it runs
-  with a 1 s silence-skip and a newsreader cutter.
+- The Whisper Hindi model (the fallback when Koyal's files are missing) sometimes recites All India
+  Radio bulletin lines it learned in training: it runs with a 1 s silence-skip and a newsreader cutter.
+- Koyal kept writing past the end of clips cut mid-sentence: it now hears each answer with a short
+  fade and 0.3 s of silence after it.
 - Maths lines: a **loop cutter** keeps one copy of a word said 3+ times in a row, or of a run that
   repeats right after itself (*"एक्स एक्स एक्स एक्स"*, a whole formula twice).
 
@@ -323,7 +338,9 @@ Hindi model loads only on a GPU; on a CPU, Hindi answers go to turbo.
 **c. A misheard word never goes in silently.**
 - Every sentence is **read back before it is saved**. Nothing is written until she says *"sahi hai"*.
 - A word the model is unsure of (confidence below 0.6) is read back with *"शायद"* in front and
-  printed underlined, with a **?** in the margin.
+  printed underlined, with a **?** in the margin. Whisper answers only (English, maths, and Hindi when
+  Koyal's files are missing): Koyal gives no word confidences, so a Hindi answer relies on the
+  read-back alone.
 - After 3 *"galat"* in a row Kalam offers to write the line marked unsure, so she is never stuck.
 - Her recording stays the answer of record: the examiner can play every line.
 
@@ -381,26 +398,34 @@ Hindi model loads only on a GPU; on a CPU, Hindi answers go to turbo.
 
 **j. Speed on an ordinary laptop.**
 - int8 models fit a 4 GB laptop GPU. With no GPU everything runs on the CPU by itself.
-- The CPU code path uses Whisper small, and its Hindi pass reads only the speech plus a short margin.
+- On a CPU, Hindi answers use Koyal's int8 files (about 0.56 s per answer on our laptop's CPU), and
+  replies, commands and the exam code use Whisper small.
 
 ### 5. Every number in one place
 
-All measured on our laptop (RTX 3050 Ti 4 GB). Unless a row says real speech or a real person, the voices are
-synthetic (Piper and Windows voices), which is the main caveat.
+All measured on our laptop (RTX 3050 Ti 4 GB), with the current build (3-4 Dec 2026) unless a row says
+otherwise. Unless a row says real speech or a real person, the voices are synthetic (Piper and Windows voices),
+which is the main caveat.
 
 | What | Result |
 |---|---|
-| Real Hindi speech (FLEURS `hi_in`, 418 clips), word error rate | Hindi model **8.4%** (it was trained on FLEURS, so flattering) · turbo 18.2% · small 34.6% |
+| Real Hindi speech (FLEURS `hi_in`, 418 clips), words wrong through the app | Koyal **6.6%** (9.4% counting every spelling difference; it was trained on FLEURS, so flattering), 33% of sentences word for word · the Whisper Hindi model 8.5% · turbo 18.2% · small 34.6% |
+| Real interviews of 5 blind and low-vision women (259 clips, public YouTube videos) | **22.1%** of words differ from YouTube's captions (machine-made, so a rough measure) · 32.2% at submission |
 | English answers, our clips, word error rate | turbo **7%** · small 20% |
+| An English sentence on a Hindi paper (30 clips) | **29/30** kept in English, 4.6% words wrong · at submission 0/30 (written in Devanagari) |
+| Hinglish (43 exam-style answers · 300 lines of an audio drama) | 8.1% · 9.3% words wrong |
 | Maths, 25 sentences (Hindi, Hinglish, English) | **22-24/25** right in the answer book with maths mode across runs (11/25 without; the synthetic voice varies a little between runs, so the bench now keeps fixed clips) · about 1.2 s per line. Always missed: the whole quadratic formula in one breath |
 | Maths, 20 lines recorded through the browser mic in two full exams (GPU and CPU) | turbo + maths prompt **15/20** exactly right; 3 more wrote *"तीनों"* (all three) as *"3"*, still correct maths; 2 misheard a symbol and were caught by the read-back · Hindi model + maths prompt 4/12 |
-| Whole exam code | **24/24** opened the right paper (GPU and CPU) · **0/16** fake codes opened |
-| One digit per press | GPU **95%** (148/156, 5 asked again, 3 wrong, ~1.7 s) · CPU **87%** (136/156, ~2.5 s) |
-| Speech-to-text alone, GPU | English answer ~0.7 s · maths line ~1.2 s · Hindi answer ~2.4 s for the model (real FLEURS clips) · *"sahi hai"* ~0.17 s · whole code ~0.5 s |
-| Her wait, send to read-back, one student, GPU | English ~2 s · maths ~2.3 s · Hindi ~5 s (the model plus the command double-check and the guards) |
-| Her wait, send to read-back, CPU (fresh clone, full exams) | Hindi science answer ~6.7 s (speech-to-text 5.6 s) · maths ~7.8 s (7.3 s) · *"sahi hai"* ~1.8 s · whole code ~2 s |
-| Full exams, virtual student, GPU (30 Nov 2026) | **21/21 passed with no human help**, 0 echo hits: clean and noisy rooms, Hinglish, English, long pauses, speech rates, one-key turns, forgotten sends, voice commands, a teacher's paper, the maths paper, and **2 exams answered entirely by real human recordings**. Passed = finished with no human help, the right lines under each question and an intact seal; word accuracy is reported separately. Report: `eval/e2e_report.md`. The loudest room (crowd noise at 5 dB) was the exception: her answers were saved (0-5% word errors), but the spoken *"Kalam, agla sawal"* was understood in only 2 of 11 runs, so the second answer stayed in question 1. Fixed: a short garbled clip is now scored against Kalam's own command list (closed vocabulary, like the exam code) and Kalam asks *"क्या आपने कहा: कलम, अगला सवाल?"* before acting. With the fix the loudest-room exam passed **3 of 3** runs, each time on her first try; the **→ key** also moves on. |
-| Full exams on a fresh clone from GitHub, CPU (`docker compose up --build`, as a judge would) | short exam and maths exam both passed with no human help |
+| Whole exam code | **32/32** opened the right paper (GPU and CPU) · **0/16** fake codes opened |
+| One digit per press | GPU **93%** (145/156, 7 asked again, 4 wrong, ~0.7 s) · CPU **86%** (134/156, 11 asked again, 11 wrong, ~3.6 s) · at submission GPU 95% (148/156) |
+| Speech-to-text alone, GPU | Hindi answer **~0.16 s** (Koyal, real FLEURS clips; slowest 10% 1.1 s) · English answer ~0.7 s · maths line ~1.2 s · *"sahi hai"* ~0.17 s · whole code ~0.5 s |
+| Her wait, send to read-back, one student, GPU | Hindi **~0.6 s** · English ~2 s · maths ~2.3 s · at submission Hindi ~5 s |
+| CPU only (our laptop with the GPU hidden) | Hindi answer: the ear ~0.56 s, the read-back ~1 s after sending; 6.7% words wrong on FLEURS · English answer ~6.6 s · **5 of 6** full exams passed · peak RAM 2.9 GB |
+| Her wait, send to read-back, CPU (fresh clone, full exams, submitted version, 30 Nov) | Hindi science answer ~6.7 s (speech-to-text 5.6 s) · maths ~7.8 s (7.3 s) · *"sahi hai"* ~1.8 s · whole code ~2 s |
+| Full exams, virtual student, GPU (3 Dec 2026, 25 exams) | **24/25 passed with no human help**, 0 invented lines; answers right on the first read-back 84%, commands done on the first try 98%, saved lines word for word 86% (submitted version on the same exams: 23/25, 70%, 95%, 72%). The one failure: a real-voice exam where all 9 answers were saved, but her one-word fix (*"एमएस नहीं ms"*) was heard as *"इन इस नहीं है"*, taken for Kalam's own read-back echoing, and nothing was changed. Run again on 4 Dec on the pushed build: **passed** with no help, 9/9 answers saved, 5/9 right on the first read-back, 0 invented lines, 0.8 s median wait; her fixes still did not land ("ms" stayed "एमएस") |
+| If Koyal's download fails (3 Dec 2026) | GPU: an English sentence on a Hindi paper kept in English 25/30 (0/8 before the fix), 7/7 Hindi-paper exams passed · CPU: 14/15 kept |
+| Full exams, virtual student, GPU (submitted version, 30 Nov 2026) | **21/21 passed with no human help**, 0 echo hits: clean and noisy rooms, Hinglish, English, long pauses, speech rates, one-key turns, forgotten sends, voice commands, a teacher's paper, the maths paper, and **2 exams answered entirely by real human recordings**. Passed = finished with no human help, the right lines under each question and an intact seal; word accuracy is reported separately. Report: `eval/e2e_report.md`. The loudest room (crowd noise at 5 dB) was the exception: her answers were saved (0-5% word errors), but the spoken *"Kalam, agla sawal"* was understood in only 2 of 11 runs, so the second answer stayed in question 1. Fixed: a short garbled clip is now scored against Kalam's own command list (closed vocabulary, like the exam code) and Kalam asks *"क्या आपने कहा: कलम, अगला सवाल?"* before acting. With the fix the loudest-room exam passed **3 of 3** runs, each time on her first try; the **→ key** also moves on. |
+| Full exams on a fresh clone from GitHub, CPU (`docker compose up --build`, as a judge would; submitted version, 30 Nov) | short exam and maths exam both passed with no human help |
 | Real person, eyes covered (the builder, 29 Nov 2026) | 3 exams by voice and one key: 12 lines written, 4 read-backs rejected with *galat* and said again, 15 voice commands; the first two found bugs (stuck on question 1, marks over the limit, commands waiting for Space), fixed that night; the third was finished unaided in 8 minutes |
 | Echo (Kalam hearing itself) | 0 hits in the end-to-end runs |
 
@@ -408,7 +433,7 @@ synthetic (Piper and Windows voices), which is the main caveat.
 
 | Part | What it is |
 |---|---|
-| `server/` | FastAPI app. `asr.py`: speech recognition (faster-whisper), model routing, the guards, closed-vocabulary code scoring, the maths ear. `tts.py`: Piper voices with an espeak-ng fallback. `store.py`: sessions, clips, hash-chained log. `papers.py`: question papers, exam codes, the maths flag. `fetch_models.py`: pinned, checksummed model download at build time. |
+| `server/` | FastAPI app. `asr.py`: speech recognition (faster-whisper), model routing, the guards, closed-vocabulary code scoring, the maths ear. `koyal_ear.py`, `koyal_sherpa.py`, `koyal_worker.py`: Koyal, the Hindi answer ear (sherpa-onnx). `langroute.py`: the language watcher. `hinglish.py`: English words inside Hindi answers. `paperwords.py`: the paper's spelling. `wordfix.py`: fixing one word by voice. `lexicon.py`: the Hindi word list. `access.py`: exam keys and the teacher PIN. `tts.py`: Piper voices with an espeak-ng fallback. `store.py`: sessions, clips, hash-chained log. `papers.py`: question papers, exam codes, the maths flag. `fetch_models.py`: pinned, checksummed model download at build time. |
 | `web/` | Plain HTML, CSS and ES modules, with no build step and no framework. `core.js`: the exam state machine (pure, unit-tested). `audio.js`: mic capture, voice detection, echo gate, devices. `lang.js`: every spoken line plus the command and digit parsers. `math.js`: spoken maths to notation and back to words. `paper.js`: the teacher's paste parser. |
 | `tests/` | Node and pytest unit tests, the end-to-end "virtual student", and the maths benches (`tests/e2e/math_bench.py`, `math_live_eval.py`). |
 | `docs/` | `CONTRACT.md` (API and design contract), one-key spec. |
@@ -416,8 +441,8 @@ synthetic (Piper and Windows voices), which is the main caveat.
 ## Tests
 
 ```bash
-npm test                                     # 176 front-end tests (node --test)
-python -m pytest tests/test_server.py        # 73 server tests
+npm test                                     # 192 front-end tests (node --test)
+python -m pytest                             # 192 server and tool tests (3 skipped)
 python tests/e2e/run_all.py                  # virtual student: full exams in Chrome
 python tests/e2e/math_bench.py --math        # 25 spoken maths sentences through the speech path
 ```
@@ -435,7 +460,7 @@ and `eval/e2e_report.md`.
 
 - Version one is for students with **clear speech**. Speech affected by cerebral palsy needs its
   own testing before anyone should rely on it.
-- No blind student has used it yet. Our real-person evidence is the builder's own eyes-covered exams and real recorded voices (FLEURS); the rest used synthetic voices. Trials with blind students come first in the launch plan.
+- No blind student has used it yet. Our real-person evidence is the builder's own eyes-covered exams, real recorded voices (FLEURS) and 259 clips of 5 blind and low-vision women from public interviews (recognition only, not full exams); the rest used synthetic voices. Trials with blind students come first in the launch plan.
 - It is a prototype for homework and school unit tests, not yet approved by any exam board.
 - Hindi and English only for now.
 - Maths: equations and expressions said aloud, one step per line. Long formulas said in one
