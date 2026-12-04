@@ -239,7 +239,7 @@ def ensure_hindi(allow_download=True):
         log(f"ASR (Hindi): {HINDI_DIR} ok (verified)")
         return True
     if not wanted:
-        log("ASR (Hindi): not needed for the CPU build (Hindi answers use turbo)")
+        log("ASR (Hindi): the Whisper Hindi model is not needed for the CPU build (Hindi answers use Koyal)")
         return "skipped"
     if not allow_download:
         return False

@@ -13,6 +13,14 @@ removing or reordering any line breaks every hash after it, so the last hash
 types to the chain: "session" (seq 1, the session record) and "clip" (one per
 stored recording, with its sha256), so the head hash also covers who sat the exam
 and every word of audio.
+
+The head hash alone cannot catch someone who rewrites the whole log on the laptop and
+recomputes every hash. So the answer sheet also shows a seal code (4 Dec 2026): the first
+16 hex characters of the hash of the exam's "finished" entry, as XXXX-XXXX-XXXX-XXXX, for
+the invigilator to write on the attendance sheet. That entry's hash never changes after the
+exam (later entries are chained after it), and any rewrite before it changes it; 64 bits
+cannot be matched by trying rewrites. An exam with no "finished" entry is sealed by its
+last entry.
 """
 from __future__ import annotations
 
@@ -29,6 +37,19 @@ from pathlib import Path
 from .access import key_matches, new_key
 
 GENESIS = "0" * 64
+SEAL_CHARS = 16   # hex characters of the seal code: 64 bits
+
+
+def seal_code(h: str) -> str:
+    """'3f9a12c4…' -> '3F9A-12C4-…' (the first SEAL_CHARS hex characters, in groups of 4)."""
+    s = h[:SEAL_CHARS].upper()
+    return "-".join(s[i:i + 4] for i in range(0, len(s), 4))
+
+
+def seal_entry(events: list[dict]) -> dict | None:
+    """The entry the seal code is taken from: the last "finished" one, else the last entry."""
+    fin = next((e for e in reversed(events) if e.get("type") == "finished"), None)
+    return fin or (events[-1] if events else None)
 SAFE_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")   # session and clip ids (no path tricks)
 CLIP_KINDS = ("answer", "reply", "command", "practice")
 SERVER_TYPES = ("session", "clip")    # written by the server only, never by the web
@@ -276,6 +297,7 @@ class Store:
         with self._lock:
             events, bad_lines = self._read_events(d / "log.jsonl")
         ok, bad_seq = verify_chain(events)
+        seal = seal_entry(events)
         lines = build_lines(events)
         by_question: dict[str, list] = {}
         for ln in lines:
@@ -296,6 +318,10 @@ class Store:
             "by_question": by_question,
             "log": events,
             "head_hash": events[-1]["hash"] if events else GENESIS,
+            # the seal code the invigilator writes down (see the module docstring)
+            "seal": seal_code(seal["hash"]) if seal else None,
+            "seal_of": None if not seal else ("finished" if seal.get("type") == "finished" else "last_entry"),
+            "seal_seq": seal["seq"] if seal else None,
             "clips": clips,
             # bad_lines = half-written lines from a crash (never acknowledged to the web).
             # They are skipped; tampering with any real line still breaks chain_ok.

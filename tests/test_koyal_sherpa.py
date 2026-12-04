@@ -251,7 +251,12 @@ def test_real_cpu_decode_without_torch():
             x = np.zeros(16000, np.float32)
         out = koyal_ear.hear(x)
         assert set(out) == {{"text", "no_speech_prob", "avg_logprob", "n_tokens", "words"}}
-        assert out["words"] == []
+        ws = out["words"]
+        if clip:   # each word: its confidence and times, in the order and spelling of the text
+            assert [w["w"] for w in ws] == out["text"].split(), (ws, out["text"])
+            assert all(0.0 <= w["p"] <= 1.0 and 0.0 <= w["start"] <= w["end"] <= len(x) / 16000 + 0.4
+                       for w in ws), ws
+            assert all(a["start"] <= b["start"] for a, b in zip(ws, ws[1:])), ws
         print(koyal_ear.backend(), dev, koyal_ear.precision(), "torch" in sys.modules, "nemo" in sys.modules)
         print(len(out["text"]) > 0 if clip else True)
     """)
@@ -284,3 +289,60 @@ def test_koyal_in_its_own_process(monkeypatch):
     finally:
         if koyal_ear._worker is not None:
             koyal_ear._worker.kill()
+
+
+def test_confidence_puts_koyal_unsure_on_the_app_line():
+    """Koyal's raw 0.5 (its token probability) lands on the app's 0.6 "शायद" line (web/core.js)."""
+    import math
+    assert koyal_sherpa.confidence(0.0) == 1.0
+    assert koyal_sherpa.confidence(math.log(koyal_sherpa.UNSURE_RAW)) == pytest.approx(0.6, abs=0.001)
+    assert koyal_sherpa.confidence(math.log(0.9)) > 0.6 > koyal_sherpa.confidence(math.log(0.3))
+    assert koyal_sherpa.confidence(5.0) == 1.0                  # never above 1
+
+
+def test_words_of_groups_tokens_into_words():
+    """A leading space starts a word; a word's confidence is its least sure token; times lose the
+    5 ms lead pad koyal_sherpa adds before decoding."""
+    lead = koyal_sherpa.LEAD_PAD / koyal_sherpa.SAMPLE_RATE
+    toks = [" कुछ", " अणु", "ओं", " में"]
+    ts = [0.1 + lead, 0.4 + lead, 0.48 + lead, 0.8 + lead]
+    du = [0.08, 0.08, 0.08, 0.16]
+    lps = [-0.01, -0.2, -0.9, -0.05]
+    ws = koyal_sherpa.words_of(toks, ts, du, lps, "कुछ अणुओं में")
+    assert [w["w"] for w in ws] == ["कुछ", "अणुओं", "में"]
+    assert [w["start"] for w in ws] == [0.1, 0.4, 0.8] and [w["end"] for w in ws] == [0.18, 0.56, 0.96]
+    assert ws[1]["p"] == koyal_sherpa.confidence(-0.9) and ws[1]["p"] < 0.6 < ws[0]["p"]
+    # no durations from an older sherpa-onnx: 40 ms a token, the starts still stand
+    assert [w["start"] for w in koyal_sherpa.words_of(toks, ts, None, lps, "कुछ अणुओं में")] == [0.1, 0.4, 0.8]
+
+
+def test_words_of_gives_nothing_it_cannot_line_up():
+    """A word list that does not spell the text exactly, or token fields of different lengths:
+    no words at all (the answer gets no unsure marks and no timing guard), never wrong ones."""
+    toks, ts, lps = [" कुछ", " अणु", "ओं"], [0.1, 0.4, 0.48], [-0.1, -0.1, -0.1]
+    assert koyal_sherpa.words_of(toks, ts, None, lps, "कुछ अणु ओं") == []
+    assert koyal_sherpa.words_of(toks, ts[:2], None, lps, "कुछ अणुओं") == []
+    assert koyal_sherpa.words_of([], [], None, [], "") == []
+
+
+def test_worker_reply_carries_the_words(monkeypatch):
+    """server/koyal_worker.py answers {"text", "words"}: the words cross the process boundary;
+    a plain-text reply (an older worker) is still read, without words."""
+    import io
+    import json
+    import struct
+
+    words = [{"w": "पानी", "p": 0.97, "start": 0.3, "end": 0.7}]
+
+    class Fake:
+        def __init__(self, body: bytes):
+            self.stdin, self.stdout = io.BytesIO(), io.BytesIO(struct.pack("<I", len(body)) + body)
+
+    body = json.dumps({"text": "पानी", "words": words}, ensure_ascii=False).encode("utf-8")
+    monkeypatch.setattr(koyal_ear, "_worker_lock", __import__("threading").Lock())
+    monkeypatch.setattr(koyal_ear, "_worker", Fake(body))
+    out = koyal_ear.hear(np.zeros(16000, np.float32))
+    assert out["text"] == "पानी" and out["words"] == words
+    monkeypatch.setattr(koyal_ear, "_worker", Fake("पानी".encode("utf-8")))
+    out = koyal_ear.hear(np.zeros(16000, np.float32))
+    assert out["text"] == "पानी" and out["words"] == []

@@ -88,6 +88,40 @@ def test_chain_links_and_detects_tampering(tmp_path):
     assert summ["chain_ok"] is False and summ["chain_bad_seq"] == 3
 
 
+def test_seal_code_survives_later_entries_but_not_a_rewritten_log(tmp_path):
+    """The seal code (4 Dec): the invigilator writes it down at the end; a rewrite that recomputes
+    every hash keeps the chain unbroken, but the seal no longer matches the paper."""
+    s = Store(tmp_path)
+    sid = s.create_session("Asha", "p1", 60, 20, "hi")["id"]
+    s.append_event(sid, "line_saved", {"q": 1, "text": "पहली लाइन", "clip_id": "a"})
+    assert s.summary(sid)["seal_of"] == "last_entry"
+    fin = s.append_event(sid, "finished", {"reason": "student", "lines": 1})
+    summ = s.summary(sid)
+    assert summ["seal_of"] == "finished" and summ["seal_seq"] == fin["seq"]
+    paper = summ["seal"]
+    assert paper == "-".join(fin["hash"][i:i + 4] for i in range(0, 16, 4)).upper()
+    assert len(paper) == 19
+
+    s.append_event(sid, "sheet_printed", {})            # later entries: head moves, seal stays
+    later = s.summary(sid)
+    assert later["head_hash"] != fin["hash"] and later["seal"] == paper
+
+    # Someone changes her line on the laptop and recomputes every hash after it.
+    log = tmp_path / "sessions" / sid / "log.jsonl"
+    events = [json.loads(x) for x in log.read_text("utf-8").splitlines()]
+    prev = GENESIS
+    for e in events:
+        if e["type"] == "line_saved":
+            e["data"]["text"] = "दूसरी लाइन"
+        e["prev"] = prev
+        e["hash"] = event_hash(prev, e["seq"], e["ts"], e["type"], e["data"])
+        prev = e["hash"]
+    log.write_text("".join(json.dumps(e, ensure_ascii=False) + "\n" for e in events), "utf-8")
+    forged = Store(tmp_path).summary(sid)
+    assert forged["chain_ok"] is True                    # the hash chain alone cannot see it
+    assert forged["seal"] != paper                       # the code on paper does
+
+
 def test_chain_survives_half_written_line(tmp_path):
     s = Store(tmp_path)
     sid = s.create_session("", "", 30, 0, "en")["id"]
@@ -615,6 +649,34 @@ def test_voice_end_is_the_last_loud_frame():
     assert asr.voice_end(np.zeros(SR, np.float32)) is None              # nothing above the floor
     assert asr.voice_end(np.random.default_rng(3).normal(0, 0.001, SR).astype(np.float32)) is None
     assert asr.voice_end(sine(0.1)) is None                              # too short for a floor
+
+
+def test_koyal_words_get_the_timing_guard_and_follow_the_hinglish_merge():
+    """Koyal's words (koyal_sherpa.words_of) carry times like Whisper's, so the timing guard reads
+    them too; when the Hinglish merge respells words one for one, the word list follows the new
+    text (a changed word is not unsure: both ears heard its sound), else it is emptied."""
+    x = voice_clip()                     # her voice stops at 2.45 s
+    seg = {"text": "मानव हृदय में चार कक्ष होते", "no_speech_prob": 0.0, "avg_logprob": -0.2, "n_tokens": 6,
+           "words": [{"w": w, "p": 0.9, "start": a, "end": b} for w, a, b in (
+               ("मानव", 0.5, 0.9), ("हृदय", 0.9, 1.3), ("में", 1.3, 1.5), ("चार", 1.5, 1.8),
+               ("कक्ष", 1.8, 2.1), ("होते", 3.6, 3.9))]}
+    segs, removed, _ = asr.drop_late_words([seg], x)
+    assert removed == ["होते"] and segs[0]["text"] == "मानव हृदय में चार कक्ष"
+
+    ws = [{"w": "फ़ोटोसिंथिस", "p": 0.31, "start": 0.5, "end": 1.2}, {"w": "होता", "p": 0.95, "start": 1.2, "end": 1.5}]
+    new = asr.words_follow(ws, "Photosynthesis होता")
+    assert [w["w"] for w in new] == ["Photosynthesis", "होता"] and new[0]["p"] == 1.0
+    assert new[0]["start"] == 0.5 and new[1] is ws[1]
+    assert asr.words_follow(ws, "Photo synthesis होता") == [] and asr.words_follow([], "होता") == []
+    # one Koyal word became two English words (real interviews, 4 Dec): the merge's swaps say so
+    k = [{"w": w, "p": 0.4, "start": a, "end": a + 0.4} for w, a in (("कभी", 0.0), ("दिसिंग,", 0.5), ("किया", 1.0))]
+    new = asr.words_follow(k, "कभी this thing, किया", [("दिसिंग", "this thing", 0.65)])
+    assert [w["w"] for w in new] == ["कभी", "this", "thing,", "किया"] and [w["p"] for w in new] == [0.4, 1.0, 1.0, 0.4]
+    assert new[1]["start"] == new[2]["start"] == 0.5 and new[2]["end"] == 0.9
+    # two Koyal words became one; a swap that does not spell the text gives nothing
+    k2 = [{"w": w, "p": 0.4, "start": a, "end": a + 0.4} for w, a in (("यह", 0.0), ("फोटो", 0.5), ("सिंथेसिस", 1.0))]
+    assert [w["w"] for w in asr.words_follow(k2, "यह photosynthesis", [("फोटो सिंथेसिस", "photosynthesis", 0.9)])] ==         ["यह", "photosynthesis"]
+    assert asr.words_follow(k2, "वह photosynthesis", [("फोटो सिंथेसिस", "photosynthesis", 0.9)]) == []
 
 
 def test_timing_guard_drops_late_invented_words():

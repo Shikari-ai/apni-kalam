@@ -74,7 +74,7 @@ function askPin(why) {
 const mods = {};
 const modErrors = {};
 async function loadModules() {
-  const want = { core: './core.js', lang: './lang.js', audio: './audio.js', engines: './engines.js' };
+  const want = { core: './core.js', lang: './lang.js', audio: './audio.js', engines: './engines.js', seal: './seal.js' };
   await Promise.all(Object.entries(want).map(async ([name, path]) => {
     try { mods[name] = await import(path); } catch (e) {
       modErrors[name] = e?.message || String(e);
@@ -2210,6 +2210,7 @@ function sheetFromServer(s, id) {
   return {
     id: session.id || id, student: session.student, studentFrom: session.student_from || '', roll: session.roll, paper, lang: session.lang, minutes: session.minutes, extra: session.extra,
     created: session.created_ts || session.created, lines, log: Array.isArray(s.log) ? s.log : [], head: s.head_hash || null,
+    seal: s.seal || null, sealOf: s.seal_of || null,
     clips: s.clips || {}, chainOk: s.chain_ok, chainBadSeq: s.chain_bad_seq, clipsOk: s.clips_ok, clipsBad: s.clips_bad || [],
     badLines: Number(s.bad_lines) || 0, local: false,
   };
@@ -2475,6 +2476,17 @@ function renderSheet(sh) {
       <h2 id="v-t">${STAMP[3]}${STAMP[4] ? ` <span class="hi" lang="hi">${STAMP[4]}</span>` : ''}</h2>
       <ul class="v-checks">${checks.join('')}</ul>
       ${sh.head ? `<p class="v-code">Log fingerprint (SHA-256) <code class="hash">${esc(sh.head)}</code></p>` : ''}
+      ${sh.seal ? `<div class="v-seal">
+        <p class="seal-line">Seal code <b class="seal-code">${esc(sh.seal)}</b></p>
+        <p class="seal-note">${sh.sealOf === 'finished'
+          ? 'Invigilator: write this code on the attendance sheet when the exam ends. Typed back here later, it shows whether this exam’s record on the laptop is still the one that was sealed.'
+          : 'This exam has no end entry yet, so the code covers the record up to its last entry.'}</p>
+        <form class="seal-check no-print" autocomplete="off">
+          <label>Code from the attendance sheet <input name="seal" spellcheck="false" inputmode="text" maxlength="80"></label>
+          <button type="submit">Check</button>
+          <output class="seal-result" role="status" aria-live="polite"></output>
+        </form>
+      </div>` : ''}
     </section>`;
   const alarm = state === 'bad'
     ? `NOT VERIFIED: ${sh.chainOk === false ? 'the exam log was changed after it was written' : 'some recordings were changed or are missing'}. See the verification box below.`
@@ -2559,6 +2571,18 @@ function renderSheet(sh) {
   const body = $('sheet-body');
   body.innerHTML = html;
   body.querySelectorAll('.play-all').forEach((b) => b.addEventListener('click', () => playAll(b)));
+  const sealForm = body.querySelector('.seal-check');
+  if (sealForm) sealForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const out = sealForm.querySelector('.seal-result');
+    const typed = sealForm.elements.seal.value;
+    const r = mods.seal ? mods.seal.checkSeal(sh.seal, typed)
+      : (typed.toLowerCase().replace(/[^0-9a-f]/g, '').startsWith(String(sh.seal).toLowerCase().replace(/[^0-9a-f]/g, '')) ? 'match' : 'mismatch');
+    out.dataset.r = r;
+    out.textContent = r === 'match' ? 'Matches: this is the record that was sealed at the exam.'
+      : r === 'short' ? 'Type all 16 characters of the code.'
+      : 'Does NOT match: this exam’s record was changed after the code was written down, or the code belongs to another exam.';
+  });
   $('sheet-msg').textContent = '';
   $('print-btn').hidden = false;
 

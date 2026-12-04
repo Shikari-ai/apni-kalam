@@ -179,10 +179,38 @@ def consonants(token: str) -> str:
     return re.sub(r"(.)\1+", r"\1", head + body)
 
 
+# English letter names as Hindi writes them: an acronym said letter by letter ("pH" -> "पीएच",
+# "MS" -> "एमएस", "DNA" -> "डीएनए") is the same word read aloud (e2e s_real_voices_a, 4 Dec: the
+# strict student sent back two correct lines for this). Several spellings per letter.
+_LETTER_NAMES = {
+    "a": ("ए",), "b": ("बी",), "c": ("सी",), "d": ("डी",), "e": ("ई",), "f": ("एफ",), "g": ("जी",),
+    "h": ("एच", "ऐच", "एच्"), "i": ("आई",), "j": ("जे",), "k": ("के",), "l": ("एल",), "m": ("एम",),
+    "n": ("एन",), "o": ("ओ",), "p": ("पी",), "q": ("क्यू",), "r": ("आर",), "s": ("एस",), "t": ("टी",),
+    "u": ("यू",), "v": ("वी",), "w": ("डब्ल्यू", "डब्लू"), "x": ("एक्स",), "y": ("वाई",), "z": ("जेड", "ज़ेड", "ज़ी"),
+}
+
+
+def acronym_same(latin: str, deva: str) -> bool:
+    """`latin` is 1-5 letters and `deva` spells exactly those letters' names, in order."""
+    letters = re.sub(r"[^a-z]", "", normalize(latin))
+    rest = re.sub(r"[^ऀ-ॿ]", "", normalize(deva))
+    if not 1 <= len(letters) <= 5 or not rest:
+        return False
+
+    def walk(i: int, s: str) -> bool:
+        if i == len(letters):
+            return not s
+        return any(s.startswith(n) and walk(i + 1, s[len(n):])
+                   for n in {normalize(v) for v in _LETTER_NAMES[letters[i]]})
+    return walk(0, rest)
+
+
 def cross_script_same(x: str, y: str) -> bool:
     """x and y in different scripts (one Latin, one Devanagari) are the same word read aloud."""
     if _is_latin(x) == _is_latin(y):
         return False
+    if acronym_same(*((x, y) if _is_latin(x) else (y, x))):
+        return True
     a, b = consonants(x), consonants(y)
     if not a or not b:
         return False

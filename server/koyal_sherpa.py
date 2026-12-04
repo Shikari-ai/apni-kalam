@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import importlib.util
 import logging
+import math
 import os
 import sys
 import threading
@@ -340,13 +341,66 @@ def nemo_aligned(speech: np.ndarray) -> np.ndarray:
     return out
 
 
-def decode(rec, speech: np.ndarray) -> str:
+# Word confidence (4 Dec 2026). sherpa-onnx gives every token its log-probability (ys_log_probs),
+# start time (timestamps) and TDT duration. A word's confidence is its weakest token. Measured on
+# real FLEURS clips (scratchpad koyal_conf_calib.py, fp32 and int8): a weakest token under 0.5 marked
+# about one word every 3 sentences, and most marked words were really wrong (about 7% of all words
+# are). The app's "shayad" line is p < 0.6 for every ear (web/core.js unsureThreshold), so Koyal's p
+# is that weakest-token probability raised to CONF_POWER, which puts its 0.5 exactly on the app's 0.6.
+UNSURE_RAW = float(os.environ.get("KOYAL_UNSURE_RAW", "0.5"))
+CONF_POWER = math.log(0.6) / math.log(UNSURE_RAW)
+
+
+class Heard(str):
+    """Koyal's text; `.words` = [{w, p, start, end}] with times in seconds of the speech decode() was
+    given (Whisper's shape: the timing guards and the unsure marks read it), or [] when the tokens do
+    not add up to the text."""
+    words: list = []
+
+
+def confidence(logprob: float) -> float:
+    return round(math.exp(min(0.0, logprob)) ** CONF_POWER, 3)
+
+
+def words_of(tokens, timestamps, durations, logprobs, text: str) -> list[dict]:
+    """Group tokens into words (a leading space starts a word; punctuation joins the word before)."""
+    toks, ts, lps = list(tokens or []), list(timestamps or []), list(logprobs or [])
+    if not toks or not (len(toks) == len(ts) == len(lps)):
+        return []
+    du = list(durations or [])
+    if len(du) != len(toks):
+        du = [0.04] * len(toks)
+    lead = LEAD_PAD / SAMPLE_RATE
+    words: list[dict] = []
+    for t, a, d, lp in zip(toks, ts, du, lps):
+        if t.startswith(" ") or not words:
+            words.append({"w": t.strip(), "lp": lp, "start": a - lead, "end": a + d - lead})
+        else:
+            words[-1]["w"] += t
+            words[-1]["lp"] = min(words[-1]["lp"], lp)
+            words[-1]["end"] = a + d - lead
+    words = [w for w in words if w["w"]]
+    if [w["w"] for w in words] != text.split():
+        return []
+    return [{"w": w["w"], "p": confidence(w["lp"]), "start": round(max(0.0, w["start"]), 2),
+             "end": round(max(w["start"], w["end"], 0.0), 2)} for w in words]
+
+
+def decode(rec, speech: np.ndarray) -> Heard:
     samples = nemo_aligned(speech)
     with _lock:
         s = rec.create_stream()
         s.accept_waveform(SAMPLE_RATE, samples)
         rec.decode_stream(s)
-        return (s.result.text or "").strip()
+        r = s.result
+        out = Heard((r.text or "").strip())
+        try:
+            out.words = words_of(r.tokens, r.timestamps, getattr(r, "durations", None),
+                                 getattr(r, "ys_log_probs", None), str(out))
+        except Exception as exc:          # an older sherpa-onnx without these fields: text only
+            log.debug("Koyal word details unavailable: %s", exc)
+            out.words = []
+        return out
 
 
 def warm(rec) -> None:

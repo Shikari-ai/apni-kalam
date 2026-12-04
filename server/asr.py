@@ -584,6 +584,37 @@ def voice_end(x: np.ndarray, frame: int = 320) -> float | None:
     return float((loud[-1] + 1) * frame / SAMPLE_RATE)
 
 
+def words_follow(words: list[dict], text: str, swaps=()) -> list[dict]:
+    """The word list for `text` after the Hinglish merge replaced some of Koyal's words (Koyal's
+    "फ़ोटोसिंथिस" -> turbo's "Photosynthesis"). A changed word is not marked unsure (both ears agreed on
+    its sound). Same number of words: each takes the new spelling. Otherwise the merge's `swaps`
+    [(koyal words, whisper words, _), ...] say which run became how many words ("दिसिंग" -> "this
+    thing", real interviews 4 Dec): the new words share the run's time span. Anything that does not
+    then spell `text` exactly gives [], so no stale word can come back: no unsure marks and no timing
+    guard for this answer."""
+    toks = text.split()
+    if not words:
+        return []
+    if len(toks) == len(words):
+        return [w if w["w"] == t else {**w, "w": t, "p": 1.0} for w, t in zip(words, toks)]
+    core = [(hinglish._split(w["w"]) or [("", w["w"], "")])[0][1] for w in words]
+    out: list[tuple[dict, bool]] = []
+    i = 0
+    for k, w, *_ in swaps or ():
+        ks, n = k.split(), len(w.split())
+        j = next((j for j in range(i, len(words) - len(ks) + 1) if core[j:j + len(ks)] == ks), None)
+        if j is None:
+            return []
+        out += [(x, False) for x in words[i:j]]
+        a, b = words[j], words[j + len(ks) - 1]
+        out += [({"w": "", "p": 1.0, "start": a["start"], "end": b["end"]}, True)] * n
+        i = j + len(ks)
+    out += [(x, False) for x in words[i:]]
+    if len(out) != len(toks) or any(not new and x["w"] != t for (x, new), t in zip(out, toks)):
+        return []
+    return [{**x, "w": t} if new else x for (x, new), t in zip(out, toks)]
+
+
 def drop_late_words(segs: list[dict], speech: np.ndarray,
                     grace: float = LATE_WORD_GRACE_S) -> tuple[list[dict], list[str], float | None]:
     """Server timing guard: drop words that START after her voice stopped + `grace` seconds.
@@ -1618,7 +1649,10 @@ def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
                     if mg["swaps"]:
                         route["koyal_text"] = segs[0]["text"]
                         route["english_words"] = [[k, w] for k, w, _ in mg["swaps"]]
-                        segs = [{**segs[0], "text": mg["text"]}]
+                        # the word list must follow the new text: the timing guard below rebuilds
+                        # the text from it, and the unsure marks read it back word by word
+                        segs = [{**segs[0], "text": mg["text"],
+                                 "words": words_follow(segs[0].get("words") or [], mg["text"], mg["swaps"])}]
                 out["route"] = route
                 log.info("STT route: %s/%s (%s) english=%s unknown=%s of %s p_en=%s ms=%s lane_ms=%s "
                          "words_ms=%s english_words=%s ear=%s heard=%r",

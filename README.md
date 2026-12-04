@@ -74,6 +74,19 @@ the coding tool was dictated with Wispr Flow (see [BUILD_LOG.md](BUILD_LOG.md)).
   before the fix), 14 of 15 on a CPU. Hindi, Hinglish and noise clips unchanged; 7 of 7 Hindi-paper exams passed.
 - **Koyal downloads by itself** (4 Dec): the build fetches Koyal's files from a public Cloudflare R2 link (a 566 MB
   zip in two parts, every file checked by SHA-256). Before this, a fresh clone fell back to Whisper for Hindi.
+- **"शायद" marks and the timing guard on Koyal's answers too** (4 Dec): Koyal now gives every word a confidence
+  and its times, as Whisper does. Its unsure words are read back with *"शायद"* and underlined on the sheet,
+  and a word that starts after her voice stopped is dropped. On 418 FLEURS + 259 interview clips through the app:
+  0.32 / 0.78 marks per sentence, 58% / 63% of them on a really wrong word, and not one text changed
+  (same 6.6% and 22.1% as before).
+- **A seal code for the invigilator** (4 Dec): the answer book prints a 16-character code. Written on the paper
+  attendance sheet at the end of the exam, it later shows whether the laptop's record was rewritten (section 4i).
+- **One laptop, 20 students, measured** (4 Dec): with 20 simulated students answering at once, the read-back
+  starts 1.7 s after a student stops speaking on our laptop's GPU and 2.7 s on its CPU (median; 3.2 s and 5.3 s
+  for the slowest 10%). With 10 students, 1.0 s and 1.1 s. Numbers in section 5.
+- **A fresh clone builds and passes, checked** (4 Dec): GitHub main → `docker compose up --build` on the CPU
+  downloaded every model (Koyal from R2 included) in 22.6 min, and a Hindi and a Hinglish exam passed on it
+  with no help.
 - **Before and after, same laptop, same clips** (submitted -> now): words wrong on real Hindi speech (FLEURS, 418
   clips) 8.5% -> **6.6%**; Hindi answer back from the ear 5.17 s -> **0.16 s** (median, GPU) and 6.94 s -> **0.56 s**
   (CPU only); English sentences on a Hindi paper kept in English 0 of 30 -> **29 of 30**; full exams passed 23 -> **24
@@ -319,7 +332,7 @@ turbo on a CPU.
 - A segment is dropped when Whisper itself says it is probably silence (no-speech probability over
   0.6 with low confidence), when it loops (compression ratio over 2.4), or when it is a known
   silence phrase.
-- **Timing guard** (Whisper ears; Koyal gives no word times): a word that starts more than 0.5 s after her voice stopped is dropped. Her voice
+- **Timing guard** (every ear; Koyal's word times since 4 Dec): a word that starts more than 0.5 s after her voice stopped is dropped. Her voice
   is the 20 ms frames at least 8 dB above the clip's own noise floor. A second rule catches a
   sentence crammed into the last instant.
 - The Whisper Hindi model (the fallback when Koyal's files are missing) sometimes recites All India
@@ -338,9 +351,11 @@ turbo on a CPU.
 **c. A misheard word never goes in silently.**
 - Every sentence is **read back before it is saved**. Nothing is written until she says *"sahi hai"*.
 - A word the model is unsure of (confidence below 0.6) is read back with *"शायद"* in front and
-  printed underlined, with a **?** in the margin. Whisper answers only (English, maths, and Hindi when
-  Koyal's files are missing): Koyal gives no word confidences, so a Hindi answer relies on the
-  read-back alone.
+  printed underlined, with a **?** in the margin. Every ear: since 4 Dec Koyal gives each word a
+  confidence too. It is set by the word's least sure piece and scaled so that Koyal's own 0.5 sits on
+  the 0.6 line (`server/koyal_sherpa.py`). Through the app it marks 0.32 words per sentence on 418 FLEURS
+  clips and 0.78 on 259 interview clips. 58% and 63% of the marked words are really wrong, against 7%
+  and 19% of all words (`KOYAL_UNSURE_RAW` moves the line).
 - After 3 *"galat"* in a row Kalam offers to write the line marked unsure, so she is never stuck.
 - Her recording stays the answer of record: the examiner can play every line.
 
@@ -393,6 +408,11 @@ turbo on a CPU.
 - Every event goes into a hash-chained log: each entry carries the SHA-256 of the one before, so a
   changed or deleted line shows. Every clip of her voice is kept and checked.
 - The answer book shows the check: *"Log unbroken · Recordings match 16 of 16 · 3 lines written"*.
+- **Seal code:** the answer book also prints a 16-character code (*6344-CE37-7138-397A*), taken from the
+  hash of the exam's end entry. The invigilator writes it on the paper attendance sheet when the exam ends.
+  Typed back into the answer book later, it confirms the record is still the one that was sealed, even
+  against someone who rewrites the whole log and every hash (4 Dec, `server/store.py`, `web/seal.js`,
+  tested both ways).
 - Offline: nothing leaves the machine, and nobody can feed her answers over the internet.
 - Model files are pinned and checked by SHA-256 when the image is built.
 
@@ -417,14 +437,16 @@ which is the main caveat.
 | Maths, 25 sentences (Hindi, Hinglish, English) | **22-24/25** right in the answer book with maths mode across runs (11/25 without; the synthetic voice varies a little between runs, so the bench now keeps fixed clips) · about 1.2 s per line. Always missed: the whole quadratic formula in one breath |
 | Maths, 20 lines recorded through the browser mic in two full exams (GPU and CPU) | turbo + maths prompt **15/20** exactly right; 3 more wrote *"तीनों"* (all three) as *"3"*, still correct maths; 2 misheard a symbol and were caught by the read-back · Hindi model + maths prompt 4/12 |
 | Whole exam code | **32/32** opened the right paper (GPU and CPU) · **0/16** fake codes opened |
-| One digit per press | GPU **93%** (145/156, 7 asked again, 4 wrong, ~0.7 s) · CPU **86%** (134/156, 11 asked again, 11 wrong, ~3.6 s) · at submission GPU 95% (148/156) |
+| One digit per press | GPU **93%** (145/156, 7 asked again, 4 wrong, ~0.7 s) · CPU **86%** (134/156, 11 asked again, 11 wrong, ~3.6 s) · at submission GPU 95% (148/156). Every digit is said back as it is entered and *"गलत"* undoes it; the whole code said at once (the default) opened the right paper 32/32 |
 | Speech-to-text alone, GPU | Hindi answer **~0.16 s** (Koyal, real FLEURS clips; slowest 10% 1.1 s) · English answer ~0.7 s · maths line ~1.2 s · *"sahi hai"* ~0.17 s · whole code ~0.5 s |
 | Her wait, send to read-back, one student, GPU | Hindi **~0.6 s** · English ~2 s · maths ~2.3 s · at submission Hindi ~5 s |
 | CPU only (our laptop with the GPU hidden) | Hindi answer: the ear ~0.56 s, the read-back ~1 s after sending; 6.7% words wrong on FLEURS · English answer ~6.6 s · **5 of 6** full exams passed · peak RAM 2.9 GB |
 | Her wait, send to read-back, CPU (fresh clone, full exams, submitted version, 30 Nov) | Hindi science answer ~6.7 s (speech-to-text 5.6 s) · maths ~7.8 s (7.3 s) · *"sahi hai"* ~1.8 s · whole code ~2 s |
-| Full exams, virtual student, GPU (3 Dec 2026, 25 exams) | **24/25 passed with no human help**, 0 invented lines; answers right on the first read-back 84%, commands done on the first try 98%, saved lines word for word 86% (submitted version on the same exams: 23/25, 70%, 95%, 72%). The one failure: a real-voice exam where all 9 answers were saved, but her one-word fix (*"एमएस नहीं ms"*) was heard as *"इन इस नहीं है"*, taken for Kalam's own read-back echoing, and nothing was changed. Run again on 4 Dec on the pushed build: **passed** with no help, 9/9 answers saved, 5/9 right on the first read-back, 0 invented lines, 0.8 s median wait; her fixes still did not land ("ms" stayed "एमएस") |
+| Full exams, virtual student, GPU (3 Dec 2026, 25 exams) | **24/25 passed with no human help**, 0 invented lines; answers right on the first read-back 84%, commands done on the first try 98%, saved lines word for word 86% (submitted version on the same exams: 23/25, 70%, 95%, 72%). The one failure: a real-voice exam where all 9 answers were saved, but her one-word fix (*"एमएस नहीं ms"*) was heard as *"इन इस नहीं है"*, taken for Kalam's own read-back echoing, and nothing was changed. Run again on 4 Dec on the pushed build: **passed** with no help, 9/9 answers saved, 5/9 right on the first read-back, 0 invented lines, 0.8 s median wait; her fixes still did not land ("ms" stayed "एमएस"). 2 of the 4 lines sent back were right as said: an acronym in Devanagari letter names (*"पीएच"* for pH, *"एमएस"* for MS) sounds the same read back, and the strict student now accepts it (`tests/e2e/textnorm.py`). Run again with Koyal's *"शायद"* marks (4 Dec): **passed** with no help; *"शायद"* was read before the misheard words (*केल्सियम*, *नफ़ाओं*, *मुख्यता*) |
 | If Koyal's download fails (3 Dec 2026) | GPU: an English sentence on a Hindi paper kept in English 25/30 (0/8 before the fix), 7/7 Hindi-paper exams passed · CPU: 14/15 kept |
 | Full exams, virtual student, GPU (submitted version, 30 Nov 2026) | **21/21 passed with no human help**, 0 echo hits: clean and noisy rooms, Hinglish, English, long pauses, speech rates, one-key turns, forgotten sends, voice commands, a teacher's paper, the maths paper, and **2 exams answered entirely by real human recordings**. Passed = finished with no human help, the right lines under each question and an intact seal; word accuracy is reported separately. Report: `eval/e2e_report.md`. The loudest room (crowd noise at 5 dB) was the exception: her answers were saved (0-5% word errors), but the spoken *"Kalam, agla sawal"* was understood in only 2 of 11 runs, so the second answer stayed in question 1. Fixed: a short garbled clip is now scored against Kalam's own command list (closed vocabulary, like the exam code) and Kalam asks *"क्या आपने कहा: कलम, अगला सवाल?"* before acting. With the fix the loudest-room exam passed **3 of 3** runs, each time on her first try; the **→ key** also moves on. |
+| One laptop, many students (4 Dec 2026): simulated students on the server's HTTP API (as a room would use it with `APP_BIND=0.0.0.0`), each speaking a real FLEURS answer (median 10.7 s), hearing the read-back, saying *"सही है"*, thinking 2-5 s, again, for 90 s | Her wait from the end of her answer to the read-back's first sound, median (slowest 10%):<br>**CPU** (the fresh-clone container, i7-11800H, 16 threads): 1 student **0.73 s** · 10 students **1.1 s** (2.2 s) · 20 students **2.7 s** (5.3 s, worst 6.0 s); *"सही है"* understood in 0.9 s · 0.9 s · 3.8 s<br>**GPU** (RTX 3050 Ti 4 GB): 1 student **0.69 s** · 10 students **1.0 s** (1.7 s) · 20 students **1.7 s** (3.2 s, worst 3.9 s); *"सही है"* 0.7 s · 0.4 s · 0.6 s<br>Read-backs made fresh for every line (no cache). The students were simulated on this laptop, so Wi-Fi is not included |
+| Fresh clone of GitHub main, CPU (`docker compose up --build`, 4 Dec 2026, commit 15863e2) | Build **22.6 min** on home internet, nearly all downloads: Whisper small 6 min, turbo 10 min, **Koyal's 566 MB zip from R2 in 261 s** (no rate-limit errors), Piper voices 1 min; every file checked by SHA-256. Image 3.86 GB; the running container uses 2.4 GB of RAM. Health: CPU, Koyal for Hindi, turbo for English. Full exams on it: Hindi exam **passed** (3/3 answers right on the first read-back, 232 s) and the Hinglish *galat* exam **passed** (293 s), both with no help |
 | Full exams on a fresh clone from GitHub, CPU (`docker compose up --build`, as a judge would; submitted version, 30 Nov) | short exam and maths exam both passed with no human help |
 | Real person, eyes covered (the builder, 29 Nov 2026) | 3 exams by voice and one key: 12 lines written, 4 read-backs rejected with *galat* and said again, 15 voice commands; the first two found bugs (stuck on question 1, marks over the limit, commands waiting for Space), fixed that night; the third was finished unaided in 8 minutes |
 | Echo (Kalam hearing itself) | 0 hits in the end-to-end runs |
@@ -441,8 +463,8 @@ which is the main caveat.
 ## Tests
 
 ```bash
-npm test                                     # 192 front-end tests (node --test)
-python -m pytest                             # 192 server and tool tests (3 skipped)
+npm test                                     # 196 front-end tests (node --test)
+python -m pytest                             # 203 server and tool tests (2 real Koyal decodes skip without sherpa-onnx)
 python tests/e2e/run_all.py                  # virtual student: full exams in Chrome
 python tests/e2e/math_bench.py --math        # 25 spoken maths sentences through the speech path
 ```

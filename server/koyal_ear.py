@@ -15,6 +15,7 @@ backend is installed.
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import sys
@@ -108,7 +109,13 @@ def _hear_worker(speech: np.ndarray) -> str:
                 if len(head) < 4:
                     raise EOFError("the Koyal worker ended")
                 n = struct.unpack("<I", head)[0]
-                return _worker.stdout.read(n).decode("utf-8")
+                body = _worker.stdout.read(n)
+                if body[:1] == b"{":                  # {"text", "words"} (koyal_worker.py)
+                    d = json.loads(body.decode("utf-8"))
+                    out = koyal_sherpa.Heard(d.get("text", ""))
+                    out.words = d.get("words") or []
+                    return out
+                return body.decode("utf-8")
         except (OSError, EOFError, ValueError) as exc:
             log.warning("Koyal worker failed (%s)%s", exc, "; starting a fresh one" if attempt == 0 else "")
             try:
@@ -333,8 +340,10 @@ _reserve_early()
 def hear(speech: np.ndarray) -> dict:
     """16 kHz mono float audio -> one segment dict, the shape asr.transcribe already uses.
 
-    No word times: the timing guards keep a segment they cannot time. Koyal writes nothing
-    on silence in published checks, and the quiet-clip check has already run.
+    With sherpa-onnx each word carries its confidence and times (koyal_sherpa.words_of), so the
+    timing guards and the unsure marks read Koyal's words like Whisper's; with NeMo there are no
+    word times, and the timing guards keep a segment they cannot time. Koyal writes nothing on
+    silence in published checks, and the quiet-clip check has already run.
     """
     if TAIL_PAD_S > 0:
         x = np.array(speech, dtype=np.float32).reshape(-1)
@@ -350,10 +359,15 @@ def hear(speech: np.ndarray) -> dict:
         text = _hear_nemo(speech)
     else:
         raise RuntimeError("koyal is not loaded")
+    # sherpa-onnx: each word's confidence and times (koyal_sherpa.words_of), so the unsure marks
+    # and the timing guard work on Koyal too (4 Dec); the tail pad is after her speech, so the
+    # times are hers. NeMo: text only.
+    words = list(getattr(text, "words", None) or [])
+    text = str(text)
     return {
         "text": text,
         "no_speech_prob": 0.0,
         "avg_logprob": -0.2,
         "n_tokens": max(1, len(text.split())),
-        "words": [],
+        "words": words,
     }
