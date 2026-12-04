@@ -21,6 +21,11 @@ services:
       ASR_HINGLISH_WORDS: ${ASR_HINGLISH_WORDS:-auto}  # English words in Hindi answers from turbo, on a GPU (server/hinglish.py)
       ASR_PAPER_WORDS: ${ASR_PAPER_WORDS:-on}  # Hindi answers: the paper's / subject spelling of a same-sounding word (server/paperwords.py)
       KALAM_TEACHER_PIN: ${KALAM_TEACHER_PIN:-}      # optional fixed teacher PIN (else set on the Teacher page)
+      # Room mode: other devices need HTTPS for the microphone. APP_TLS=1 makes this laptop's own
+      # certificate (server/tls.py); APP_HOSTS = the laptop's Wi-Fi address(es), e.g. 192.168.1.20.
+      APP_TLS: ${APP_TLS:-}
+      APP_HOSTS: ${APP_HOSTS:-}
+      APP_PORT: ${APP_PORT:-8790}
       ASR_DEVICE: ${ASR_DEVICE:-auto}               # auto = GPU if usable, else CPU
       ASR_THREADS: ${ASR_THREADS:-8}
       DATA_DIR: /data
@@ -28,7 +33,7 @@ services:
       - kalam-data:/data   # sessions, clips, hash-chained logs, TTS cache
     init: true             # reaps espeak-ng child processes, passes Ctrl+C through
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8790/api/health', timeout=3)"]
+      test: ["CMD", "python", "-m", "server.run", "--health"]   # http, or https in room mode
       interval: 15s
       timeout: 5s
       retries: 5

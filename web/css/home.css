@@ -71,6 +71,8 @@ body:has(> .kiosk:not([hidden])) { background: var(--k-bg, #000); }
 .k-link { all: unset; flex: none; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; color: var(--k-strong); font-size: 16px; font-weight: 650; padding: 10px 16px; border: 2px solid var(--k-line); border-radius: 12px; }
 .k-link .ico { width: 20px; height: 20px; background: currentColor; }
 .k-link:hover { color: var(--k-strong); border-color: var(--k-strong); }
+.k-link[hidden] { display: none; }
+.k-links { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .k-title { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: .2em .7em; font-size: clamp(28px, 5vh, 56px); font-weight: 800; line-height: 1.25; color: var(--k-strong); }
 .k-title .en { font-size: .45em; color: var(--k-muted); }
 

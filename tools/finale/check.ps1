@@ -5,23 +5,44 @@
 # Checks the app answers, which ears and voices are loaded, the GPU temperature, free disk and RAM,
 # that every model file is present (fetch_models --verify), and runs the fast unit tests.
 # Prints OK / PROBLEM lines; for each PROBLEM see tools\finale\FIXIT.md.
+# Room mode (APP_TLS=1) is found by itself: the same port then speaks https. Another port: $env:APP_PORT.
 $root = Resolve-Path (Join-Path $PSScriptRoot '..\..')
 Set-Location $root
 $bad = 0
 function Ok($m) { Write-Host "OK       $m" }
 function Bad($m) { Write-Host "PROBLEM  $m" -ForegroundColor Yellow; $script:bad++ }
 
+$port = if ($env:APP_PORT) { $env:APP_PORT } else { '8790' }
+$base = "http://localhost:$port"
+try { Invoke-RestMethod -Uri "$base/api/health" -TimeoutSec 5 | Out-Null } catch {
+    # room mode (APP_TLS=1): https with this laptop's own certificate, which this check trusts.
+    # (A scriptblock callback fails in PowerShell 5.1: "no Runspace available"; a small C# policy works.)
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    if (-not ('KalamTrustOwnCert' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System.Net;
+using System.Security.Cryptography.X509Certificates;
+public class KalamTrustOwnCert : ICertificatePolicy {
+    public bool CheckValidationResult(ServicePoint sp, X509Certificate cert, WebRequest req, int problem) { return true; }
+}
+'@
+    }
+    [Net.ServicePointManager]::CertificatePolicy = New-Object KalamTrustOwnCert
+    try { Invoke-RestMethod -Uri "https://localhost:$port/api/health" -TimeoutSec 5 | Out-Null; $base = "https://localhost:$port" } catch { }
+}
+if ($base -like 'https*') { Ok "room mode: https on port $port (other devices open https://<this laptop's Wi-Fi address>:$port)" }
+
 try {
-    $h = Invoke-RestMethod -Uri 'http://localhost:8790/api/health' -TimeoutSec 5
+    $h = Invoke-RestMethod -Uri "$base/api/health" -TimeoutSec 5
     if ($h.asr.ready) { Ok ("app answers; ears: {0}, answers: {1}, Hindi: {2}, device: {3}" -f $h.asr.model, $h.asr.answer_model, $h.asr.hindi_model, $h.asr.answer_device) }
     else { Bad 'app answers but the ears are not ready (still loading? wait a minute)' }
     if ($h.tts.ready) { Ok ("voice: {0}" -f $h.tts.engine) } else { Bad 'Kalam''s voice is not ready' }
     if ($h.asr.answer_device -eq 'cuda' -and -not $h.asr.hindi_model) { Bad 'GPU build without the Hindi model (Hindi answers less accurate)' }
-    # 3 Dec: on the CPU a Hinglish answer waited 8-10 s and the maths exam ran out of time
-    if ($h.asr.answer_device -ne 'cuda') { Bad 'answers run on the CPU: Hindi answers wait 8-10 s, maths may run out of time (see FIXIT: CPU)' }
+    # 4 Dec: on the CPU Hindi answers (Koyal) come back in about 1 s, English and maths in about 7 s
+    if ($h.asr.answer_device -ne 'cuda') { Bad 'answers run on the CPU: Hindi is fine (about 1 s), English and maths answers wait about 7 s (see FIXIT: CPU)' }
     if ($h.asr.hindi_model -and $h.asr.hindi_model -notlike 'koyal*') { Bad ("Hindi ear is {0}, not Koyal (Koyal files missing? see FIXIT: Koyal)" -f $h.asr.hindi_model) }
     elseif ($h.asr.hindi_model) { Ok ("Hindi ear: {0}; English words in Hindi answers: {1}; paper words: {2}" -f $h.asr.hindi_model, $h.asr.english_words, $h.asr.paper_words) }
-} catch { Bad 'the app does not answer on http://localhost:8790 (run tools\finale\start.ps1)' }
+} catch { Bad "the app does not answer on $base (run tools\finale\start.ps1)" }
 
 # One real answer, end to end: Kalam's own Hindi voice says a line, the ear writes it down.
 try {
@@ -29,10 +50,10 @@ try {
     $line = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('4KSq4KWN4KSw4KSV4KS+4KS2IOCkuOCkguCktuCljeCksuClh+Ckt+CkoyDgpK7gpYfgpIIg4KSq4KWM4KSn4KWHIOCkuOClguCksOCknCDgpJXgpYAg4KSw4KWL4KS24KSo4KWAIOCkuOClhyDgpIXgpKrgpKjgpL4g4KSW4KS+4KSo4KS+IOCkrOCkqOCkvuCkpOClhyDgpLngpYjgpII='))
     $body = @{ text = $line; lang = 'hi' } | ConvertTo-Json
     $wav = Join-Path $env:TEMP 'kalam_check.wav'
-    Invoke-WebRequest -Uri 'http://localhost:8790/api/tts' -Method Post -ContentType 'application/json; charset=utf-8' `
+    Invoke-WebRequest -Uri "$base/api/tts" -Method Post -ContentType 'application/json; charset=utf-8' `
         -Body ([Text.Encoding]::UTF8.GetBytes($body)) -OutFile $wav -TimeoutSec 30 | Out-Null
     $sw = [Diagnostics.Stopwatch]::StartNew()
-    $resp = Invoke-WebRequest -Uri 'http://localhost:8790/api/stt?lang=hi&mode=answer' -Method Post -ContentType 'audio/wav' -InFile $wav -TimeoutSec 60 -UseBasicParsing
+    $resp = Invoke-WebRequest -Uri "$base/api/stt?lang=hi&mode=answer" -Method Post -ContentType 'audio/wav' -InFile $wav -TimeoutSec 60 -UseBasicParsing
     $sw.Stop()
     # PowerShell 5.1 reads the reply as Latin-1: decode the bytes as UTF-8 ourselves
     $r = [Text.Encoding]::UTF8.GetString($resp.RawContentStream.ToArray()) | ConvertFrom-Json

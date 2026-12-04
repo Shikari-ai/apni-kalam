@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createMachine, STATES } from '../web/core.js';
+import { createMachine, STATES, resumeFromLog } from '../web/core.js';
 import {
   LINES, t, fmtTime, normalize, tokens, editDistance, isWakeWord,
   parseReply, parseCommand, markUnsure, spokenWithMarks, TURN_COMMANDS, commandFromAlt, commandOverGlitch, resolveCommand, digitsOfPress, mayBeFix, swapWord } from '../web/lang.js';
@@ -1646,6 +1646,122 @@ test('a press while "Bhej raha hoon" plays only stops the voice; the send still 
   assert.deepEqual(h.step({ type: 'key_tap' }), [], 'speaking: keys mean nothing to the machine');
   const fx = h.step({ type: 'tts_done' }); // the app cut the line short
   assert.deepEqual(captures(fx), [{ type: 'capture', op: 'send', end: 'speech' }]);
+});
+
+// ---------------------------------------------------------------------------
+// Crash resume (4 Dec): a new machine goes on from the exam's own log
+// ---------------------------------------------------------------------------
+// The machine's log effects as the server keeps them, and the sheet's lines the way
+// server/store.py build_lines makes them (line_saved minus line_deleted, by question).
+const serverLog = (h) => h.all.filter((e) => e.type === 'log').map((e, i) => ({ seq: i + 1, type: e.event, data: e.data }));
+function serverLines(log) {
+  const lines = [];
+  for (const e of log) {
+    if (e.type === 'line_saved') lines.push({ ...e.data, seq: e.seq, ts: 1, hash: 'h' + e.seq });
+    if (e.type === 'line_deleted') {
+      const k = lines.findLastIndex((l) => l.clip_id === e.data.clip_id);
+      if (k >= 0) lines.splice(k, 1);
+    }
+  }
+  return lines.sort((a, b) => a.q - b.q || a.seq - b.seq);
+}
+function restart(plan) {
+  const r = exam({ resume: plan, practice: false, lang: plan.lang, minutes: plan.minutes || 20, extra: plan.extra || 0 });
+  r.send({ type: 'start' });
+  r.step({ type: 'tts_done' });
+  const fx = r.send({ type: 'calibrated', floorDb: -50 });
+  return { r, fx };
+}
+
+test('resumeFromLog: her question, saved lines, time used minus pauses, language and speed', () => {
+  const log = [
+    { type: 'session', data: {} },
+    { type: 'started', data: { minutes: 30, extra: 10, lang: 'hi', turn_mode: 'key', hold_ms: 1200, auto_send_ms: 20000 } },
+    { type: 'question', data: { q: 1, t: 0 } },
+    { type: 'line_saved', data: { id: 'L1', q: 1, text: 'pehli line', t: 40 } },
+    { type: 'paused', data: { reason: 'invigilator', q: 1, t: 100 } },
+    { type: 'resumed', data: { q: 1, t: 160 } },
+    { type: 'question', data: { q: 3, t: 200 } },
+    { type: 'command', data: { cmd: 'lang', arg: 'en', t: 210 } },
+    { type: 'command', data: { cmd: 'slower', t: 220 } },
+    { type: 'heard', data: { q: 3, text: 'not confirmed yet', t: 300 } },
+  ];
+  const paper = { questions: Q };
+  const r = resumeFromLog({ session: { student: 'Asha', paper }, lines: [{ id: 'L1', q: 1, text: 'pehli line', t: 40, seq: 4, ts: 9, hash: 'x' }], log });
+  assert.equal(r.q, 3);
+  assert.equal(r.tMs, 300000);
+  assert.equal(r.elapsedMs, 240000, 'the 60 s paused do not count');
+  assert.deepEqual(r.lines, [{ id: 'L1', q: 1, text: 'pehli line', t: 40 }], 'the server fields are dropped');
+  assert.equal(r.lang, 'en', '"English mein bolo" before the crash still holds');
+  assert.equal(r.rate, 0.8);
+  assert.deepEqual([r.minutes, r.extra, r.turnMode, r.holdMs, r.autoSendMs, r.student], [30, 10, 'key', 1200, 20000, 'Asha']);
+  assert.equal(r.paper, paper);
+  // Paused when it crashed: the clock had stopped at the pause.
+  const p = resumeFromLog({ session: { paper }, log: [...log, { type: 'paused', data: { t: 320 } }, { type: 'heard', data: { t: 380 } }] });
+  assert.equal(p.elapsedMs, 260000);
+  assert.equal(resumeFromLog({ log: [...log, { type: 'finished', data: { reason: 'invigilator' } }] }), null, 'finished: nothing to go back to');
+  assert.equal(resumeFromLog({ log: [{ type: 'session', data: {} }, { type: 'student_name', data: { name: 'Asha' } }] }), null, 'still in practice');
+  assert.equal(resumeFromLog(null), null);
+});
+
+test('crash resume: a new machine on the same log goes on at her question, with her lines and her time', () => {
+  const h = boot({ practice: false });
+  h.say('Photosynthesis mein paudhe dhoop se khana banate hain');
+  h.say('सही है');
+  h.advance(60000);
+  h.say('Kalam, agla sawaal');
+  h.advance(30000);
+  h.say('Paani H2O hai');
+  h.say('सही है');
+  h.say('Yeh galat line hai');
+  h.say('सही है');
+  h.say('कलम, लास्ट लाइन हटाओ');
+  h.say('सही है');
+  h.advance(4 * 60000);   // she thinks; nothing is logged, then the browser dies
+  assert.equal(h.s.q, 2);
+  const kept = h.s.lines.map((l) => ({ id: l.id, q: l.q, text: l.text }));
+  assert.equal(kept.length, 2);
+  const log = serverLog(h);
+  const plan = resumeFromLog({ session: { student: 'Student', paper: { questions: Q } }, lines: serverLines(log), log });
+  assert.equal(plan.elapsedMs, plan.tMs, 'no pauses');
+  assert.ok(plan.tMs >= 90000 && plan.tMs < 100000, 'the last logged t, not the silent minutes after it');
+
+  const { r, fx } = restart(plan);
+  assert.equal(r.s.name, STATES.LISTENING);
+  assert.equal(r.s.q, 2);
+  assert.deepEqual(r.s.lines.map((l) => ({ id: l.id, q: l.q, text: l.text })), kept);
+  assert.equal(r.s.remainingMs, 20 * 60000 - plan.elapsedMs);
+  assert.match(spoken(fx), /एग्ज़ाम फिर से शुरू। अब तक के जवाब सुरक्षित हैं। इस सवाल में 1 लाइनें लिखी हैं। 19 मिनट बचे हैं।/);
+  assert.match(spoken(fx), /पानी का फ़ॉर्मूला क्या है\?/, 'and reads her question again');
+  const re = r.logs('restarted')[0];
+  assert.deepEqual([re.q, re.lines, re.t, re.elapsed_ms], [2, 2, plan.tMs / 1000, plan.elapsedMs]);
+  assert.equal(r.logs('started').length, 0, 'the same exam, not a new start');
+
+  // Her next line gets a new id and its t goes on from the exam time before the crash.
+  r.advance(10000);
+  r.say('Iska boiling point 100 degree hai');
+  r.say('सही है');
+  const last = r.s.lines.at(-1);
+  assert.equal(last.id, 'L4', 'after L1-L3 (L3 was deleted)');
+  assert.ok(last.t >= plan.tMs / 1000 + 10, `t ${last.t}`);
+  r.advance(60000);
+  assert.equal(r.s.remainingMs, 20 * 60000 - plan.elapsedMs - 70000);
+
+  // A second crash: the restarted log (old + new) resumes the same way.
+  const log2 = [...log, ...serverLog(r).map((e) => ({ ...e, seq: e.seq + log.length }))];
+  const plan2 = resumeFromLog({ session: { paper: { questions: Q } }, lines: serverLines(log2), log: log2 });
+  assert.equal(plan2.q, 2);
+  assert.equal(plan2.lines.length, 3);
+  assert.ok(plan2.tMs > plan.tMs);
+});
+
+test('crash resume: a warning already passed is not said again; no time left ends the exam', () => {
+  const { r } = restart({ q: 3, lines: [], elapsedMs: 16 * 60000, tMs: 16 * 60000, minutes: 20 });
+  assert.equal(r.s.timer.warned[15], true, '15 minutes left was already said before the crash');
+  assert.equal(r.s.pendingWarning, null);
+  const { r: done } = restart({ q: 2, lines: [], elapsedMs: 20 * 60000, tMs: 1300000, minutes: 20 });
+  assert.equal(done.s.name, STATES.FINISHED);
+  assert.equal(done.logs('finished')[0].reason, 'time');
 });
 
 // Last: every speech effect seen in all tests above is a real line in both

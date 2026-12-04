@@ -217,7 +217,7 @@ td b { color: var(--ink); }
     <div>
       <div class="card" style="margin-bottom:16px">
         <h2>Speech, all on the device</h2>
-        <p>Each job gets the model that measured best. <b>Hindi-tuned large-v2</b> (vasista22) for Hindi and Hinglish answers (8.4% word errors on FLEURS, a best case: it was trained on FLEURS; turbo 18.2%). <b>large-v3-turbo</b> for English answers, the exam code and, with a maths prompt, maths (22-24/25 vs 11/25). <b>small</b> for yes/no and commands on a CPU. All int8, on a 4 GB laptop GPU or the CPU. Piper voices speak for Kalam.</p>
+        <p>Each job gets the model that measured best. <b>Koyal 120M</b> (Adalat AI, on sherpa-onnx) for Hindi and Hinglish answers: 6.6% word errors on 418 FLEURS clips through the app (a best case: it was trained on FLEURS), back in 0.2 s on the GPU. A language watcher sends English sentences to <b>large-v3-turbo</b>, which also writes maths with a maths prompt (22-24/25 vs 11/25). <b>small</b> for yes/no and commands. On a 4 GB laptop GPU or the CPU. Piper voices speak for Kalam.</p>
       </div>
       <div class="card">
         <h2>Guards against invented words</h2>
@@ -254,12 +254,13 @@ td b { color: var(--ink); }
   <h1>Tested end to end, without a human in the loop</h1>
   <table style="margin-bottom:10px; font-size:12.5px">
     <tr><th style="width:28%">Test</th><th style="width:22%">Result</th><th>What it means</th></tr>
-    <tr><td><b>Virtual student</b>: 21 whole exams in Chrome (30 Nov)</td><td><b>21/21 passed</b> unaided, 0 echo</td><td>Quiet and noisy rooms, Hinglish, English, pauses, speech rates, commands, one-key turns, a teacher's paper, maths. <b>Two exams answered only by real human recordings</b> (FLEURS, 9 men, 9 women); every line is read back before it is written. A fresh clone from GitHub passed on a CPU too. Loudest room (5 dB crowd noise): spoken "next question" was understood in 2 of 11 runs; now a garbled command is scored against Kalam's own command list and confirmed ("did you say…?"): 3 of 3 runs pass.</td></tr>
+    <tr><td><b>Virtual student</b>: 25 whole exams in Chrome, Docker image (5 Dec)</td><td><b>25/25 passed</b> unaided, 0 echo</td><td>Quiet and noisy rooms (5 dB crowd noise), Hinglish, English, pauses, speech rates, commands, one-key turns, a teacher's paper, maths, and <b>exams answered only by real human recordings</b> (FLEURS); every line is read back before it is written. Saved lines word for word 93%, commands understood 98%. The CPU image passes too (3/3), and a fresh clone from GitHub builds and passes on a CPU.</td></tr>
     <tr><td><b>Real person, eyes covered</b>: the builder, 3 exams</td><td>12 lines, 4 sent back with "galat"</td><td>15 voice commands. The first two exams found bugs (stuck on question 1, marks over the limit), fixed that night; the third was finished unaided in 8 minutes.</td></tr>
-    <tr><td><b>Spoken exam code</b>, whole code in one go</td><td><b>24/24</b> right paper; <b>0/16</b> fake codes opened</td><td>Checked only against codes on the laptop. Fallback, one digit per press: 95% right on GPU, with codes that skip the hard 6 and 8.</td></tr>
+    <tr><td><b>Spoken exam code</b>, whole code in one go</td><td><b>32/32</b> right paper; <b>0/16</b> fake codes opened</td><td>Checked only against codes on the laptop, on GPU and CPU. Fallback, one digit per press, each said back, with codes that skip the hard 6 and 8.</td></tr>
     <tr><td><b>Maths</b>, 25 spoken sentences</td><td><b>22-24/25</b> right notation</td><td>11/25 before maths mode; ~1.2 s a line. Always missed: the full quadratic formula in one breath.</td></tr>
-    <tr><td><b>Real recorded Hindi</b>, FLEURS hi_in</td><td><b>8.4%</b> word errors</td><td>Hindi model on GPU (trained on FLEURS too, so flattering); turbo 18.2%, small 34.6%. About 1 word in 10 is still wrong, which is why every line is read back.</td></tr>
-    <tr><td><b>Her wait</b>, send to read-back</td><td>GPU ~2 s (English, maths), ~5 s (Hindi) · CPU ~7 s</td><td>Measured in full exams. No GPU needed: it falls back to the CPU by itself. Unit tests: 176 + 73 pass.</td></tr>
+    <tr><td><b>Real recorded Hindi</b>, FLEURS hi_in, 418 clips</td><td><b>6.6%</b> word errors</td><td>Koyal through the app (trained on FLEURS too, so a best case); 8.5% with the Whisper Hindi model we submitted. Some words are still wrong, which is why every line is read back and one word can be fixed by voice ("भाव नहीं भाप").</td></tr>
+    <tr><td><b>Her wait</b>, send to read-back</td><td>Hindi <b>~0.6 s</b> GPU · <b>~1 s</b> CPU</td><td>Measured in full exams (submitted: ~5 s / ~7 s). English and maths ~2 s on the GPU. No GPU needed: it falls back to the CPU by itself.</td></tr>
+    <tr><td><b>One laptop, a whole room</b></td><td>20 students: <b>1.07 s</b> GPU · <b>1.45 s</b> CPU</td><td>Median wait with 20 simulated students answering at once (on the laptop itself, so Wi-Fi not included). Other devices take the exam in a browser over the laptop's own HTTPS (APP_TLS=1).</td></tr>
   </table>
   <p class="small">Honest gap: no blind student has used it yet. Trials with a school for the blind come first in the launch plan.</p>
   <div class="foot"><span>Reports: eval/e2e_report.md, eval/digit_lab in the repo</span><span>9</span></div>
@@ -271,9 +272,9 @@ td b { color: var(--ink); }
   <h1>Open models, the school's own laptop, ₹0 per exam</h1>
   <table style="margin-bottom:14px">
     <tr><th style="width:24%">Depends on</th><th style="width:36%">What we use</th><th>Cost and availability</th></tr>
-    <tr><td><b>Speech recognition</b></td><td>Whisper small (MIT), large-v3-turbo int8 (MIT), vasista22 Hindi large-v2 int8 (Apache-2.0)</td><td>Free. Downloaded once at install, pinned to a commit, checked by SHA-256. We can host our own mirror if a repo disappears.</td></tr>
+    <tr><td><b>Speech recognition</b></td><td>Koyal 120M Hindi (CC-BY-4.0, sherpa-onnx), Whisper small (MIT), large-v3-turbo int8 (MIT)</td><td>Free. Downloaded once at install, pinned to a commit, checked by SHA-256. We can host our own mirror if a repo disappears.</td></tr>
     <tr><td><b>Kalam's voice</b></td><td>Piper neural voices (hi_IN-pratham, en_US-hfc_male), espeak-ng fallback</td><td>Free, but CC BY-NC-SA: fine for a free pilot. A commercial launch needs voices with a commercial licence.</td></tr>
-    <tr><td><b>Hardware</b></td><td>Any laptop with Chrome or Edge; NVIDIA GPU optional</td><td>CPU works (about 7 s from send to read-back). A 4 GB laptop GPU: about 2 s (English, maths), 5 s (Hindi). Only about 58% of schools have a working computer, so a phone version is on the plan.</td></tr>
+    <tr><td><b>Hardware</b></td><td>Any laptop with Chrome or Edge; NVIDIA GPU optional</td><td>CPU works (a Hindi answer back in about 1 s). A 4 GB laptop GPU: about 0.6 s (Hindi), 2 s (English, maths). One laptop can serve a room over its own HTTPS. Only about 58% of schools have a working computer, so a phone version is on the plan.</td></tr>
     <tr><td><b>Internet</b></td><td>None at exam time</td><td>Needed only once, to download about 1.4 GB of models. No API keys, no cloud bill, no data leaves the laptop.</td></tr>
     <tr><td><b>Software</b></td><td>Python (FastAPI), plain HTML/JS, Docker</td><td>All open source. Docker is for the hackathon build; schools would get a one-click installer.</td></tr>
   </table>
@@ -288,12 +289,13 @@ td b { color: var(--ink); }
   <table>
     <tr><th style="width:27%">Risk</th><th>What we do</th></tr>
     <tr><td><b>Speech affected by disability</b> (cerebral palsy). Whisper-small got 71% of words wrong on average for such speakers in a 2025 study.</td><td>Version one is for students with <b>clear speech</b>. Anyone else first records sample phrases and must pass an accuracy check, or keeps the human scribe.</td></tr>
-    <tr><td><b>Misheard words</b>: good Hindi models still miss about 1 word in 10.</td><td>Read-back before every save, "galat" to redo, unsure words read back and marked, and the recording stays the answer of record.</td></tr>
+    <tr><td><b>Misheard words</b>: even good Hindi models miss some words (6.6%).</td><td>Read-back before every save, "galat" to redo or "भाव नहीं भाप" to fix one word, unsure words read back and marked, and the recording stays the answer of record.</td></tr>
     <tr><td><b>Invented text</b> (Whisper "hallucinations" in silence)</td><td>Silence trimming, a hallucination filter and a timing guard drop words placed after her voice stopped; an echo gate keeps Kalam's own voice out (0 echo hits in our runs). She still hears every line before it is written.</td></tr>
     <tr><td><b>Exam-room noise</b> and other voices</td><td>Headset mic picked automatically; voice detection re-adjusts when the room gets louder. A command lost in very loud noise is scored against Kalam's own command list, and Kalam asks "did you say…?" before acting.</td></tr>
     <tr><td><b>Board acceptance</b>: no board rule yet allows speech-to-text.</td><td>Start where no approval is needed (homework, school unit tests), collect pilot evidence, then take it to boards and to DEPwD's "digital system" process.</td></tr>
-    <tr><td><b>No NVIDIA GPU</b> (an old school PC, a MacBook)</td><td>Runs on the CPU by itself, about 7 s from send to read-back, still faster than a scribe writing the sentence. Hindi is less accurate there (about 18% word errors vs 8.4%), so she corrects more; every line is still read back. Macs: the same docker compose up, on the Mac's own processor. Next: an Indian-language model that is faster on old CPUs.</td></tr>
-    <tr><td><b>Cheating fears</b></td><td>Offline with Wi-Fi off, the browser locked in kiosk mode, no AI writer, an invigilator present, every word recorded and hash-sealed.</td></tr>
+    <tr><td><b>No NVIDIA GPU</b> (an old school PC, a MacBook)</td><td>Runs on the CPU by itself: a Hindi answer is back in about 1 s (Koyal int8), English in about 7 s. Macs: the same docker compose up. Next: an installer without Docker.</td></tr>
+    <tr><td><b>Cheating fears</b></td><td>Offline, kiosk-mode browser, no AI writer, an invigilator present, every word recorded and hash-sealed; the invigilator writes the <b>seal code</b> on paper.</td></tr>
+    <tr><td><b>A crash mid-exam</b></td><td>Lines are on disk at "sahi hai"; <b>Continue the exam</b> rebuilds the same session from its sealed log.</td></tr>
   </table>
   <div class="foot"><span>Sources: slide 18</span><span>11</span></div>
 </section>
@@ -406,9 +408,9 @@ td b { color: var(--ink); }
   <h1>The questions judges ask</h1>
   <table>
     <tr><th style="width:27%">Question</th><th>Answer</th></tr>
-    <tr><td><b>Needs an NVIDIA GPU?</b></td><td><b>No.</b> Plain <code>docker compose up</code> is CPU-only on any machine; the GPU file is optional and the server falls back to the CPU by itself. On a CPU: Whisper small for replies and the code (~2 s), turbo for answers (about 7 s from send to read-back). The 1.5B Hindi model loads only on a GPU.</td></tr>
+    <tr><td><b>Needs an NVIDIA GPU?</b></td><td><b>No.</b> Plain <code>docker compose up</code> is CPU-only on any machine; the GPU file is optional and the server falls back to the CPU by itself. On a CPU: Koyal int8 for Hindi answers (about 1 s from send to read-back), turbo for English and maths (about 7 s), Whisper small for replies and the code.</td></tr>
     <tr><td><b>Any audio to the cloud?</b></td><td><b>The exam app: never</b>, fully offline after the first build. Without its speech server it says so and listens to nothing: it never falls back to an online service. A separate browser preview (apni-kalam.pages.dev) uses Chrome's online speech, labelled on screen, only so judges can try the flow.</td></tr>
-    <tr><td><b>Only synthetic tests?</b></td><td>No: <b>418 real recorded human Hindi clips</b> (FLEURS), 8.4% word errors; two full exams answered by real human recordings, every line read back before it is written; the builder took 3 exams with eyes covered. The other full exams use offline voices. Trials with blind students are next.</td></tr>
+    <tr><td><b>Only synthetic tests?</b></td><td>No: <b>418 real recorded human Hindi clips</b> (FLEURS), 6.6% word errors; two full exams answered by real human recordings, every line read back before it is written; the builder took 3 exams with eyes covered. The other full exams use offline voices. Trials with blind students are next.</td></tr>
     <tr><td><b>Only "sahi hai"?</b></td><td>No: haan, theek hai, bilkul, yes, ok, likho all save; galat, nahi, no, wrong reject. A reject word always wins.</td></tr>
     <tr><td><b>Maths?</b></td><td>Yes: spoken maths is written as notation (x² + 2x = 8) and read back in words; 22-24/25 test sentences right. Diagrams still need a human.</td></tr>
     <tr><td><b>Just a Whisper wrapper?</b></td><td>The safety is the product: read-back before every save, closed-vocabulary exam codes, guards against invented words, echo gate, one-key turns, maths notation, a hash-sealed answer book with her voice on every line.</td></tr>

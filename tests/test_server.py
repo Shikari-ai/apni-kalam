@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import wave
 from pathlib import Path
 
@@ -854,6 +855,48 @@ def _koyal_says(monkeypatch, text):
     return fake
 
 
+def test_koyal_answer_does_not_wait_for_other_students_whisper(client, monkeypatch):
+    """One laptop for a room (4 Dec): while another request holds the Whisper decode lock (a reply,
+    an English answer), a pure-Hindi Koyal answer still comes back. ASR_KOYAL_PARALLEL=0 restores
+    the old one-at-a-time queue."""
+    import threading
+    _koyal_says(monkeypatch, "पौधे सूरज की रोशनी से अपना खाना बनाते हैं।")
+    held, release = threading.Event(), threading.Event()
+
+    def other_student():
+        with asr._run_lock:
+            held.set()
+            release.wait(10)
+
+    t = threading.Thread(target=other_student)
+    t.start()
+    held.wait(5)
+    try:
+        t0 = time.perf_counter()
+        body = client.post("/api/stt?lang=hi&mode=answer", content=wav_bytes(_long_answer())).json()
+        assert body["text"] == "पौधे सूरज की रोशनी से अपना खाना बनाते हैं।", body
+        assert time.perf_counter() - t0 < 5
+    finally:
+        release.set()
+        t.join()
+
+    monkeypatch.setattr(asr, "KOYAL_PARALLEL", False)
+    held.clear(); release.clear()
+    t = threading.Thread(target=other_student)
+    t.start()
+    held.wait(5)
+    done = []
+    w = threading.Thread(target=lambda: done.append(
+        client.post("/api/stt?lang=hi&mode=answer", content=wav_bytes(_long_answer())).json()))
+    w.start()
+    w.join(1.0)
+    assert not done            # the old way: it waits for the lock
+    release.set()
+    t.join()
+    w.join(10)
+    assert done and done[0]["text"].startswith("पौधे")
+
+
 def _long_answer():
     """6.5 s of voice: longer than ALT_MAX_SECONDS, so no command double-check pass is made."""
     return voice_clip(lead=1.0, voice=6.5, tail=1.0)
@@ -1497,6 +1540,46 @@ def test_lexicon_sound_alikes_when_installed():
         c = F.candidates(wrong, wrong)
         assert right in c and wrong not in c, (wrong, right)
     assert "भा" not in F.candidates("भाव", ["भाव", "भा"]), "no fragments from the ear's lower guesses"
+
+
+# Word-fix bench (4 Dec, 97 real one-word errors on FLEURS): split words, English words in Latin
+# letters, and spellings of one sound were where fixes were lost ("अरोरा नहीं ऑरोरा", "केल्सियम नहीं कैल्शियम").
+def test_wordfix_split_words_latin_and_one_sound():
+    from server import wordfix as F
+    # the ear split one word in two: the joined form first, then the last token alone
+    assert F.fix_options("मोर को नहीं मोर को.")[0][0] == "मोरको"
+    assert F.fix_options("मोर को नहीं मोर को.")[-1][0] == "को"
+    assert F.fix_options("भाव नहीं बल्कि भाप है") == [("भाव", "नहीं", "भाप")]
+    assert F.fix_options("केल्सियम नहीं, केल्शियम।") == [("केल्सियम", "नहीं", "केल्शियम")], "no danda on the word"
+    assert F.fix_options("गलत नहीं है") == [] and F.fix_options("सही है") == []
+    assert F.locate("मोरको", "मोरको एक देश है") == 0
+    # an English word the ear wrote in Latin letters is found by its sound; a short one is not guessed
+    line = "यह अरोरा बोरेलिस को देखने का अच्छा अवसर है"
+    assert F.locate("aurora", line) == 1 and F.locate("Skyline", "शहर की स्काईलाइन सुंदर है") == 2
+    assert F.locate("is", line) is None and F.locate("Photosynthesis", line) is None
+    # spellings of one sound share a group; real vowel differences do not
+    assert F.sound_group("केल्सियम") == F.sound_group("कैल्शियम") == F.sound_group("केलशियम")
+    assert F.sound_group("औरोरा") == F.sound_group("ऑरोरा") == F.sound_group("aurora") != F.sound_group("अरोरा")
+    assert len({F.sound_group(w) for w in ("दिन", "दान", "दून")}) == 3 and F.sound_group("जगा") != F.sound_group("जग")
+    # which spelling: the school-subject one, else a dictionary word
+    assert F.best_spelling(["केल्शियम", "कैल्सियम", "कैल्शियम"]) == "कैल्शियम"
+
+
+def test_wordfix_one_sound_candidates_when_installed():
+    from server import lexicon as L, wordfix as F
+    if not L.available():
+        pytest.skip("Hindi word list not installed (python server/fetch_models.py)")
+    assert F.best_spelling(["औरोरा", "ओरोरा", "ऑरोरा"]) == "ऑरोरा", "an unknown spelling gives way to the known one"
+    assert F.best_spelling(["भाप", "भाव"]) == "भाप", "a dictionary word on top stays"
+    # she said a different sound: the wrong word's own sound-alikes are out ("आरोरा" for "अरोरा")
+    c = F.candidates("अरोरा", ["औरोरा"])
+    assert "ऑरोरा" in c and "आरोरा" not in c and "अरोरा" not in c
+    # only the spelling was wrong: its other spellings stay in
+    c = F.candidates("केल्सियम", ["केल्शियम"])
+    assert "कैल्शियम" in c and "केल्सियम" not in c
+    # a joined hearing that is no real word is not offered as her word
+    assert F.fix_options("एडन बूप नहीं, एडन अबूप")[0] == ("एडनबूप", "नहीं", "")
+    assert F.fix_options("बेतर तीब नहीं, बेतर तीब.")[0] == ("बेतरतीब", "नहीं", "बेतरतीब")
 
 
 def test_paper_keywords_are_cleaned_and_shown():

@@ -56,6 +56,7 @@ export const LINES = Object.freeze({
     // "Beep ke baad boliye. Commands se pehle Kalam boliye."
     exam_start: 'अभ्यास पूरा। अब एग्ज़ाम शुरू। टाइमर चालू है। बीप के बाद जवाब बोलिए। जवाब पूरा हो जाए तो बोलिए: कलम, अगला सवाल।',
     exam_start_direct: 'एग्ज़ाम शुरू। टाइमर चालू है। बीप के बाद जवाब बोलिए। जवाब पूरा हो जाए तो बोलिए: कलम, अगला सवाल।',
+    exam_resumed: 'एग्ज़ाम फिर से शुरू। अब तक के जवाब सुरक्षित हैं। इस सवाल में {n} लाइनें लिखी हैं। {minutes} मिनट बचे हैं।',
     saved_hint: 'लिख लिया। और बोलना है तो बोलिए। अगले सवाल के लिए बोलिए: कलम, अगला सवाल।',
     saved_hint_last: 'लिख लिया। और बोलना है तो बोलिए। एग्ज़ाम ख़त्म करने के लिए बोलिए: कलम, एग्ज़ाम ख़त्म।',
     nav_send_first: 'पहले जो बोला है उसे भेजिए: स्पेस दबाकर रखिए। फिर तीर वाला बटन दबाइए।',
@@ -194,6 +195,7 @@ export const LINES = Object.freeze({
 
     exam_start: 'Practice done. The exam starts now. The timer is running. Speak your answer after the beep. When the answer is complete, say: Kalam, next question.',
     exam_start_direct: 'The exam starts now. The timer is running. Speak your answer after the beep. When the answer is complete, say: Kalam, next question.',
+    exam_resumed: 'The exam is back. Your answers so far are safe: {n} lines in this question. {minutes} minutes left.',
     saved_hint: 'Written. Say more if you want. For the next question, say: Kalam, next question.',
     saved_hint_last: 'Written. Say more if you want. To finish, say: Kalam, finish exam.',
     nav_send_first: 'First send what you said: hold Space. Then press the arrow key.',

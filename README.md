@@ -82,8 +82,23 @@ the coding tool was dictated with Wispr Flow (see [BUILD_LOG.md](BUILD_LOG.md)).
 - **A seal code for the invigilator** (4 Dec): the answer book prints a 16-character code. Written on the paper
   attendance sheet at the end of the exam, it later shows whether the laptop's record was rewritten (section 4i).
 - **One laptop, 20 students, measured** (4 Dec): with 20 simulated students answering at once, the read-back
-  starts 1.7 s after a student stops speaking on our laptop's GPU and 2.7 s on its CPU (median; 3.2 s and 5.3 s
-  for the slowest 10%). With 10 students, 1.0 s and 1.1 s. Numbers in section 5.
+  starts **1.07 s** after a student stops speaking on our laptop's GPU and **1.45 s** on its CPU (median; 2.5 s and
+  3.0 s for the slowest 10%). Hindi answers no longer queue behind other students' Whisper work: Koyal runs
+  beside it (`ASR_KOYAL_PARALLEL`), which took the CPU from 5.75 s to 1.45 s on the same setup. Numbers in section 5.
+- **One laptop serves the whole room over HTTPS** (`APP_TLS=1`, `server/tls.py`): browsers give the microphone
+  only to https pages, so the server makes its own certificate for this laptop's names and Wi-Fi addresses (no
+  internet, no certificate authority). Other laptops and phones open `https://<laptop>:8790`, accept the warning
+  once, and take the exam with only a browser. Checked in Chrome on the Wi-Fi address: secure page, microphone
+  open, an exam joined by the spoken code. Steps: [MANUAL.md](MANUAL.md), section 5 C.
+- **Back after a crash** (`resumeFromLog` in `web/core.js`): if the browser crashes or the laptop restarts, Home
+  offers **Continue the exam** (Space). The exam goes on in the same session, from its own hash-chained log: the
+  question she was on, every saved line, her language and speech speed, and the minutes she had left (the clock
+  does not run while the page is gone). Kalam says *"एग्ज़ाम फिर से शुरू। अब तक के जवाब सुरक्षित हैं..."* and
+  reads her question again. Checked in Chrome: two crashes in a row, the same question and lines each time.
+- **One-word fixes that land** (`server/wordfix.py`): *"केल्सियम नहीं कैल्शियम"* changes just that word. Kalam now
+  finds a word the ear split in two (*"दाइना सोर"*) or wrote in English letters (*"aurora"*), and treats spellings of
+  one sound as one answer, writing the textbook spelling. On 97 real one-word errors (FLEURS), right fixes went from
+  17 to 31 with no more wrong changes; in the real-voices exam both of her fixes landed on the first try.
 - **A fresh clone builds and passes, checked** (4 Dec): GitHub main → `docker compose up --build` on the CPU
   downloaded every model (Koyal from R2 included) in 22.6 min, and a Hindi and a Hinglish exam passed on it
   with no help.
@@ -199,6 +214,7 @@ Teachers use the tabs at the top:
 |---|---|
 | Save the sentence | *"sahi hai"* / *"haan"* / *"yes"* |
 | Say it again | *"galat"* / *"nahi"* / *"no"* |
+| Fix one word of the read-back | *"भाव नहीं भाप"*: the wrong word, *"नहीं"*, the right word. Only that word changes; Kalam picks the right word by scoring her clip and her first recording of the line (`server/wordfix.py`) |
 | Hear her answer so far | *"Kalam, padh ke sunao"* / *"Kalam, read answer"* |
 | Delete the last line | *"Kalam, last line hatao"* |
 | Delete any line of this question | *"Kalam, line do hatao"* / *"doosri line hatao"* / *"delete line two"*: Kalam reads that line and asks first; *"padh ke sunao"* reads the lines with their numbers |
@@ -442,10 +458,10 @@ which is the main caveat.
 | Her wait, send to read-back, one student, GPU | Hindi **~0.6 s** · English ~2 s · maths ~2.3 s · at submission Hindi ~5 s |
 | CPU only (our laptop with the GPU hidden) | Hindi answer: the ear ~0.56 s, the read-back ~1 s after sending; 6.7% words wrong on FLEURS · English answer ~6.6 s · **5 of 6** full exams passed · peak RAM 2.9 GB |
 | Her wait, send to read-back, CPU (fresh clone, full exams, submitted version, 30 Nov) | Hindi science answer ~6.7 s (speech-to-text 5.6 s) · maths ~7.8 s (7.3 s) · *"sahi hai"* ~1.8 s · whole code ~2 s |
-| Full exams, virtual student, GPU (3 Dec 2026, 25 exams) | **24/25 passed with no human help**, 0 invented lines; answers right on the first read-back 84%, commands done on the first try 98%, saved lines word for word 86% (submitted version on the same exams: 23/25, 70%, 95%, 72%). The one failure: a real-voice exam where all 9 answers were saved, but her one-word fix (*"एमएस नहीं ms"*) was heard as *"इन इस नहीं है"*, taken for Kalam's own read-back echoing, and nothing was changed. Run again on 4 Dec on the pushed build: **passed** with no help, 9/9 answers saved, 5/9 right on the first read-back, 0 invented lines, 0.8 s median wait; her fixes still did not land ("ms" stayed "एमएस"). 2 of the 4 lines sent back were right as said: an acronym in Devanagari letter names (*"पीएच"* for pH, *"एमएस"* for MS) sounds the same read back, and the strict student now accepts it (`tests/e2e/textnorm.py`). Run again with Koyal's *"शायद"* marks (4 Dec): **passed** with no help; *"शायद"* was read before the misheard words (*केल्सियम*, *नफ़ाओं*, *मुख्यता*) |
+| Full exams, virtual student, the Docker images (5 Dec 2026, 25 exams, this code) | **25/25 passed on the GPU image, 24/24 voice exams with no human help**, 0 echo hits; saved lines word for word **93%** (56/60, maths aside), Kalam commands understood 98% (83/85), a Hindi answer read back ~0.6 s after sending. Both exams answered only by real human recordings passed, with her one-word fixes (*"केल्सियम नहीं कैल्शियम"*). **CPU image: 3/3 passed** (Hindi, Hinglish *galat*, real voices), ~0.9 s send to read-back. Room mode in the container: HTTPS on the Wi-Fi address, microphone open, crash resume twice in a row, an exam joined by the spoken code in 21.8 s. Earlier: 24/25 (3 Dec), the submitted version 23/25 on the same exams. Report: `eval/e2e_report.md` |
 | If Koyal's download fails (3 Dec 2026) | GPU: an English sentence on a Hindi paper kept in English 25/30 (0/8 before the fix), 7/7 Hindi-paper exams passed · CPU: 14/15 kept |
-| Full exams, virtual student, GPU (submitted version, 30 Nov 2026) | **21/21 passed with no human help**, 0 echo hits: clean and noisy rooms, Hinglish, English, long pauses, speech rates, one-key turns, forgotten sends, voice commands, a teacher's paper, the maths paper, and **2 exams answered entirely by real human recordings**. Passed = finished with no human help, the right lines under each question and an intact seal; word accuracy is reported separately. Report: `eval/e2e_report.md`. The loudest room (crowd noise at 5 dB) was the exception: her answers were saved (0-5% word errors), but the spoken *"Kalam, agla sawal"* was understood in only 2 of 11 runs, so the second answer stayed in question 1. Fixed: a short garbled clip is now scored against Kalam's own command list (closed vocabulary, like the exam code) and Kalam asks *"क्या आपने कहा: कलम, अगला सवाल?"* before acting. With the fix the loudest-room exam passed **3 of 3** runs, each time on her first try; the **→ key** also moves on. |
-| One laptop, many students (4 Dec 2026): simulated students on the server's HTTP API (as a room would use it with `APP_BIND=0.0.0.0`), each speaking a real FLEURS answer (median 10.7 s), hearing the read-back, saying *"सही है"*, thinking 2-5 s, again, for 90 s | Her wait from the end of her answer to the read-back's first sound, median (slowest 10%):<br>**CPU** (the fresh-clone container, i7-11800H, 16 threads): 1 student **0.73 s** · 10 students **1.1 s** (2.2 s) · 20 students **2.7 s** (5.3 s, worst 6.0 s); *"सही है"* understood in 0.9 s · 0.9 s · 3.8 s<br>**GPU** (RTX 3050 Ti 4 GB): 1 student **0.69 s** · 10 students **1.0 s** (1.7 s) · 20 students **1.7 s** (3.2 s, worst 3.9 s); *"सही है"* 0.7 s · 0.4 s · 0.6 s<br>Read-backs made fresh for every line (no cache). The students were simulated on this laptop, so Wi-Fi is not included |
+| Full exams, virtual student, GPU (submitted version, 30 Nov 2026) | **21/21 passed with no human help**, 0 echo hits: clean and noisy rooms, Hinglish, English, long pauses, speech rates, one-key turns, forgotten sends, voice commands, a teacher's paper, the maths paper, and **2 exams answered entirely by real human recordings**. Passed = finished with no human help, the right lines under each question and an intact seal; word accuracy is reported separately. The loudest room (crowd noise at 5 dB) was the exception: her answers were saved (0-5% word errors), but the spoken *"Kalam, agla sawal"* was understood in only 2 of 11 runs, so the second answer stayed in question 1. Fixed: a short garbled clip is now scored against Kalam's own command list (closed vocabulary, like the exam code) and Kalam asks *"क्या आपने कहा: कलम, अगला सवाल?"* before acting. With the fix the loudest-room exam passed **3 of 3** runs, each time on her first try; the **→ key** also moves on. |
+| One laptop, many students (4 Dec 2026): simulated students on the server's HTTP API (as a room would use it with `APP_BIND=0.0.0.0`), each speaking a real FLEURS answer (median 10.7 s), hearing the read-back, saying *"सही है"*, thinking 2-5 s, again, for 90 s | Her wait from the end of her answer to the read-back's first sound, median (slowest 10%):<br>**CPU** (the fresh-clone container, i7-11800H, 16 threads): 1 student **0.73 s** · 10 students **1.1 s** (2.2 s) · 20 students **2.7 s** (5.3 s, worst 6.0 s); *"सही है"* understood in 0.9 s · 0.9 s · 3.8 s<br>**GPU** (RTX 3050 Ti 4 GB): 1 student **0.69 s** · 10 students **1.0 s** (1.7 s) · 20 students **1.7 s** (3.2 s, worst 3.9 s); *"सही है"* 0.7 s · 0.4 s · 0.6 s<br>**With Koyal beside Whisper** (4 Dec, `ASR_KOYAL_PARALLEL`, the default now), 20 students: GPU **1.07 s** (2.5 s) · CPU, 4 recognition threads, **1.45 s** (3.0 s); the same CPU setup with the old queue: 5.75 s (9.5 s)<br>Read-backs made fresh for every line (no cache). The students were simulated on this laptop, so Wi-Fi is not included |
 | Fresh clone of GitHub main, CPU (`docker compose up --build`, 4 Dec 2026, commit 15863e2) | Build **22.6 min** on home internet, nearly all downloads: Whisper small 6 min, turbo 10 min, **Koyal's 566 MB zip from R2 in 261 s** (no rate-limit errors), Piper voices 1 min; every file checked by SHA-256. Image 3.86 GB; the running container uses 2.4 GB of RAM. Health: CPU, Koyal for Hindi, turbo for English. Full exams on it: Hindi exam **passed** (3/3 answers right on the first read-back, 232 s) and the Hinglish *galat* exam **passed** (293 s), both with no help |
 | Full exams on a fresh clone from GitHub, CPU (`docker compose up --build`, as a judge would; submitted version, 30 Nov) | short exam and maths exam both passed with no human help |
 | Real person, eyes covered (the builder, 29 Nov 2026) | 3 exams by voice and one key: 12 lines written, 4 read-backs rejected with *galat* and said again, 15 voice commands; the first two found bugs (stuck on question 1, marks over the limit, commands waiting for Space), fixed that night; the third was finished unaided in 8 minutes |
@@ -463,8 +479,8 @@ which is the main caveat.
 ## Tests
 
 ```bash
-npm test                                     # 196 front-end tests (node --test)
-python -m pytest                             # 203 server and tool tests (2 real Koyal decodes skip without sherpa-onnx)
+npm test                                     # 199 front-end tests (node --test)
+python -m pytest                             # 209 server and tool tests (2 real Koyal decodes skip without sherpa-onnx)
 python tests/e2e/run_all.py                  # virtual student: full exams in Chrome
 python tests/e2e/math_bench.py --math        # 25 spoken maths sentences through the speech path
 ```
@@ -518,6 +534,9 @@ All optional. Copy `.env.example` to `.env` to change them.
 | `ASR_PAPER_WORDS` | `on` | Hindi answers: a word that sounds like a word of the question / key words, or of the school-subject list, is spelled that way (`server/paperwords.py`); `off` = as heard |
 | `KALAM_TEACHER_PIN` | (none) | a fixed teacher PIN (else set one on the Teacher page) |
 | `APP_BIND` | `127.0.0.1` | who may reach the server; `0.0.0.0` serves a room (set a teacher PIN then) |
+| `APP_TLS` | (off) | `1` = HTTPS with this laptop's own certificate (`server/tls.py`, kept in the data volume): other devices in the room get the microphone |
+| `APP_HOSTS` | (none) | names / Wi-Fi addresses the certificate must also cover, comma separated (Docker cannot see the laptop's own Wi-Fi address) |
+| `ASR_KOYAL_PARALLEL` | `1` | Hindi answers on Koyal run beside other students' Whisper work; `0` = one queue, as before |
 | `KOYAL_ZIP_URL` | the public R2 folder (in `fetch_models.py`) | build time: the folder that holds Koyal's zip in two parts |
 | `KOYAL_ONNX_REPO` | (none) | build time: or a Hugging Face repo with Koyal's files one by one (`tools/upload_koyal_onnx.py`) |
 | `ASR_DEVICE` | `auto` | `auto` = GPU if usable, else CPU |

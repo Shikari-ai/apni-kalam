@@ -23,7 +23,9 @@ const AUTO_SEND_DEFAULT_S = 15;   // setup "Auto-send after silence" (Off / 10 /
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const prefs = {   // per-browser conveniences only (last name, paper, minutes); never exam data
+// Per-browser conveniences (paper, minutes, look). One exam thing: 'active', the running exam's
+// id and key until it finishes, so a crash or a reload can go back to it (checkResume).
+const prefs = {
   get(k, d) { try { const v = localStorage.getItem('kalam.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem('kalam.' + k, JSON.stringify(v)); } catch { /* private mode */ } },
 };
@@ -1558,8 +1560,23 @@ function startLoops() {
       if (stateName() === 'SPEAKING') feed({ type: 'tts_done', now: vnow() });
       else if (stateName() === 'CALIBRATING') runCalibration();
     }
+    saveExamClock();
     renderExam();
   }, TICK_MS);
+}
+
+// Crash resume: the exam clock goes into 'kalam.active' every few seconds. The log has a t only
+// at her events, so without this a crash in a long silent think would give her those minutes back.
+let clockSavedAt = 0;
+function saveExamClock() {
+  if (!exam || exam.local || Date.now() - clockSavedAt < 5000) return;
+  const st = S();
+  const T = st.timer;
+  if (!T?.running || T.startedAt == null || st.lastNow == null) return;
+  const a = prefs.get('active', null);
+  if (!a || a.id !== exam.id) return;
+  clockSavedAt = Date.now();
+  prefs.set('active', { ...a, tMs: Math.round(st.lastNow - T.startedAt), elapsedMs: Math.round(T.elapsedMs) });
 }
 
 // Space: stop the app talking (she wants to speak now). The machine then opens the mic.
@@ -1619,37 +1636,45 @@ async function onStart(ev, opts = {}) {
       const made = await postJSON('/api/sessions', { student: cfg.student || 'Student', roll: cfg.roll, paper_id: cfg.paper.id, minutes: cfg.minutes, extra: cfg.extra, lang: cfg.lang });
       id = made.id;
       auth.setKey(id, made.key);   // only this tab can write this exam (and read it back)
+      prefs.set('active', { id, key: made.key, at: Date.now(), theme: cfg.theme, textSize: cfg.textSize, fromCode: !!opts.fromCode });
     } catch (e) {
       console.warn('[kalam] no session API: answers stay in this browser only', e);
     }
-    exam = { ...cfg, student: cfg.student || 'Student', id: id || 'local-' + Date.now().toString(36), local: !id, fromCode: !!opts.fromCode };
-    if (!noMic) logEvent('devices', { mic: audio?.state?.micLabel || '', headset: isHeadset(chosenMic()), speaker: chosenSpk()?.label || 'system default' });
-    if (id) prefs.set('lastSession', id);
-    machine = mods.core.createMachine({
-      lang: cfg.lang, questions: cfg.paper.questions.slice(), marks: (cfg.paper.marks || []).slice(), minutes: cfg.minutes, extra: cfg.extra, student: exam.student,
-      turnMode: cfg.turnMode, holdMs: cfg.holdMs, autoSendMs: cfg.autoSendMs, paperTitle: cfg.paper.title || '',
-      math: !!cfg.paper.math,
-    });
-    gesture = null;   // timed with this exam's hold time
-    applyExamLook(cfg);
-    showScreen('exam');
-    // Footer: renderExam fills student, paper and the save chip (the session id is on the answer sheet).
-    $('key-hint').innerHTML = cfg.turnMode === 'key'
-      ? '<kbd>Space</kbd> one key for the student'
-        + (cfg.autoSendMs > 0 ? `<span class="kh-more"> · auto-send after ${esc(Math.round(cfg.autoSendMs / 1000))} s quiet</span>` : '')
-      : '<kbd>Space</kbd> stops the voice · hold to speak';
-    $('key-hint').innerHTML += '<span class="kh-more"> · <kbd>←</kbd><kbd>→</kbd> questions · <kbd>↑</kbd><kbd>↓</kbd> volume</span>';
-    $('debug').hidden = !DEBUG;
-    try { await navigator.wakeLock?.request('screen'); } catch { /* fine without */ }
-    window.addEventListener('beforeunload', guardUnload);
-    startLoops();
-    feed({ type: 'tick', now: vnow() });
-    feed({ type: 'start', now: vnow() });
-    renderExam();
+    await launchExam(cfg, id, opts);
   } finally {
     starting = false;
     $('start-btn').disabled = false;
   }
+}
+
+// The exam screen and the machine, for a new exam (onStart) or one coming back after a crash
+// (resumeStudent: opts.resume is resumeFromLog's plan, on the same session).
+async function launchExam(cfg, id, opts = {}) {
+  exam = { ...cfg, student: cfg.student || 'Student', id: id || 'local-' + Date.now().toString(36), local: !id, fromCode: !!opts.fromCode };
+  if (!noMic) logEvent('devices', { mic: audio?.state?.micLabel || '', headset: isHeadset(chosenMic()), speaker: chosenSpk()?.label || 'system default' });
+  if (id) prefs.set('lastSession', id);
+  machine = mods.core.createMachine({
+    lang: cfg.lang, questions: cfg.paper.questions.slice(), marks: (cfg.paper.marks || []).slice(), minutes: cfg.minutes, extra: cfg.extra, student: exam.student,
+    turnMode: cfg.turnMode, holdMs: cfg.holdMs, autoSendMs: cfg.autoSendMs, paperTitle: cfg.paper.title || '',
+    math: !!cfg.paper.math,
+    ...(opts.resume ? { resume: opts.resume, practice: false } : {}),
+  });
+  gesture = null;   // timed with this exam's hold time
+  applyExamLook(cfg);
+  showScreen('exam');
+  // Footer: renderExam fills student, paper and the save chip (the session id is on the answer sheet).
+  $('key-hint').innerHTML = cfg.turnMode === 'key'
+    ? '<kbd>Space</kbd> one key for the student'
+      + (cfg.autoSendMs > 0 ? `<span class="kh-more"> · auto-send after ${esc(Math.round(cfg.autoSendMs / 1000))} s quiet</span>` : '')
+    : '<kbd>Space</kbd> stops the voice · hold to speak';
+  $('key-hint').innerHTML += '<span class="kh-more"> · <kbd>←</kbd><kbd>→</kbd> questions · <kbd>↑</kbd><kbd>↓</kbd> volume</span>';
+  $('debug').hidden = !DEBUG;
+  try { await navigator.wakeLock?.request('screen'); } catch { /* fine without */ }
+  window.addEventListener('beforeunload', guardUnload);
+  startLoops();
+  feed({ type: 'tick', now: vnow() });
+  feed({ type: 'start', now: vnow() });
+  renderExam();
 }
 
 function guardUnload(e) { if (exam && !finished) { e.preventDefault(); e.returnValue = ''; } }
@@ -1657,6 +1682,7 @@ function guardUnload(e) { if (exam && !finished) { e.preventDefault(); e.returnV
 async function finishExam(by) {
   if (finished) return;
   finished = true;
+  prefs.set('active', null);   // nothing to go back to any more
   listening = null;
   clearInterval(loopTimer);
   clearPress();
@@ -2907,6 +2933,7 @@ function wireUi() {
   wireDevices();
   $('home-student').addEventListener('click', goStudent);
   $('home-teacher').addEventListener('click', goTeacher);
+  $('home-new').addEventListener('click', dropResume);
   $('join-btn').addEventListener('click', joinPress);
   $('join-back').addEventListener('click', () => { join.gen++; clearTimeout(join.timer); stopAllPlayback(); try { audio?.mute?.(); } catch { /* ignore */ } join.started = false; goTeacher(); });
   $('new-btn').addEventListener('click', () => {
@@ -3099,12 +3126,96 @@ function showHome() {
   setTimeout(() => $('home-student').focus({ preventScroll: true }), 0);
 }
 
+// ---- Back after a crash (4 Dec) ------------------------------------------------------------
+// While an exam runs, its id and key stay in this browser ('kalam.active'; the key only lets
+// this laptop add to that one exam). After a reload, a browser crash or a restart, Home asks the
+// server for that exam's log; if it has no 'finished' entry the big button becomes "Continue your
+// exam" (Space): the same session and log, her saved lines, the question she was on and the time
+// she had left. "New exam" beside Teacher drops it (the half exam stays on the teacher's list).
+const RESUME_MAX_MS = 12 * 3600 * 1000;
+let resumable = null;   // {id, key, theme, textSize, fromCode, plan: resumeFromLog(...)}
+
+async function checkResume() {
+  const a = prefs.get('active', null);
+  if (!a) return;
+  if (!a.id || !a.key || !(Date.now() - (Number(a.at) || 0) < RESUME_MAX_MS)) { prefs.set('active', null); return; }
+  auth.setKey(a.id, a.key);
+  let data;
+  try { data = await getJSON(`/api/sessions/${encodeURIComponent(a.id)}`, auth.headers(a.id)); } catch (e) {
+    if (e.status === 404 || e.status === 403) prefs.set('active', null);   // gone, or not this laptop's: a network error keeps it
+    console.warn('[kalam] resume check', e);
+    return;
+  }
+  const plan = mods.core?.resumeFromLog?.(data);
+  if (!plan || !plan.paper) { prefs.set('active', null); return; }
+  if (Number(a.tMs) > plan.tMs && Number.isFinite(Number(a.elapsedMs))) {   // this browser's clock is newer than the log
+    plan.tMs = Math.round(Number(a.tMs));
+    plan.elapsedMs = Math.round(Math.max(0, Number(a.elapsedMs)));
+  }
+  if (exam || join.started) return;   // someone pressed on while we asked
+  resumable = { ...a, plan };
+  renderHomeResume();
+}
+
+function renderHomeResume() {
+  const t = $('home-student').querySelector('.k-big-t');
+  if (t.dataset.plain == null) t.dataset.plain = t.innerHTML;
+  $('home-new').hidden = !resumable;
+  $('home').dataset.resume = resumable ? 'yes' : 'no';
+  if (!resumable) { t.innerHTML = t.dataset.plain; return; }
+  const p = resumable.plan;
+  const left = Math.max(0, Math.ceil(((p.minutes + p.extra) * 60000 - p.elapsedMs) / 60000));
+  const who = p.student && p.student !== 'Student' ? `${p.student} · ` : '';
+  t.innerHTML = `<span lang="hi">अपना एग्ज़ाम जारी रखिए</span><span class="en" lang="en">Continue the exam · ${esc(who)}Q${esc(p.q)}, ${esc(p.lines.length)} lines saved, ${esc(left)} min left</span>`;
+}
+
+function dropResume() {
+  resumable = null;
+  prefs.set('active', null);
+  renderHomeResume();
+  $('home-student').focus({ preventScroll: true });
+}
+
+async function resumeStudent() {
+  if (join.started || starting || exam) return;   // Space and the click of the same press
+  join.started = true;
+  const r = resumable;
+  const p = r.plan;
+  const lang = p.lang;
+  const say = async (hi, en) => { try { await ttsSpeak(lang === 'en' ? en : hi, lang); } catch { /* the screen says it too */ } };
+  try { await ensureMic(); noMic = false; } catch (e) {
+    join.started = false;
+    note('bad', micErrorText(e));
+    return say('माइक नहीं मिला। शिक्षक को बुलाइए।', 'No microphone. Please call the teacher.');
+  }
+  for (let i = 0; startBlock && i < 120; i++) {   // the listening engine is still loading
+    if (i === 0) say('रुकिए, कलम तैयार हो रहा है।', 'One moment, Kalam is getting ready.');
+    await sleep(1000);
+  }
+  if (startBlock || !mods.core?.createMachine) { join.started = false; return say('अभी नहीं हो पाया। शिक्षक को बुलाइए।', 'That did not work. Please call the teacher.'); }
+  const cfg = {
+    student: p.student || 'Student', roll: p.roll, paper: p.paper, minutes: p.minutes, extra: p.extra, lang,
+    turnMode: p.turnMode, holdMs: p.holdMs ?? 1000, autoSendMs: p.autoSendMs ?? AUTO_SEND_DEFAULT_S * 1000,
+    theme: ['yellow', 'white', 'light'].includes(r.theme) ? r.theme : 'yellow', textSize: ['36', '48', '64'].includes(r.textSize) ? r.textSize : '36',
+  };
+  resumable = null;
+  starting = true;
+  try {
+    stopMicTest();
+    await launchExam(cfg, r.id, { fromCode: !!r.fromCode, resume: p });
+  } finally {
+    starting = false;
+    join.started = false;
+  }
+}
+
 function goTeacher() {
   history.replaceState(null, '', location.pathname + '?setup');
   showScreen('setup');
 }
 
 async function goStudent() {
+  if (resumable) return resumeStudent();
   if (join.started) return;          // Space and the click of the same press
   join.started = true;
   join.digits = [];
@@ -3343,6 +3454,7 @@ async function boot() {
   restorePrefs();
   if (DEBUG) exposeDebug();
   await Promise.all([loadPapers(), loadModules().then(initEngines)]);
+  if (!direct) checkResume();
   restorePrefs();
   renderScreenPreview();
   renderPills();

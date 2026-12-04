@@ -24,8 +24,8 @@ A phone hotspot is still worth having for anything that does need the network.
   `start.ps1 -Cpu`. It works on any laptop; Hindi is slower (about 7 s a line) and less accurate.
 - **GPU hot (over 83 C):** lift the laptop for airflow, close other GPU programs, let it cool.
 - **CPU: "answers run on the CPU":** the GPU build did not start or found no GPU. `docker compose down`, then
-  `start.ps1` (not `-Cpu`). On a laptop without an NVIDIA GPU the CPU build is all there is: say so before the
-  demo, and keep to Hindi/English answers (a Hinglish answer waits 8-10 s; the maths paper can run out of time).
+  `start.ps1` (not `-Cpu`). On a laptop without an NVIDIA GPU the CPU build is all there is: Hindi answers are
+  still about 1 s (Koyal); English and maths answers wait about 7 s, so demo in Hindi.
 - **Slow: "a test answer took N s":** something else is using the GPU. Close renders (Blender, ffmpeg), OBS,
   games and the Shorts pipeline; the app needs about 2 GB of the 4 GB card. Then run check.ps1 again.
 - **Koyal: "Hindi ear is ..., not Koyal":** Koyal's files are not in `models\koyal-hi-120m-onnx`. Copy the folder
@@ -44,9 +44,19 @@ A phone hotspot is still worth having for anything that does need the network.
 ## In the exam
 - **A word is wrong in the read-back:** say "<wrong word> नहीं <right word>" ("भाव नहीं भाप"), or "galat"
   and say the line again.
-- **The page looks stuck:** Esc pauses (invigilator). Reload keeps every saved line: the answer book is
-  on disk from the moment she says "sahi hai".
+- **The page looks stuck:** Esc pauses (invigilator). Still stuck: reload (F5). Home then shows **Continue the
+  exam**: press Space. Same session, every saved line, her question and the minutes she had left.
+- **The browser crashed / the laptop restarted:** start the app (start.ps1), open http://localhost:8790 on the
+  same laptop, press Space on **Continue the exam**. **New exam** (top right) drops it instead.
 - **Old page after an update:** Ctrl+Shift+R (hard reload).
+
+## Room mode (other laptops or phones on the same Wi-Fi)
+- Set a teacher PIN, then in `.env`: `APP_BIND=0.0.0.0`, `APP_TLS=1`, `APP_HOSTS=<this laptop's IPv4 from ipconfig>`.
+  `docker compose up -d`. Other devices open **https://<that address>:8790**, Advanced -> Proceed once, allow the mic.
+- **No microphone on the other device:** it opened http://, not https://. Or the address changed (new Wi-Fi):
+  update `APP_HOSTS` and restart; the certificate is made again for the new address.
+- **The other device cannot reach the laptop:** both on the same Wi-Fi; Windows Firewall: allow Docker on private
+  networks. Venue Wi-Fi often blocks device-to-device traffic: use your own phone hotspot or router.
 
 ## Data
 - Answer books and recordings live in the Docker volume `apni-kalam_kalam-data` (`/data/sessions`).

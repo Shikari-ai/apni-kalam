@@ -106,6 +106,61 @@ const trimEnd = (s) => String(s ?? '').replace(/[\s.।॥!?,;:]+$/u, '');
 // Make sure a line ends in a stop before another line follows it.
 const withStop = (s) => (/[.?!।:\]]\s*$/u.test(s) ? s : s + '.');
 
+// Crash resume (4 Dec): where an unfinished exam stands, read from its own log on the server
+// (GET /api/sessions/{id}: {session, lines, log}). Gives config.resume plus the setup the exam
+// ran with, or null when there is nothing to go back to: a 'finished' entry, or no 'started' yet
+// (she was still in the practice round: the invigilator starts a new exam).
+// Time used = the last t in the log minus the time spent paused (the clock stops while paused).
+// The t of a later event keeps counting from where the last one was, so a second crash works too.
+export function resumeFromLog(data) {
+  const log = Array.isArray(data?.log) ? data.log : [];
+  let started = null;
+  let q = 1;
+  let lastT = 0;
+  let pausedAt = null;
+  let pausedS = 0;
+  let lang = null;
+  let rate = 1;
+  let lineNo = 0;   // the highest line id ever saved, deleted ones too: a new line never reuses one
+  for (const e of log) {
+    const d = e?.data && typeof e.data === 'object' ? e.data : {};
+    if (e?.type === 'finished') return null;
+    if (e?.type === 'started') started = d;
+    if (!started) continue;
+    const t = Number(d.t);
+    if (Number.isFinite(t)) lastT = Math.max(lastT, t);
+    if ((e.type === 'question' || e.type === 'restarted') && Number.isInteger(d.q)) q = d.q;
+    if (e.type === 'line_saved') lineNo = Math.max(lineNo, Number(String(d.id ?? '').replace(/^L/, '')) || 0);
+    if (e.type === 'paused' && pausedAt == null && Number.isFinite(t)) pausedAt = t;
+    if (e.type === 'resumed' && pausedAt != null && Number.isFinite(t)) { pausedS += Math.max(0, t - pausedAt); pausedAt = null; }
+    if (e.type === 'command' && d.cmd === 'lang') lang = d.arg === 'en' ? 'en' : 'hi';   // "Kalam, English mein bolo"
+    if (e.type === 'command' && (d.cmd === 'slower' || d.cmd === 'faster')) {
+      rate = Math.min(1.4, Math.max(0.8, round1(rate + (d.cmd === 'slower' ? -0.2 : 0.2))));
+    }
+  }
+  if (!started) return null;
+  if (pausedAt != null) pausedS += Math.max(0, lastT - pausedAt);
+  const s = data?.session && typeof data.session === 'object' ? data.session : {};
+  const lines = (Array.isArray(data?.lines) ? data.lines : []).map(({ seq, ts, hash, ...l }) => l);
+  return {
+    q,
+    lines,
+    elapsedMs: Math.round(Math.max(0, lastT - pausedS) * 1000),
+    tMs: Math.round(lastT * 1000),
+    student: String(s.student || ''),
+    roll: String(s.roll || ''),
+    paper: s.paper && Array.isArray(s.paper.questions) ? s.paper : null,
+    lang: (lang || started.lang || s.lang) === 'en' ? 'en' : 'hi',
+    rate,
+    nextLineId: lineNo + 1,
+    minutes: Number(started.minutes ?? s.minutes) || 0,
+    extra: Number(started.extra ?? s.extra) || 0,
+    turnMode: started.turn_mode === 'auto' ? 'auto' : 'key',
+    holdMs: Number(started.hold_ms) || undefined,
+    autoSendMs: started.auto_send_ms ?? undefined,
+  };
+}
+
 function questionList(qs) {
   const list = Array.isArray(qs) ? qs : [];
   const out = list.map((q) => (typeof q === 'string' ? q : String(q?.text ?? q?.q ?? '')));
@@ -605,7 +660,7 @@ export function createMachine(config = {}) {
     S.lastNow = now;
     const T = S.timer;
     if (!T.running) return;
-    if (T.startedAt == null) T.startedAt = now;
+    if (T.startedAt == null) T.startedAt = now - (T.resumeTMs || 0);   // a resumed exam goes on from its t
     if (T.lastTick == null) T.lastTick = now;
     if (S.name !== PAUSED) T.elapsedMs += Math.max(0, now - T.lastTick);
     T.lastTick = now;
@@ -680,6 +735,7 @@ export function createMachine(config = {}) {
   function onCalibrated(ev) {
     if (S.name !== CALIBRATING) return;
     S.noiseFloor = ev.floorDb ?? ev.floor ?? null;
+    if (cfg.resume) return resumeExam();
     if (cfg.practice) {
       S.practice = { step: 'name', tries: 0, nudges: 0, commandDone: false, done: false };
       speak([paperIntro(), line('practice_intro')], PRACTICE);
@@ -710,6 +766,35 @@ export function createMachine(config = {}) {
     });
     log('question', { q: 1, text: S.question, t: 0 });
     speak([...prefix, questionLine()], LISTENING);
+  }
+
+  // Back after a crash (the page reloaded, the browser or the laptop restarted), 4 Dec. The app
+  // reads this exam's own log on the server: the question she was on, her saved lines, the exam
+  // time used and the last t. The clock did not run while the page was gone, so she loses no time
+  // to the crash. No practice and no paper intro: Kalam says where she is and reads the question.
+  // config.resume = {q, lines, elapsedMs, tMs, rate?} (resumeFromLog makes it)
+  function resumeExam() {
+    const R = cfg.resume;
+    if (S.practice) S.practice.done = true;
+    startTimer();
+    const T = S.timer;
+    T.elapsedMs = Math.min(T.totalMs, Math.max(0, Number(R.elapsedMs) || 0));
+    T.resumeTMs = Math.max(0, Number(R.tMs) || 0);
+    T.startedAt = S.lastNow != null ? S.lastNow - T.resumeTMs : null;
+    S.remainingMs = Math.max(0, T.totalMs - T.elapsedMs);
+    for (const m of warnAt) if (S.remainingMs <= m * 60000) T.warned[m] = true;   // already passed
+    S.lines = (Array.isArray(R.lines) ? R.lines : []).map((l) => ({ ...l }));
+    const ids = S.lines.map((l) => Number(String(l.id ?? '').replace(/^L/, ''))).filter((n) => Number.isFinite(n));
+    S.nextLineId = Math.max(1, Number(R.nextLineId) || 1, ...ids.map((n) => n + 1));
+    S.q = Math.min(S.total, Math.max(1, Math.round(Number(R.q)) || 1));
+    S.question = S.questions[S.q - 1];
+    S.galatStreak = 0;
+    const rate = Number(R.rate);
+    if (Number.isFinite(rate)) S.rate = Math.min(1.4, Math.max(0.8, rate));
+    if (S.remainingMs <= 0) return finishExam('time');
+    log('restarted', { q: S.q, lines: S.lines.length, elapsed_ms: Math.round(T.elapsedMs), t: examT() });
+    const minutes = Math.max(1, Math.ceil(S.remainingMs / 60000));
+    speak([line('exam_resumed', { q: S.q, n: linesOf(S.q).length, minutes }), questionLine()], LISTENING);
   }
 
   function onTtsDone() {

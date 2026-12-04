@@ -126,6 +126,29 @@ There are two ways to start. Both lead to the same exam.
 **During the exam:** press **Esc** to pause (the clock stops, for example if the student needs a
 break or the room gets noisy). Press **Resume exam** to continue.
 
+**If the browser crashes or the laptop restarts during the exam:** start Apni Kalam again if needed
+and open http://localhost:8790 on the same laptop. The big button now says **Continue the exam**
+(with the student's question, saved lines and minutes left). Press **Space**: Kalam says the exam is
+back, how many lines this question has, the minutes left, and reads the question again. Every
+saved line is kept, and the clock did not run while the page was closed. **New exam** (top right)
+drops it instead; the half exam stays in the teacher's list.
+
+**C. One laptop for the whole room (optional):** the other laptops (or phones) only need a browser.
+
+1. Set a **teacher PIN** first (Teacher → Teacher PIN…), so students can take exams but cannot
+   open papers or other students' answers.
+2. Find this laptop's address on the room's Wi-Fi: Win + R, `cmd`, then `ipconfig`, the
+   **IPv4 Address** (for example `192.168.1.20`).
+3. In `.env` set `APP_BIND=0.0.0.0`, `APP_TLS=1` and `APP_HOSTS=192.168.1.20` (your address),
+   then `docker compose up`. If Windows asks, allow Docker on **private** networks.
+4. On each student's device open **https://192.168.1.20:8790**. The first time, the browser warns
+   that the connection is not private (the certificate is made by this laptop, not bought). Press
+   **Advanced → Continue / Proceed**, then allow the microphone. Browsers give the microphone only
+   to https pages, which is why room mode needs `APP_TLS=1`.
+
+The room's Wi-Fi does not need internet. On our laptop, 20 simulated students answering at once waited
+about 1 to 1.5 seconds for each read-back (see the README's numbers table).
+
 **Lock down the exam laptop (recommended for real exams):**
 
 1. **Turn Wi-Fi off** (and unplug any network cable). Apni Kalam needs no internet during an exam,
@@ -167,6 +190,9 @@ Space). Then she tries one command, **"कलम, मदद"** / **"Kalam, help"
 2. She says her answer, one sentence at a time.
 3. Kalam reads the sentence back. She says **"सही है"** to write it, or **"गलत"** to say it again.
    Nothing is written until she says "सही है".
+   **Only one word wrong?** She says the wrong word, **"नहीं"**, and the right word:
+   *"भाव नहीं भाप"*, *"केल्सियम नहीं कैल्शियम"*. Only that word changes, and Kalam reads the line
+   back again. Kalam picks the right word by listening to this and to her first recording of the line.
 4. She can add more sentences to the same answer. When the answer is complete she says
    **"कलम, अगला सवाल"** (or just **"अगला सवाल"** / **"next question"**).
 
@@ -232,6 +258,9 @@ All optional. Copy `.env.example` to a new file called `.env` and change a value
 | `ASR_DEVICE` | `auto` | `auto` uses an NVIDIA card if there is one, else the processor |
 | `ASR_ANSWER_MODEL` | `turbo-int8` | The accurate speech model for answers; `none` on a very slow laptop |
 | `ASR_THREADS` | `8` | Processor threads for speech recognition |
+| `APP_BIND` | `127.0.0.1` | Who may open the app: this laptop only. `0.0.0.0` = the whole room (set a teacher PIN) |
+| `APP_TLS` | (off) | `1` = https with this laptop's own certificate, so other devices get the microphone (room mode) |
+| `APP_HOSTS` | (none) | This laptop's Wi-Fi address(es) for the certificate, e.g. `192.168.1.20` |
 
 Exam screen colours (yellow on black, white on black, black on white), text size, hold time
 and auto-send are set in **Exam setup → Exam options**.
@@ -249,6 +278,8 @@ and auto-send are set in **Exam setup → Exam options**.
 | The whole exam code is not understood | Kalam switches to one digit per press by itself; the number keys also work |
 | Answers are slow to come back | Normal on a laptop without an NVIDIA card (about 4 seconds a sentence). With one, use the GPU command in 2.3 |
 | Setup says the speech models are missing (the internet dropped during the first build) | Run `docker compose build --no-cache`, then `docker compose up`. A plain rebuild reuses the unfinished step |
+| The browser crashed or the laptop restarted mid-exam | Open http://localhost:8790 again on the same laptop and press **Space** on **Continue the exam** (section 5) |
+| Another laptop in room mode shows no microphone | Open the **https://** address, not http://, and allow the microphone after **Advanced → Proceed** |
 | The headset was unplugged during the exam | The exam pauses. Plug it back in (or use the laptop's mic) and press **Resume exam** |
 | In a very loud room Kalam asks *"शोर में ठीक से नहीं सुना। क्या आपने कहा: कलम, अगला सवाल?"* | Kalam could not hear a command clearly, so it checked it against its own command list and asks first. The student says **yes** (or holds **Space**) if that is what she said; **no** keeps it as her answer and nothing moves. In a room this loud, the **→ key** also goes to the next question |
 

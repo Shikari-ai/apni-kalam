@@ -54,4 +54,7 @@ COPY web/ web/
 RUN mkdir -p /data
 
 EXPOSE 8790
-CMD ["python", "-m", "uvicorn", "server.main:app", "--host", "0.0.0.0", "--port", "8790"]
+# Inside the container: listen on every interface; docker-compose's APP_BIND decides who reaches it.
+ENV APP_HOST=0.0.0.0
+# server/run.py: uvicorn, plain HTTP or (APP_TLS=1) HTTPS with this laptop's own certificate.
+CMD ["python", "-m", "server.run"]

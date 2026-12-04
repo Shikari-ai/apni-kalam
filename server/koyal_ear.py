@@ -20,6 +20,7 @@ import logging
 import os
 import sys
 import tempfile
+import threading
 import wave
 
 from pathlib import Path
@@ -53,6 +54,7 @@ _device = "cpu"
 _precision: str | None = None
 _worker = None         # Koyal in its own process (server/koyal_worker.py), when use_worker()
 _worker_lock = None
+_hear_lock = threading.Lock()   # hear(): one Koyal answer at a time (see hear)
 
 
 def enabled(name: str | None) -> bool:
@@ -351,14 +353,17 @@ def hear(speech: np.ndarray) -> dict:
         if n:
             x[len(x) - n:] *= 0.5 * (1 + np.cos(np.linspace(0, np.pi, n, dtype=np.float32)))
         speech = np.concatenate([x, np.zeros(int(TAIL_PAD_S * 16000), np.float32)])
-    if _worker is not None:
-        text = _hear_worker(speech)
-    elif _rec is not None:
-        text = _hear_sherpa(speech)
-    elif _model is not None:
-        text = _hear_nemo(speech)
-    else:
-        raise RuntimeError("koyal is not loaded")
+    # One Koyal answer at a time, including its recovery (a fresh GPU recognizer, the CPU fallback,
+    # a fresh worker): asr.transcribe no longer holds its Whisper lock around Koyal (4 Dec).
+    with _hear_lock:
+        if _worker is not None:
+            text = _hear_worker(speech)
+        elif _rec is not None:
+            text = _hear_sherpa(speech)
+        elif _model is not None:
+            text = _hear_nemo(speech)
+        else:
+            raise RuntimeError("koyal is not loaded")
     # sherpa-onnx: each word's confidence and times (koyal_sherpa.words_of), so the unsure marks
     # and the timing guard work on Koyal too (4 Dec); the tail pad is after her speech, so the
     # times are hers. NeMo: text only.

@@ -64,7 +64,7 @@ def main() -> int:
     res = {"code": a.code, "voice": a.voice, "typed": a.typed, "presses": 0, "heard": [], "ok": False}
     with sync_playwright() as p:
         ctx = p.chromium.launch_persistent_context(
-            tempfile.mkdtemp(prefix="kalam-code-"), channel="chrome", headless=not a.headed,
+            tempfile.mkdtemp(prefix="kalam-code-"), channel="chrome", headless=not a.headed, ignore_https_errors=True,  # room mode (APP_TLS=1)
             args=["--autoplay-policy=no-user-gesture-required", "--mute-audio", "--disable-background-timer-throttling",
                   "--disable-renderer-backgrounding", "--no-first-run"],
             permissions=["microphone"], viewport={"width": 1280, "height": 800}, locale="en-IN")

@@ -21,6 +21,7 @@ Before those filters two cutters remove INVENTED words only (never hers), and sa
 """
 from __future__ import annotations
 
+import contextlib
 import functools
 import io
 import logging
@@ -275,7 +276,14 @@ class _State:
 
 _state = _State()
 _load_lock = threading.Lock()
-_run_lock = threading.Lock()       # one transcription at a time: the CPU is the bottleneck
+# One Whisper decode at a time: the CPU (or the 4 GB GPU) is the bottleneck. Re-entrant, because a
+# Whisper answer holds it for its whole pass and its decodes take it again inside (run_once).
+_run_lock = threading.RLock()
+# Koyal's Hindi answers do not wait in that queue (4 Dec, one laptop for a room): Koyal has its own
+# lock (koyal_sherpa / the worker), and the answer takes _run_lock only around the Whisper steps it
+# may need (language ID, the English lane, English words, the command double-check). With 20
+# students sending at once, a Hindi answer no longer waits behind other students' Whisper jobs.
+KOYAL_PARALLEL = os.environ.get("ASR_KOYAL_PARALLEL", "1").strip().lower() not in ("0", "off", "false", "no")
 
 
 def models_dir() -> Path:
@@ -1186,19 +1194,28 @@ def score_fix(speech: np.ndarray, lang: str, line: str, orig: np.ndarray | None 
 
     # Only the ear's first hearing decides whether this IS a correction ("गलत नहीं है" is a yes
     # even if a lower guess reads "गलती नहीं है"); its other guesses only add candidates.
-    top = wordfix.parse_fix(hyps[0], strict=False) if hyps else None
-    if not top:
+    opts = wordfix.fix_options(hyps[0]) if hyps else []
+    if not opts:
         return finish("no_correction")
-    marker = top[1]
     words = str(line).split()
-    # The wrong word must be heard, and found in her line by its letters. (Guessing it from the
-    # audio alone fixed the wrong word: "जो" -> "जोर", 30 Nov.) Otherwise Kalam asks again.
-    i = wordfix.locate(top[0], line)
+    # The wrong word must be heard, and found in her line by its letters (or, written in Latin
+    # letters, by its sound). The ear may split it in two ("दाइना सोर"): the joined form is tried
+    # first. (Guessing it from the audio alone fixed the wrong word: "जो" -> "जोर", 30 Nov.)
+    # Otherwise Kalam asks again.
+    top, i = None, None
+    for o in opts:
+        i = wordfix.locate(o[0], line)
+        if i is not None:
+            top = o
+            break
     if i is None:
         return finish("word_not_in_line")
+    marker = top[1]
     parsed = [top] + [p for p in (wordfix.parse_fix(h, strict=False) for h in hyps[1:]) if p]
     wrong = lexicon.norm(words[i])
-    heard = [p[2] for p in parsed if p[2]]
+    # Her first hearing's right word leads even when empty (a joined hearing that was no real
+    # word): a fragment from a lower guess ("एडन" of "एडन बूप") must not take its place.
+    heard = [top[2]] + [p[2] for p in parsed[1:] if p[2]]
     cands = wordfix.candidates(wrong, heard, FIX_MAX_CANDIDATES, avoid)
     if not cands:
         return finish("no_candidates")
@@ -1217,11 +1234,25 @@ def score_fix(speech: np.ndarray, lang: str, line: str, orig: np.ndarray | None 
         total = {k: fix_sc[k] + o for k, o in zip(top, orig_sc)}
         out["orig_scored"] = len(top)
     ranked = sorted(total, key=lambda k: -total[k])
-    best = ranked[0]
     vals = np.array([total[k] for k in ranked])
-    p = float(1.0 / np.sum(np.exp(vals - vals[0])))
-    gap = float(vals[0] - vals[1]) if len(vals) > 1 else 99.0
+    probs = np.exp(vals - vals[0])
+    probs /= probs.sum()
+    # Spellings of one sound share their probability ("केल्शियम", "कैल्सियम", "कैल्शियम": the ear cannot
+    # tell them apart, and splitting the vote between them left every real-voice "calcium" fix
+    # unsure, 4 Dec). The sound with the most probability wins; then its usual spelling is written.
+    groups: dict[str, list[int]] = {}
+    mass: dict[str, float] = {}
+    for k, pr in zip(ranked, probs):
+        g = wordfix.sound_group(cands[k]) or cands[k]
+        groups.setdefault(g, []).append(k)
+        mass[g] = mass.get(g, 0.0) + float(pr)
+    win = max(mass, key=lambda g: mass[g])
+    best = cands.index(wordfix.best_spelling([cands[k] for k in groups[win]]))
+    p = mass[win]
+    others = [total[k] for k in ranked if (wordfix.sound_group(cands[k]) or cands[k]) != win]
+    gap = float(max(total[k] for k in groups[win]) - others[0]) if others else 99.0
     pick = {"i": i, "from": wrong, "to": cands[best], "p": round(p, 3), "gap": round(gap, 2),
+            "p_word": round(float(probs[0]), 3), "same_sound": [cands[k] for k in groups[win]][:5],
             "top": [[cands[k], round(total[k], 2)] for k in ranked[:5]], "n": len(cands)}
     if p < FIX_MIN_P:
         # Not clear enough to change her line: Kalam asks her to say it again (30 Nov: the wrong picks
@@ -1367,7 +1398,9 @@ def _route_answer(speech: np.ndarray, koyal_text: str, hint: str | None = None, 
     elif langroute.needs_lid(r):
         lm = _state.answer_model if (_state.answer_model is not None and _state.answer_device == "cuda") else _state.model
         try:
-            r = langroute.decide(sig, langroute.detect(lm, speech), ear=ear)
+            with _run_lock:
+                lid = langroute.detect(lm, speech)
+            r = langroute.decide(sig, lid, ear=ear)
         except Exception as exc:          # optional: the lane then decodes in the paper's language
             log.warning("STT route: language ID failed (%s)", exc)
     r.pop("check_lid", None)
@@ -1505,6 +1538,10 @@ def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
             # ("कलम, कितना टाइम बचा" -> "Column, how many times do you have?", 2 Dec GPU exams),
             # and forcing "hi" on an English sentence can loop ("प्रोसेस ब्रोसेस ब्रोसेस ...").
             language = None
+        with _run_lock:          # Koyal's answers run outside the lock; their Whisper steps take it here
+            return _decode(m, language, beam, initial_prompt, extra)
+
+    def _decode(m, language, beam, initial_prompt, extra):
         segments, _info = (m or model).transcribe(
             speech,
             **extra,
@@ -1559,7 +1596,9 @@ def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
                    and ear not in EARS)
     routed = (use_koyal or whisper_ear) and ear not in EARS and langroute.enabled()
     heard_key = "koyal_text" if use_koyal else "hindi_text"     # in the route: what the Hindi ear wrote
-    with _run_lock:
+    # A Whisper answer holds the decode lock for its whole pass; a Koyal answer takes it only for its
+    # Whisper steps (run_once, the language ID), so it never queues behind other students' decodes.
+    with (contextlib.nullcontext() if use_koyal and KOYAL_PARALLEL else _run_lock):
         try:
             if use_koyal:
                 segs = [koyal_ear.hear(speech)]

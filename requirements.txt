@@ -6,12 +6,14 @@ faster-whisper==1.2.1       # offline speech-to-text (CTranslate2, int8 on CPU)
 piper-tts==1.8.0            # offline neural text-to-speech; bundles its own espeak-ng phonemizer
 numpy==2.5.5                # audio maths (RMS gate, WAV joining)
 sherpa-onnx==2.0.1          # Koyal Hindi ear on ONNX (server/koyal_sherpa.py), no PyTorch; no dependencies
+cryptography==48.0.0        # room mode (APP_TLS=1): this laptop's own HTTPS certificate (server/tls.py)
 
 # Transitive dependencies, pinned to the versions resolved on python:3.12-slim-bookworm (2026-11-28).
 annotated-doc==0.0.7
 annotated-types==0.8.0
 anyio==4.16.0
 av==19.0.2
+cffi==2.0.0
 click==8.5.1
 ctranslate2==4.9.1
 filelock==4.3.2
@@ -25,6 +27,7 @@ huggingface_hub==2.5.0
 idna==3.20
 onnxruntime==1.32.0
 packaging==26.4
+pycparser==3.0
 pathvalidate==3.3.1
 protobuf==7.36.2
 pydantic==2.14.4
