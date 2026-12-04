@@ -357,8 +357,8 @@ def ensure_lexicon(allow_download=True):
 # Whisper path (server/asr.py).
 KOYAL_DIR = MODELS / "koyal-hi-120m-onnx"
 # The zip is in two parts (Wrangler uploads at most 315 MB a file). KOYAL_ZIP_URL is the folder that
-# holds them; the default is filled in once the bucket's public link is switched on.
-KOYAL_ZIP_URL = ""
+# holds them; the default is the bucket's public link (switched on 4 Dec 2026).
+KOYAL_ZIP_URL = "https://pub-c82082b1636d46398b2d970b920f9dae.r2.dev/koyal-hi-120m-onnx/"
 KOYAL_ZIP = ("koyal-hi-120m-onnx.zip", 566356436, "be6afacd4fe8a0f73bd3848f5d132c813544918b67119d4260c6dc227693e648")
 KOYAL_ZIP_PARTS = {
     "koyal-hi-120m-onnx.zip.001": (293601280, "5c5f0c033839293474a8da2cebe2738e340760ae16e4a2bb076a7f7bdba4aa83"),

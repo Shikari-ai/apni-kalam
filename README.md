@@ -446,8 +446,12 @@ and `eval/e2e_report.md`.
 - Hinglish is not solved: Koyal writes English words in Devanagari, sometimes misspelled; every line is read back.
 - An answer that starts with a word sounding like "Kalam" (*"कलाम…"*, *"कॉलम…"*) is taken as a command and not written.
 - Koyal's ONNX files: the build downloads them as a zip from Cloudflare R2 (two parts, 566 MB, every file
-  checked by SHA-256), once `KOYAL_ZIP_URL` has its public link. A CPU build keeps only the int8 files
-  (142 MB) but still downloads the whole zip. Without the files, Hindi answers use Whisper.
+  checked by SHA-256): [part 1](https://pub-c82082b1636d46398b2d970b920f9dae.r2.dev/koyal-hi-120m-onnx/koyal-hi-120m-onnx.zip.001),
+  [part 2](https://pub-c82082b1636d46398b2d970b920f9dae.r2.dev/koyal-hi-120m-onnx/koyal-hi-120m-onnx.zip.002),
+  [checksums](https://pub-c82082b1636d46398b2d970b920f9dae.r2.dev/koyal-hi-120m-onnx/SHA256SUMS.txt) and
+  [how to join them](https://pub-c82082b1636d46398b2d970b920f9dae.r2.dev/koyal-hi-120m-onnx/HOW-TO-JOIN.txt).
+  A CPU build keeps only the int8 files (142 MB) but still downloads the whole zip. Without the files,
+  Hindi answers use Whisper.
 - The Piper voices are CC BY-NC-SA (non-commercial). A commercial launch needs other voices.
 
 ## Settings
@@ -467,7 +471,7 @@ All optional. Copy `.env.example` to `.env` to change them.
 | `ASR_PAPER_WORDS` | `on` | Hindi answers: a word that sounds like a word of the question / key words, or of the school-subject list, is spelled that way (`server/paperwords.py`); `off` = as heard |
 | `KALAM_TEACHER_PIN` | (none) | a fixed teacher PIN (else set one on the Teacher page) |
 | `APP_BIND` | `127.0.0.1` | who may reach the server; `0.0.0.0` serves a room (set a teacher PIN then) |
-| `KOYAL_ZIP_URL` | (in `fetch_models.py`) | build time: the folder on Cloudflare R2 that holds Koyal's zip in two parts |
+| `KOYAL_ZIP_URL` | the public R2 folder (in `fetch_models.py`) | build time: the folder that holds Koyal's zip in two parts |
 | `KOYAL_ONNX_REPO` | (none) | build time: or a Hugging Face repo with Koyal's files one by one (`tools/upload_koyal_onnx.py`) |
 | `ASR_DEVICE` | `auto` | `auto` = GPU if usable, else CPU |
 | `ASR_THREADS` | `8` | CPU threads for recognition |
