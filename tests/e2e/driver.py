@@ -329,7 +329,15 @@ class Student:
         self.wait_quiet()
         state = self.snap.get("state")
         t_down = now_ms()
-        self.page.keyboard.down("Space")
+        touch = getattr(self, "cdp", None)   # --phone: a real touch hold on the big button, not Space
+        if touch:
+            btn = self.page.locator("#turn-btn")
+            btn.scroll_into_view_if_needed()
+            box = btn.bounding_box()
+            pt = {"x": box["x"] + box["width"] / 2, "y": box["y"] + box["height"] / 2}
+            touch.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [pt]})
+        else:
+            self.page.keyboard.down("Space")
         reg = None
         try:
             reg = self.page.evaluate("() => !!(window.kalamDebug && window.kalamDebug.state().pressing)")
@@ -338,7 +346,10 @@ class Student:
         left = ms - (now_ms() - t_down)
         if left > 0:
             time.sleep(left / 1000)
-        self.page.keyboard.up("Space")
+        if touch:
+            touch.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        else:
+            self.page.keyboard.up("Space")
         t_up = now_ms()
         k = {"kind": kind, "down": t_down, "up": t_up, "ms": t_up - t_down, "registered": reg, "state": state, "q": self.snap.get("q")}
         self.keys.append(k)
@@ -1681,7 +1692,12 @@ def main() -> int:
     ap.add_argument("--base", default=BASE_URL)
     ap.add_argument("--headed", action="store_true")
     ap.add_argument("--seed", type=int, default=None)
+    ap.add_argument("--phone", action="store_true", help="a Pixel 7 (touch, phone screen): holds are touches on the big button")
     args = ap.parse_args()
+    if args.base.startswith("https"):      # room mode: the laptop's own certificate (server/tls.py)
+        import ssl
+        urllib.request.install_opener(urllib.request.build_opener(
+            urllib.request.HTTPSHandler(context=ssl._create_unverified_context())))
 
     sc = json.loads(Path(args.scenario).read_text("utf-8"))
     out = Path(args.out)
@@ -1699,12 +1715,13 @@ def main() -> int:
     from playwright.sync_api import sync_playwright
     try:
         with sync_playwright() as p:
+            dev = {k: v for k, v in p.devices["Pixel 7"].items() if k != "default_browser_type"} if args.phone                 else {"viewport": {"width": 1280, "height": 900}}
             ctx = p.chromium.launch_persistent_context(
-                str(profile), channel="chrome", headless=not args.headed,
+                str(profile), channel="chrome", headless=not args.headed, ignore_https_errors=True,   # room mode (APP_TLS=1)
                 args=["--autoplay-policy=no-user-gesture-required", "--mute-audio",
                       "--disable-background-timer-throttling", "--disable-renderer-backgrounding",
                       "--disable-backgrounding-occluded-windows", "--no-first-run", "--no-default-browser-check"],
-                permissions=["microphone"], viewport={"width": 1280, "height": 900}, locale="en-IN")
+                permissions=["microphone"], locale="en-IN", **dev)
             ctx.set_default_timeout(20000)
 
             def serve(route):
@@ -1767,6 +1784,8 @@ def main() -> int:
                 page.screenshot(path=str(out / "exam.png"))
             else:
                 stu = Student(page, sc, manifest, out, seed)
+                if args.phone:
+                    stu.cdp = ctx.new_cdp_session(page)     # Student.press: touch holds on the big button
                 try:
                     stu.run_steps()
                     t_f = time.time() + 30

@@ -45,6 +45,7 @@ def main() -> int:
     ap.add_argument("--typed", action="store_true")
     ap.add_argument("--per-digit", action="store_true")
     ap.add_argument("--headed", action="store_true")
+    ap.add_argument("--phone", action="store_true", help="a Pixel 7 (touch, phone screen): taps instead of Space")
     a = ap.parse_args()
     words = HI if a.voice.startswith("hi") else EN
     # a person who is not understood says it again a little slower or faster: 3 takes per digit
@@ -63,11 +64,12 @@ def main() -> int:
     t0 = time.time()
     res = {"code": a.code, "voice": a.voice, "typed": a.typed, "presses": 0, "heard": [], "ok": False}
     with sync_playwright() as p:
+        dev = {k: v for k, v in p.devices["Pixel 7"].items() if k != "default_browser_type"} if a.phone             else {"viewport": {"width": 1280, "height": 800}}
         ctx = p.chromium.launch_persistent_context(
             tempfile.mkdtemp(prefix="kalam-code-"), channel="chrome", headless=not a.headed, ignore_https_errors=True,  # room mode (APP_TLS=1)
             args=["--autoplay-policy=no-user-gesture-required", "--mute-audio", "--disable-background-timer-throttling",
                   "--disable-renderer-backgrounding", "--no-first-run"],
-            permissions=["microphone"], viewport={"width": 1280, "height": 800}, locale="en-IN")
+            permissions=["microphone"], locale="en-IN", **dev)
         ctx.route("**/__e2e__/**", lambda r: r.fulfill(status=200, body=clips[r.request.url.rsplit("/", 1)[1].split(".")[0]],
                                                       headers={"Content-Type": "audio/wav"}))
         ctx.add_init_script(path=str(HERE / "fake_mic.js"))
@@ -75,10 +77,16 @@ def main() -> int:
         logs = []
         page.on("console", lambda m: logs.append(m.text))
         page.on("pageerror", lambda e: logs.append("PAGEERROR " + str(e)))
+        # a press: Space on a laptop; on a phone she taps the big button
+        press = (lambda: page.tap("#join-btn")) if a.phone else (lambda: page.keyboard.press("Space"))
+        res["phone"] = a.phone
         page.goto(f"{a.base}/?home=1")
         page.wait_for_selector("#home:not([hidden])")
         page.wait_for_function("() => window.__student")
-        page.keyboard.press("Space")                       # "I am a student"
+        if a.phone:
+            page.tap("#home-student")                      # "I am a student"
+        else:
+            page.keyboard.press("Space")                   # "I am a student"
         page.wait_for_selector("#join:not([hidden])")
         page.wait_for_timeout(1200)
         filled = lambda: page.evaluate("() => [...document.querySelectorAll('#join-digits li')].map(li => li.textContent).join('')")
@@ -88,11 +96,11 @@ def main() -> int:
         if not a.typed:
             page.wait_for_function("() => document.getElementById('join').dataset.mode === 'idle'", timeout=30000)
             if a.per_digit:            # say one digit at the first press: the screen goes on digit by digit
-                page.keyboard.press("Space"); page.wait_for_timeout(650)
+                press(); page.wait_for_timeout(650)
                 page.evaluate("(u) => window.__student.play(u)", f"/__e2e__/{want[0]}_0.wav")
                 tries[0] = 1
             else:                      # all six digits in one go
-                page.keyboard.press("Space"); page.wait_for_timeout(650)
+                press(); page.wait_for_timeout(650)
                 page.evaluate("(u) => window.__student.play(u)", "/__e2e__/whole.wav")
             res["presses"] += 1
             page.wait_for_function("() => document.getElementById('join').dataset.mode !== 'listening' || !document.getElementById('exam').hidden", timeout=30000)
@@ -116,7 +124,7 @@ def main() -> int:
                     if a.typed:
                         page.keyboard.press("Backspace")
                         page.wait_for_timeout(600); continue
-                    page.keyboard.press("Space"); page.wait_for_timeout(650)
+                    press(); page.wait_for_timeout(650)
                     page.evaluate("(u) => window.__student.play(u)", f"/__e2e__/undo_{undos % 3}.wav")
                     undos += 1
                     undos_at[wrong] = undos_at.get(wrong, 0) + 1
@@ -132,7 +140,7 @@ def main() -> int:
                 page.keyboard.press(want[pos])
                 page.wait_for_timeout(500)
                 continue
-            page.keyboard.press("Space")                   # press, beep, then say one digit
+            press()                                        # press, beep, then say one digit
             page.wait_for_timeout(650)
             k = tries.get(pos, 0); tries[pos] = k + 1
             clip = f"en{want[pos]}" if (undos_at.get(pos, 0) >= 2 or k >= 2) and a.voice.startswith("hi") else f"{want[pos]}_{k % 3}"
