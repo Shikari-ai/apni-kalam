@@ -386,6 +386,11 @@ u.unsure { text-decoration: underline; text-decoration-color: var(--x-unsure); t
   .exam-top { grid-template-columns: auto 1fr; }
   .exam-top .progress { grid-column: 1 / -1; grid-row: 2; }
   .exam-top .timer-wrap { grid-column: 2; grid-row: 1; }
+  /* phones: the timer note and the question rail wrap instead of running off the right edge */
+  .exam-top > * { min-width: 0; }
+  .timer-note { white-space: normal; justify-content: flex-end; text-align: end; }
+  .rail-note { white-space: normal; text-align: center; }
+  .qrail { flex-wrap: wrap; justify-content: center; }
   .facts { grid-template-columns: repeat(2, 1fr); }
   .timer { font-size: clamp(40px, 13vw, 64px); }
   .badge .bh { font-size: calc(var(--fs) * .85); }
@@ -395,6 +400,19 @@ u.unsure { text-decoration: underline; text-decoration-color: var(--x-unsure); t
   .turn-btn .v { font-size: calc(var(--fs) * .78); }
   .turn-btn .v-en { font-size: 13px; letter-spacing: .03em; }
   .facts div:nth-child(3) { border-left: 0; }
+}
+/* phones (room mode): badge and timer on the first row, the timer's note under them, then the
+   question rail, so nothing runs off a 360-430 px screen */
+@media (max-width: 480px) {
+  .exam-top { grid-template-columns: minmax(0, 1fr) auto; }
+  .exam-top .badge { min-width: 0; }
+  .exam-top .timer-wrap { display: contents; }
+  .exam-top .timer { grid-column: 2; grid-row: 1; justify-self: end; font-size: clamp(34px, 10vw, 48px); }
+  .exam-top .timer-note { grid-column: 1 / -1; grid-row: 2; justify-self: start; justify-content: flex-start; text-align: start; font-size: 15px; }
+  .exam-top .progress { grid-row: 3; }
+  .rail-note, .qrail .m { font-size: 15px; }
+  .exam-top .badge .be { font-size: 13px; letter-spacing: .03em; }
+  .now { max-height: 30vh; max-height: 30dvh; }   /* the question keeps a row; Kalam's words scroll (and are spoken) */
 }
 
 /* pause console */

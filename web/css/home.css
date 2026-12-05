@@ -104,6 +104,13 @@ body:has(> .kiosk:not([hidden])) { background: var(--k-bg, #000); }
   .k-big { grid-template-columns: 1fr; text-align: center; justify-items: center; }
   .k-ico { grid-row: auto; }
   .k-digits li { border-width: 3px; border-radius: 12px; }
+  /* phones (room mode): the code, Kalam's words and the press button fit on one screen */
+  .k-title { font-size: clamp(24px, 4vh, 34px); }
+  .k-status { font-size: clamp(17px, 2.5vh, 22px); }
+  .k-press { min-height: 140px; row-gap: 6px; padding: 16px 14px; }
+  .k-press .k-ico { width: 64px; height: 64px; }
+  .k-press .k-big-t { font-size: clamp(26px, 4.4vh, 38px); align-self: auto; }
+  .k-press .k-big-s { font-size: 15px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .join[data-mode="listening"] .k-digits li[data-s="next"] { animation: none; }
