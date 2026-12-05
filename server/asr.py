@@ -1239,9 +1239,10 @@ def _leaves_out(pick: str, wrong: str, heard: list[str]) -> str:
                not count ("असभ्ये" for "असभ्य").
       dropped  every ear heard a consonant in her right word that the winner lacks ("उबलाने" -> not "उबाने")
       changed  every ear heard the same on both sides of "नहीं", so they cannot tell what she changed,
-               and the winner changes its consonants ("बाग नहीं बाग" -> not "बाब"; "अंतपरस्पर" -> not
-               "अंतरपरस्तर"). Vowels, nasals and aspiration may still change ("लोना" -> "लूना",
-               "शेरो" -> "शेरों", "तल्चत" -> "तलछट").
+               and the winner has other consonants than both their hearing and her line's word
+               ("बाग नहीं बाग" -> not "बाब"; "अंतपरस्पर" -> not "अंतरपरस्तर"; "तर्चत नहीं तर्चत" for
+               "थलचट" may become "तलछट": the line's consonants). Vowels, nasals and aspiration may
+               still change ("लोना" -> "लूना", "शेरो" -> "शेरों", "तल्चत" -> "तलछट").
     "" when none of these: the change goes ahead."""
     deva = lambda w: any("ऀ" <= ch <= "ॿ" for ch in w)
     if not deva(pick):
@@ -1250,6 +1251,9 @@ def _leaves_out(pick: str, wrong: str, heard: list[str]) -> str:
     if not ears:
         return ""
     kp, kw = _veto_key(pick), _veto_key(wrong)
+    # her line's word cut down to its start, 2+ consonants gone ("प्रीक्रिश्चियन" -> not "प्रीक्र")
+    if kw != kp and kw.startswith(kp) and len(_consonants(wrong)) - len(_consonants(pick)) >= 2:
+        return "cut_off"
     for _, y, n in ears:
         ky = _veto_key(y)
         if n == 1 and ky != kp and ky.startswith(kp) and (
@@ -1259,7 +1263,11 @@ def _leaves_out(pick: str, wrong: str, heard: list[str]) -> str:
     sub = lambda a, b: (lambda it: all(ch in it for ch in a))(iter(b))     # a inside b, in order
     if all(len(_consonants(y)) > len(cp) and sub(cp, _consonants(y)) for _, y, _ in ears):
         return "dropped"
-    if all(x == y for x, y, _ in ears) and all(_consonants(y) != cp for _, y, _ in ears):
+    vowel_first = lambda w: bool(w) and "ऄ" <= w[0] <= "औ"     # अ आ इ ई उ ऊ ए ऐ ओ औ ऑ
+    if vowel_first(wrong) and all(vowel_first(y) for _, y, _ in ears) and not vowel_first(pick):
+        return "dropped"                                       # "अजबा नहीं अजबा": not "जुबा"
+    if (all(x == y for x, y, _ in ears) and all(_consonants(y) != cp for _, y, _ in ears)
+            and _consonants(wrong) != cp):
         return "changed"
     return ""
 

@@ -1478,8 +1478,10 @@ async function fixWord(wav, text, pending, lang) {
     // said: what the app's ear heard her say; if it clearly names another right word, no change (asr.py)
     const q = new URLSearchParams({ lang, mode: 'fix', line: pending.text || '', said: String(text || '').slice(0, 300) });
     if (exam?.id && !exam.local && pending.clipId) { q.set('session', exam.id); q.set('clip', pending.clipId); }
-    // words she already turned down in this line ("भाव नहीं भाग", then "भाग नहीं भाप"): never offered again
-    const avoid = (pending.fixes || []).map((f) => String(f.from || '').replace(/^[\p{P}]+|[\p{P}]+$/gu, '')).filter(Boolean);
+    // words she already turned down in this line ("भाव नहीं भाग", then "भाग नहीं भाप"; or a change she
+    // took back with galat, core.js undoFix): never offered again
+    const avoid = [...(pending.fixes || []).map((f) => f.from), ...(pending.rejected || [])]
+      .map((w) => String(w || '').replace(/^[\p{P}]+|[\p{P}]+$/gu, '')).filter(Boolean);
     if (avoid.length) q.set('avoid', avoid.join(','));
     const r = await fetch('/api/stt?' + q, { method: 'POST', headers: { 'Content-Type': 'audio/wav', ...auth.headers(exam?.id) }, body: wav });   // her key: the server may read her recording
     if (!r.ok) return null;

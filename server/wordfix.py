@@ -171,7 +171,38 @@ def locate(word: str, line: str) -> int | None:
     if min(len(n), len(target)) <= 2:
         return best if n == target or (lexicon.sound_key(n) == key and len(key) >= 2) else None
     same_sound = len(key) >= 2 and lexicon.sound_key(n) == key             # "ग्रह" heard for "गृह"
-    return best if same_sound or best_d <= max(1, len(max(n, target, key=len)) // 3) else None
+    if same_sound or best_d <= max(1, len(max(n, target, key=len)) // 3):
+        return best
+    return _locate_sound(target, line)
+
+
+LOCATE_SOUND_MARGIN = 0.25   # the nearest word must beat the next one by this much (sound + spelling)
+
+
+def _locate_sound(target: str, line: str) -> int | None:
+    """By sound, when the letters are too far apart: "तर्चत नहीं तर्चत" names "थलचट" (TRCT, TLCT),
+    "दाइना सोर" names "डायनाशोर". Only words of 3+ consonants, at most one consonant apart, and only
+    a clear nearest word (sound apart + share of letters apart, LOCATE_SOUND_MARGIN ahead of the
+    next). 5 Dec, the bench's 23 "word not in line" cases: 3 found, all right; shorter words or a
+    looser margin also found wrong ones ("पर" -> "कार")."""
+    key = lexicon.sound_key(target)
+    if len(key) < 3:
+        return None
+    scored = []
+    for i, w in enumerate(str(line or "").split()):
+        n = lexicon.norm(w)
+        if not n or not re.search(r"[ऀ-ॿ]", n):
+            continue
+        k = lexicon.sound_key(n)
+        apart = lexicon._char_dist(key, k)
+        scored.append((apart + _dist(target, n) / max(len(target), len(n)), apart, len(k), i))
+    if not scored:
+        return None
+    scored.sort()
+    total, apart, klen, i = scored[0]
+    if len(scored) > 1 and scored[1][0] - total < LOCATE_SOUND_MARGIN:
+        return None
+    return i if apart <= 1 and klen >= 3 else None
 
 
 def candidates(wrong: str, heard, n: int = 60, avoid=()) -> list[str]:

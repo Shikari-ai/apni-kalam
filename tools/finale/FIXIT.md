@@ -25,6 +25,11 @@ A phone hotspot is still worth having for anything that does need the network.
 - **RAM: "only N GB free":** check.ps1 first clears Docker's file cache by itself (it stops nothing). Still low:
   close Chrome tabs, other Claude sessions, renders and recorders. By hand, the same clearing is
   `wsl -d docker-desktop sh -c "sync; echo 1 > /proc/sys/vm/drop_caches"`.
+  The app itself no longer grows over the day (server/memtrim.py): about 0.75 GB after any number of
+  exams, plus about 0.8 GB for the Hindi ear. No restart is needed for memory.
+- **She said galat after a word fix:** only that change is taken back ("... हटाया, फिर से ... लिखा");
+  a second galat asks for the whole line. A word Kalam cannot fix never costs her the line: from the
+  second try Kalam says "यह शब्द मैं आवाज़ से ठीक नहीं कर पा रहा" and she says सही है (keep it) or गलत.
 - **GPU hot (over 83 C):** lift the laptop for airflow, close other GPU programs, let it cool.
 - **CPU: "answers run on the CPU":** the GPU build did not start or found no GPU. `docker compose down`, then
   `start.ps1` (not `-Cpu`). On a laptop without an NVIDIA GPU the CPU build is all there is: Hindi answers are

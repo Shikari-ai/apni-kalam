@@ -2310,6 +2310,64 @@ test('word fix: swap one word of the waiting line, read it back, save it with th
   assert.equal(h.s.pending.text, 'पानी, भाप, बादल');
 });
 
+// A wrong word fix costs one galat, not her whole line: galat right after "X की जगह Y" puts X back
+// and Y is never offered again; only a second galat asks for the line again.
+test('word fix: galat right after a fix takes back only that change', () => {
+  const h = boot();
+  h.say('वाष्पीकरण से पानी भाव बनकर ऊपर जाता है');
+  h.step({ type: 'utterance', text: 'भाव नहीं भाप', words: [], clipId: 'c-fix', fix: { i: 3, from: 'भाव', to: 'भाग' }, now: 1 });
+  h.step({ type: 'tts_done' });
+  assert.equal(h.s.pending.text, 'वाष्पीकरण से पानी भाग बनकर ऊपर जाता है');
+  let fx = h.say('galat');
+  assert.deepEqual(keys(fx), ['fix_undone', 'readback']);
+  assert.match(spoken(fx), /भाग हटाया, फिर से भाव लिखा/);
+  assert.match(spoken(fx), /पानी भाव बनकर/);
+  h.step({ type: 'tts_done' });
+  assert.equal(h.s.name, STATES.CONFIRMING, 'her line still waits');
+  assert.equal(h.s.pending.text, 'वाष्पीकरण से पानी भाव बनकर ऊपर जाता है');
+  assert.deepEqual(h.s.pending.rejected, ['भाग'], 'never offered again (app.js avoid)');
+  assert.equal(h.s.pending.fixes, undefined, 'the taken-back fix is not listed');
+  assert.equal(h.logs('word_fix_undone')[0].from, 'भाग');
+  assert.equal(h.logs('line_rejected').length, 0);
+  // the right fix now lands; galat after it takes back that one only
+  h.step({ type: 'utterance', text: 'भाव नहीं भाप', words: [], clipId: 'c-fix2', fix: { i: 3, from: 'भाव', to: 'भाप' }, now: 2 });
+  h.step({ type: 'tts_done' });
+  h.say('sahi hai');
+  const saved = h.s.lines.at(-1);
+  assert.equal(saved.text, 'वाष्पीकरण से पानी भाप बनकर ऊपर जाता है');
+  assert.deepEqual(saved.fixes.map((f) => [f.from, f.to]), [['भाव', 'भाप']]);
+  // a second galat in a row (no fix left to take back) asks for the whole line, as before
+  h.say('पौधे भाव बनाते हैं');
+  h.step({ type: 'utterance', text: 'भाव नहीं भाप', words: [], clipId: 'c-fix3', fix: { i: 1, from: 'भाव', to: 'भाग' }, now: 3 });
+  h.step({ type: 'tts_done' });
+  h.say('galat');
+  fx = h.say('galat');
+  assert.ok(keys(fx).includes('rejected'), keys(fx).join(','));
+  assert.equal(h.s.pending, null);
+});
+
+// A word Kalam cannot fix by voice must never cost her the line (it used to be dropped after
+// three tries: "यह लाइन नहीं लिखी"). From the second miss Kalam says the way out.
+test('word fix: misses never drop her line; the second one says how to go on', () => {
+  const h = boot();
+  h.say('बांध बनने के बाद थलचट फैला देगी');
+  const miss = (n) => h.step({ type: 'utterance', text: 'तर्चत नहीं तर्चत', words: [], clipId: `m${n}`, fixTried: true, now: n });
+  let fx = miss(1);
+  assert.deepEqual(keys(fx), ['fix_unclear']);
+  h.step({ type: 'tts_done' });
+  for (const n of [2, 3, 4]) {
+    fx = miss(n);
+    assert.deepEqual(keys(fx), ['fix_stuck'], `miss ${n}`);
+    assert.match(spoken(fx), /ऐसे ही रखनी हो तो बोलिए सही है/);
+    h.step({ type: 'tts_done' });
+    assert.equal(h.s.name, STATES.CONFIRMING);
+    assert.equal(h.s.pending.text, 'बांध बनने के बाद थलचट फैला देगी');
+  }
+  assert.equal(h.logs('line_rejected').length, 0);
+  h.say('sahi hai');
+  assert.equal(h.s.lines.at(-1).text, 'बांध बनने के बाद थलचट फैला देगी');
+});
+
 test('mayBeFix: a correction, not a reply', () => {
   for (const t of ['भाव नहीं भाप', 'भाव नहीं, भाप', 'आलन की जगह आलिंद', 'bhaav nahi bhaap', 'भाव नहीं']) assert.ok(mayBeFix(t), t);
   for (const t of ['गलत नहीं है', 'सही नहीं है', 'नहीं, गलत है', 'नहीं', 'गलत है', 'सही है', 'ये सही नहीं']) assert.ok(!mayBeFix(t), t);

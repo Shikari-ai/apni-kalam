@@ -1639,6 +1639,35 @@ def test_fix_winner_must_not_leave_out_sounds_the_ears_heard():
         assert _leaves_out(pick, wrong, two(said)) == "", pick
     assert _leaves_out("Skyline", "स्काईलाइन", two("Skyline नहीं Skyline")) == "", "Latin winners: not checked"
     assert _leaves_out("भाप", "भाव", ["", ""]) == "", "no hearing: nothing to compare"
+    # her line's own consonants are fine: "तर्चत नहीं तर्चत" for "थलचट" may become "तलछट"
+    assert _leaves_out("तलछट", "थलचट", two("तर्चत नहीं, तर्चत।")) == ""
+    # her line's word cut down to its start; her first vowel dropped (5 Dec live bench)
+    assert _leaves_out("प्रीक्र", "प्रीक्रिश्चियन", ["प्रीक्रिस्टियन नहीं, प्रीक्र", "Pre-Christian नहीं Pre-Christian"]) == "cut_off"
+    assert _leaves_out("जुबा", "अजुबा", two("अजबा नहीं अजबा")) == "dropped"
+    assert _leaves_out("अजूबा", "अजुबा", two("अजबा नहीं अजबा")) == ""
+    assert _leaves_out("मारिया", "मारियां", two("मारिया नहीं मारिया")) == "", "a nasal less is fine"
+
+
+def test_fix_finds_her_word_by_sound_only_when_it_is_clear():
+    from server import lexicon as L
+    from server import wordfix as F
+    if not L.available():
+        pytest.skip("Hindi word list not installed (python server/fetch_models.py)")
+    line = "1963 में बांध बनने के बाद मौसमी बाढ़ जो पूरे नदी में थलचट फैला देगी, वह रुक गई थी।"
+    assert F.locate("तर्चत", line) == line.split().index("थलचट"), "TRCT names TLCT: one consonant apart"
+    assert F.locate("दाइनासोर", "कई लोग उनको डायनाशोर नहीं मानते।") == 3
+    # never a wrong word: short words, or two words about as near
+    assert F.locate("पर", "इसने हमें ट्रेन कार और इसी प्रकार के कई अन्य परिवहन के साधन दिए हैं।") is None
+    assert F.locate("तर्चत", "थलचट और फिर थलचट") is None, "two equally near words: not clear"
+    assert F.locate("कमल", "वाष्पीकरण से पानी भाप बनकर ऊपर जाता है") is None, "nothing near"
+    assert F.locate("भाव", "पानी भाव बनकर") == 1, "letters still come first"
+
+
+def test_memory_trim_is_linux_only():
+    import sys
+    from server import memtrim
+    if not sys.platform.startswith("linux"):
+        assert memtrim.start() is False
 
 
 def test_paper_keywords_are_cleaned_and_shown():

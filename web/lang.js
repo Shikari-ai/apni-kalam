@@ -95,6 +95,10 @@ export const LINES = Object.freeze({
     did_you_mean: 'शोर में ठीक से नहीं सुना। क्या आपने कहा: {phrase}?', // "Shor mein theek se nahi suna. Kya aapne kaha: ...?"
     word_fixed: 'ठीक है, {from} की जगह {to}।', // "Theek hai, ... ki jagah ..."
     fix_unclear: 'कौन सा शब्द बदलना है, ठीक से नहीं सुना। ऐसे बोलिए: गलत शब्द, नहीं, सही शब्द। या बोलिए: सही है, या गलत।',
+    // a second word fix that did not work for this line: her way out (core.js fixMissed; the line is never dropped for it)
+    fix_stuck: 'यह शब्द मैं आवाज़ से ठीक नहीं कर पा रहा। लाइन ऐसे ही रखनी हो तो बोलिए सही है। पूरी लाइन दोबारा बोलनी हो तो बोलिए गलत।',
+    // galat right after a word fix: only that change is taken back (core.js undoFix)
+    fix_undone: 'ठीक है, {to} हटाया, फिर से {from} लिखा। पूरी लाइन दोबारा बोलनी हो तो फिर से बोलिए गलत।',
     para_next: 'नया पैराग्राफ। अगली लाइन नए पैराग्राफ से शुरू होगी।',
     para_mark: 'नया पैराग्राफ।',
     deleted: 'हटा दिया। आगे बोलिए।',
@@ -232,6 +236,8 @@ export const LINES = Object.freeze({
     did_you_mean: 'I could not hear that clearly in the noise. Did you say: {phrase}?',
     word_fixed: 'Okay, {to} instead of {from}.',
     fix_unclear: 'I did not catch which word to change. Say the wrong word, then nahi, then the right word. Or say: correct, or wrong.',
+    fix_stuck: 'I cannot fix this word by voice. To keep the line as it is, say correct. To say the whole line again, say wrong.',
+    fix_undone: 'Okay, I took out {to} and put back {from}. To say the whole line again, say wrong again.',
     para_next: 'New paragraph. Your next line starts it.',
     para_mark: 'New paragraph.',
     deleted: 'Removed. Go on.',

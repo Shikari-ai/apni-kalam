@@ -973,8 +973,32 @@ export function createMachine(config = {}) {
   function applyReply(r, u) {
     const p = S.pending;
     if (r === 'yes') return p.practice ? practiceReply('yes') : saveLine(p, u.clipId);
+    if (r === 'no' && p.undo && !p.practice) return undoFix(u);
     if (r === 'no') return p.practice ? practiceReply('no') : rejectLine(u);
     return replyUnclear(r === 'long' ? 'confirm_first' : 'ask_reply');
+  }
+
+  // Galat right after "ठीक है, X की जगह Y": she is turning down that change, not her whole line
+  // (she chose to fix one word of it). Y goes back to X, Y is never offered for it again, and a
+  // second galat asks for the whole line as before.
+  function undoFix(u) {
+    const p = S.pending;
+    const d = p.undo;
+    log('word_fix_undone', { q: p.q, i: d.i, from: d.to, to: d.from, clip_id: p.clipId, reply_clip_id: u.clipId, t: examT() });
+    S.pending = { ...p, text: d.text, words: d.words, unsure: d.unsure, undo: null, tries: 0,
+      fixes: (p.fixes || []).length > 1 ? p.fixes.slice(0, -1) : undefined,   // the saved line lists only fixes she kept
+      rejected: [...(p.rejected || []), d.to] };
+    return speak([line('fix_undone', { from: d.from, to: d.to }), readbackLine()], CONFIRMING);
+  }
+
+  // A word fix that did not work (the word not found in her line, or no clear right word): she
+  // says it again. It never counts towards dropping her line; from the second miss on Kalam also
+  // tells her the way out (keep the line as it is, or say it again).
+  function fixMissed(u) {
+    const p = S.pending;
+    p.fixMiss = (p.fixMiss || 0) + 1;
+    out({ type: 'beep', kind: 'error' });
+    return speak([line(p.fixMiss >= 2 ? 'fix_stuck' : 'fix_unclear')], CONFIRMING);
   }
 
   // "Kalam, chhod do" on a waiting line: write a placeholder, keep the clip.
@@ -999,7 +1023,8 @@ export function createMachine(config = {}) {
     const from = before.replace(/^[\p{P}]+|[\p{P}]+$/gu, '') || before;   // the word without its comma or danda
     log('word_fixed', { q: p.q, i: f.i, from: before, to: f.to, p: f.p ?? null, clip_id: p.clipId, reply_clip_id: u.clipId, t: examT() });
     S.pending = { ...p, text: toks.join(' '), words, unsure: (p.unsure || []).filter((k) => k !== f.i), tries: 0,
-      fixes: [...(p.fixes || []), { i: f.i, from: before, to: f.to, clip_id: u.clipId }] };
+      fixes: [...(p.fixes || []), { i: f.i, from: before, to: f.to, clip_id: u.clipId }],
+      undo: { i: f.i, from: from || before, to: f.to, text: p.text, words: p.words, unsure: p.unsure } };
     return speak([line('word_fixed', { from: from || before, to: f.to }), readbackLine()], CONFIRMING);
   }
 
@@ -1008,7 +1033,7 @@ export function createMachine(config = {}) {
     if (u.fix && !p.practice && !p.math) return applyFix(u);
     if (u.fixTried && !p.practice) {
       log('heard', { kind: 'reply', q: p.q, text: u.text, reply: 'fix_unclear', clip_id: u.clipId });
-      return replyUnclear('fix_unclear');
+      return fixMissed(u);
     }
     const cmd = plainCommand(parseCommand(u.text));
     if (cmd) {
