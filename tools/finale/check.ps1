@@ -81,7 +81,22 @@ $d = Get-PSDrive -Name ($root.Path.Substring(0, 1))
 if ($d.Free -gt 5GB) { Ok ("disk: {0:N1} GB free" -f ($d.Free / 1GB)) } else { Bad ("disk: only {0:N1} GB free" -f ($d.Free / 1GB)) }
 $os = Get-CimInstance Win32_OperatingSystem
 $free = $os.FreePhysicalMemory * 1KB
-if ($free -gt 3GB) { Ok ("RAM: {0:N1} GB free" -f ($free / 1GB)) } else { Bad ("RAM: only {0:N1} GB free (close Chrome tabs, other Claude sessions, renders; Docker itself holds several GB)" -f ($free / 1GB)) }
+$dockerUp = $false
+if ($free -le 3GB) { docker info --format '{{.ServerVersion}}' *> $null; $dockerUp = ($LASTEXITCODE -eq 0) }
+if ($dockerUp) {
+    # Docker's Linux VM keeps file cache it no longer needs (5 Dec: 4.9 GB of it, 0.7 GB free for Windows).
+    # Dropping that cache stops no program; Windows gets the memory back within seconds.
+    wsl.exe -d docker-desktop -e sh -c 'sync; echo 1 > /proc/sys/vm/drop_caches' *> $null
+    if ($LASTEXITCODE -eq 0) {
+        $before = $free
+        for ($i = 0; $i -lt 10 -and $free -le 3GB; $i++) {
+            Start-Sleep -Seconds 2
+            $free = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory * 1KB
+        }
+        Write-Host ("         RAM: cleared Docker's file cache, {0:N1} -> {1:N1} GB free" -f ($before / 1GB), ($free / 1GB))
+    }
+}
+if ($free -gt 3GB) { Ok ("RAM: {0:N1} GB free" -f ($free / 1GB)) } else { Bad ("RAM: only {0:N1} GB free (close Chrome tabs, other Claude sessions, renders; see FIXIT: RAM)" -f ($free / 1GB)) }
 
 python server\fetch_models.py --verify *> $env:TEMP\kalam_verify.txt
 if ($LASTEXITCODE -eq 0) { Ok 'all model files present (fetch_models --verify)' } else { Bad "a model file is missing: see $env:TEMP\kalam_verify.txt" }

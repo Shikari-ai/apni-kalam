@@ -21,7 +21,10 @@ A phone hotspot is still worth having for anything that does need the network.
 ## Not ready / the ear is slow
 - **check.ps1 says the ears are not ready:** the Hindi model takes 15-60 s to load after a start. Wait.
 - **No GPU at the venue / "CUDA" errors in `docker compose logs`:** start the CPU build:
-  `start.ps1 -Cpu`. It works on any laptop; Hindi is slower (about 7 s a line) and less accurate.
+  `start.ps1 -Cpu`. It works on any laptop: Hindi answers about 1 s (Koyal), English and maths about 7 s.
+- **RAM: "only N GB free":** check.ps1 first clears Docker's file cache by itself (it stops nothing). Still low:
+  close Chrome tabs, other Claude sessions, renders and recorders. By hand, the same clearing is
+  `wsl -d docker-desktop sh -c "sync; echo 1 > /proc/sys/vm/drop_caches"`.
 - **GPU hot (over 83 C):** lift the laptop for airflow, close other GPU programs, let it cool.
 - **CPU: "answers run on the CPU":** the GPU build did not start or found no GPU. `docker compose down`, then
   `start.ps1` (not `-Cpu`). On a laptop without an NVIDIA GPU the CPU build is all there is: Hindi answers are

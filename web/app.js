@@ -3227,9 +3227,10 @@ async function goStudent() {
   showScreen('join');
   renderJoin();
   try { await ensureMic(); } catch (e) {
+    // Say what is wrong (the mic), then leave the invigilator the browser's fix on screen.
     join.mode = 'idle'; renderJoin();
-    joinStatus(micErrorText(e));
-    await joinSay('join_offline');
+    await joinSay('join_mic');
+    $('join-status').innerHTML = `<span lang="${joinLang()}">${esc(joinT('join_mic'))}</span> <span lang="en">${esc(micErrorText(e))}</span>`;
     return;
   }
   join.mode = 'idle';
@@ -3437,7 +3438,7 @@ async function joinCheck() {
     join.digits = [];
     showScreen('join');
     renderJoin();
-    await joinSay('join_offline');
+    await joinSay('join_start_failed');
   }
 }
 
