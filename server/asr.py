@@ -1146,6 +1146,11 @@ FIX_EARS_VETO = os.environ.get("ASR_FIX_EARS_VETO", "1") != "0"
 # A right word the app's ear split ("अंतर परस्थर") stops only a winner that sounds nothing like it:
 # 5 Dec e2e real voices, "अंतपरस्पर" was changed to "सैंट्रोस्फीअर" (bench: one more wrong stopped).
 FIX_SPLIT_FAR = 0.5
+# The winner must not leave out sounds the ears heard in her right word (_leaves_out): cut short,
+# a consonant dropped, or consonants changed when both ears heard the same word on both sides.
+# 5 Dec, 97-line bench: wrong changes 19 -> 14, right fixes 31 -> 31; real voices: "अशब्द" -> "असब"
+# and "अंतपरस्पर" -> "अंतरपरस्तर" / "अंतरपरस्" stopped, every right fix still goes through.
+FIX_SOUND_CHECK = os.environ.get("ASR_FIX_SOUND_CHECK", "1") != "0"
 
 
 def _encode(m, speech: np.ndarray):
@@ -1204,6 +1209,59 @@ def _veto_key(w: str) -> str:
     """wordfix.sound_group with व and ब as one sound: Koyal hears "वाले" as "बाले"."""
     from . import wordfix
     return (wordfix.sound_group(w) or w).replace("v", "b")
+
+
+def _ear_sides(text: str) -> tuple[str, str, int] | None:
+    """(wrong, right, n) as one ear heard her correction: the right word after "नहीं" (2-3 words
+    joined, "है" and "लिखो" left out) and as many words before it, joined. None if there is none."""
+    from . import lexicon, wordfix
+    sp = wordfix.split_fix(text or "")
+    if sp is None:
+        return None
+    after = [t for t in sp[2] if t.strip(".,;:!?।॥")]
+    if not after or len(after) > 3 or len(sp[0]) < len(after):
+        return None
+    return lexicon.norm("".join(sp[0][-len(after):])), lexicon.norm("".join(after)), len(after)
+
+
+def _consonants(w: str) -> str:
+    """Consonant skeleton without nasals, व and ब as one: "बाघ" BG, "उबलाने" BL, "शेरों" SR."""
+    from . import lexicon
+    return lexicon.sound_key(w).replace("V", "B").replace("N", "")
+
+
+def _leaves_out(pick: str, wrong: str, heard: list[str]) -> str:
+    """Does the winner leave out sounds the ears heard in her right word? `heard`: each ear's whole
+    hearing of her reply (the fix ear's, the app's). Devanagari winners only.
+      cut_off  an ear heard her right word, as one word, go on where the winner stops with a
+               consonant ("असब्ध" -> not "असब", "जिननास्टिक्स" -> not "जिननास्टि"), or the winner is the
+               wrong word cut short ("कशारी नहीं कशारी": "क्षारी" -> not "क्षार"). A vowel only does
+               not count ("असभ्ये" for "असभ्य").
+      dropped  every ear heard a consonant in her right word that the winner lacks ("उबलाने" -> not "उबाने")
+      changed  every ear heard the same on both sides of "नहीं", so they cannot tell what she changed,
+               and the winner changes its consonants ("बाग नहीं बाग" -> not "बाब"; "अंतपरस्पर" -> not
+               "अंतरपरस्तर"). Vowels, nasals and aspiration may still change ("लोना" -> "लूना",
+               "शेरो" -> "शेरों", "तल्चत" -> "तलछट").
+    "" when none of these: the change goes ahead."""
+    deva = lambda w: any("ऀ" <= ch <= "ॿ" for ch in w)
+    if not deva(pick):
+        return ""
+    ears = [s for s in (_ear_sides(t) for t in heard) if s and deva(s[1])]
+    if not ears:
+        return ""
+    kp, kw = _veto_key(pick), _veto_key(wrong)
+    for _, y, n in ears:
+        ky = _veto_key(y)
+        if n == 1 and ky != kp and ky.startswith(kp) and (
+                any(c not in "aeiou" for c in ky[len(kp):]) or (kw != kp and kw.startswith(kp))):
+            return "cut_off"
+    cp = _consonants(pick)
+    sub = lambda a, b: (lambda it: all(ch in it for ch in a))(iter(b))     # a inside b, in order
+    if all(len(_consonants(y)) > len(cp) and sub(cp, _consonants(y)) for _, y, _ in ears):
+        return "dropped"
+    if all(x == y for x, y, _ in ears) and all(_consonants(y) != cp for _, y, _ in ears):
+        return "changed"
+    return ""
 
 
 def score_fix(speech: np.ndarray, lang: str, line: str, orig: np.ndarray | None = None, avoid=(),
@@ -1320,6 +1378,11 @@ def score_fix(speech: np.ndarray, lang: str, line: str, orig: np.ndarray | None 
         pick["app_heard"] = app_y
         out["fix_guess"] = pick
         return finish("ears_disagree")
+    left_out = _leaves_out(cands[best], wrong, [hyps[0], said]) if FIX_SOUND_CHECK else ""
+    if left_out:
+        pick["left_out"] = left_out
+        out["fix_guess"] = pick
+        return finish("sound_left_out")
     out["fix"] = pick
     return finish()
 

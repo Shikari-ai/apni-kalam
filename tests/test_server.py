@@ -1613,6 +1613,34 @@ def test_fix_app_hearing_names_one_real_right_word_for_the_same_spot():
     assert said("वाला नहीं एक दो तीन चार", line, 1, "वाला") == "", "more than 3 words: not one word"
 
 
+def test_fix_winner_must_not_leave_out_sounds_the_ears_heard():
+    from server import lexicon as L
+    from server.asr import _leaves_out
+    if not L.available():
+        pytest.skip("Hindi word list not installed (python server/fetch_models.py)")
+    two = lambda t: [t, t]          # both ears heard the same
+    # cut short: a consonant heard after where the winner stops, or the wrong word itself cut short
+    assert _leaves_out("असब", "अशब्द", two("अशब्द नहीं, असब्ध है।")) == "cut_off"
+    assert _leaves_out("जिननास्टि", "जिंनास्टिक्स", ["जीनास्टिक्स नहीं, जिननास्टि", "जी नास्टिक्स नहीं, जिननास्टिक्स."]) == "cut_off"
+    assert _leaves_out("क्षार", "क्षारी", two("कशारी नहीं कशारी")) == "cut_off"
+    assert _leaves_out("असभ्य", "अशब्द", two("अशब्द नहीं, असभ्ये।")) == "", "a vowel only: the right fix goes on"
+    # a consonant every ear heard is gone
+    assert _leaves_out("उबाने", "उबालने", two("उबालने नहीं उबलाने।")) == "dropped"
+    assert _leaves_out("बाब", "बाग", two("बाग नहीं बाग।")) == "dropped"
+    # the same on both sides: vowels, nasals, aspiration may change, consonants may not
+    assert _leaves_out("अंतरपरस्तर", "अंतपरस्पर", two("अंतपरस्पर नहीं, अंतपरस्पर।")) == "changed"
+    assert _leaves_out("शेरों", "शेयरों", two("शेरो नहीं शेरो")) == ""
+    assert _leaves_out("लूना", "लोना", two("लोना नहीं लोना")) == ""
+    assert _leaves_out("तलछट", "थलचठ", two("तल्चत नहीं, तल्चत")) == ""
+    # ordinary right fixes go through
+    for pick, wrong, said in [("भाप", "भाव", "भाव नहीं भाप"), ("ग्रह", "गृह", "गृह नहीं ग्रह"),
+                              ("कैल्शियम", "केल्सियम", "कैल्सियम नहीं, कैल्शियम।"), ("वाले", "वाल", "बाल नहीं बाले।"),
+                              ("अंतरपरस्पर", "अंतपरस्पर", "अंद परस्पर नहीं, अंतर परस्थर।")]:
+        assert _leaves_out(pick, wrong, two(said)) == "", pick
+    assert _leaves_out("Skyline", "स्काईलाइन", two("Skyline नहीं Skyline")) == "", "Latin winners: not checked"
+    assert _leaves_out("भाप", "भाव", ["", ""]) == "", "no hearing: nothing to compare"
+
+
 def test_paper_keywords_are_cleaned_and_shown():
     from server.papers import clean, clean_keywords
     assert clean_keywords("भाप, आलिंद,  निलय ,भाप\nवाष्पीकरण।") == ["भाप", "आलिंद", "निलय", "वाष्पीकरण"]
