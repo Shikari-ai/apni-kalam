@@ -14,7 +14,9 @@ adds, drops or reorders words.
     3. A word that is not plain Hindi (unknown to the dictionary, or English-looking) and sounds
        like an English word of the hint: that word ("फ़ोटोसिनथेसिस" -> "Photosynthesis"). On a GPU the
        English-words merge (server/hinglish.py) usually did this already; on a CPU it is the only
-       way the paper's spelling gets in.
+       way the paper's spelling gets in. Also for a word the dictionary knows when it sounds like the
+       subject list's spelling of an English word of the hint ("फोटोसिंथेसिस" -> "Photosynthesis":
+       Koyal writes that spelling once it is a hotword, see hotwords()).
     4. A word that is not plain Hindi and sounds like a subject word's usual Devanagari spelling:
        that spelling ("डाइवोक्साइड" -> "डाइऑक्साइड"; both ears misheard "dioxide", e2e b_ 3 Dec).
 
@@ -104,6 +106,12 @@ def fix(text: str, hint: str | None = None, subjects: bool = True) -> dict:
             if len(k) >= MIN_KEY:
                 q_deva.setdefault(k, w)
     q_latin = sorted({w for w in q if hinglish.is_latin(w) and not hinglish.is_deva(w) and len(w) >= 4})
+    # the paper's English subject words by the sound of their usual Devanagari spelling: Koyal, given
+    # that spelling as a hotword (hotwords below), writes "फोटोसिंथेसिस", which the dictionary knows,
+    # so rule 3 alone would leave it in Devanagari under a paper that says "Photosynthesis" (e2e
+    # b_hinglish_galat, 6 Dec)
+    subj = {en.lower(): deva for en, deva, _ in subject_words()} if subjects else {}
+    q_sub = {hinglish.sound_key(subj[w.lower()]): w for w in q_latin if w.lower() in subj}
     words = [w for _, w, _ in toks]
     swaps: list[tuple[str, str, str]] = []
     index: list[int] = []
@@ -115,6 +123,8 @@ def fix(text: str, hint: str | None = None, subjects: bool = True) -> dict:
         new, rule = None, ""
         if len(k) >= MIN_KEY and k in q_deva and q_deva[k] != w:
             new, rule = q_deva[k], "paper"
+        elif len(k) >= MIN_KEY and k in q_sub:
+            new, rule = q_sub[k], "paper"
         elif hinglish._not_plain_hindi(w):
             if q_latin:
                 new = _best(w, q_latin, LATIN_MIN, LATIN_FULL_MIN)
@@ -142,6 +152,43 @@ def fix(text: str, hint: str | None = None, subjects: bool = True) -> dict:
         return {"text": text, "swaps": [], "index": []}
     out = " ".join(pre + w + post for (pre, _, post), w in zip(toks, words))
     return {"text": out, "swaps": swaps, "index": index}
+
+
+# Words of a question that are not worth listening for: Hindi grammar words (langroute.HI_FUNCTION)
+# and the words questions are made of.
+QUESTION_WORDS = {
+    "क्या", "क्यों", "कौन", "कौनसा", "कौनसी", "कौनसे", "कैसे", "कैसा", "कैसी", "कहाँ", "कहां", "कब", "कितना", "कितनी",
+    "कितने", "किस", "किसे", "किसको", "किसका", "किसकी", "किसके", "किन", "किन्हीं", "बताइए", "बताइये", "बताओ", "लिखिए",
+    "लिखिये", "लिखो", "समझाइए", "समझाइये", "कीजिए", "कीजिये", "दीजिए", "दीजिये", "उत्तर", "प्रश्न", "सवाल", "नाम",
+    "उदाहरण", "अंतर", "वर्णन", "परिभाषा", "स्पष्ट", "संक्षेप", "दो", "तीन", "चार", "पाँच", "पांच", "एक", "अथवा", "या",
+}
+HOTWORDS_MAX = 40
+
+
+def hotwords(hint: str | None, limit: int = HOTWORDS_MAX) -> list[str]:
+    """The words of the paper Koyal listens for (server/koyal_sherpa.py HOTWORDS): the hint's (key
+    words, then the question) Devanagari words of 2+ sounds that are not grammar or question words,
+    and for an English word of the hint that is a subject word, its usual Devanagari spelling
+    ("Photosynthesis" -> "फोटोसिंथेसिस": Koyal writes Devanagari only; rule 3 / the English-words merge
+    put the paper's English back)."""
+    from . import langroute, lexicon
+
+    skip = langroute.HI_FUNCTION | {lexicon.norm(w) for w in QUESTION_WORDS}
+    subj = {en.lower(): deva for en, deva, _ in subject_words()}
+    out: list[str] = []
+    for _, w, _ in hinglish._split(hint or ""):
+        w = w.strip("।॥")
+        if hinglish.is_deva(w):
+            word = w if lexicon.norm(w) not in skip and len(hinglish.sound_key(w)) >= 2 else None
+        elif hinglish.is_latin(w):
+            word = subj.get(w.lower())
+        else:
+            word = None
+        if word and word not in out:
+            out.append(word)
+            if len(out) >= limit:
+                break
+    return out
 
 
 def respell_words(words: list[dict], text_before: str, result: dict) -> list[dict]:

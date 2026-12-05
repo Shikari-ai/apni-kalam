@@ -9,7 +9,8 @@ koyal_ear's in-process behaviour (memory cap, fresh recognizer, CPU fallback).
 
 Protocol on stdin / stdout (stderr is the log):
     started:  one line  "READY <cuda|cpu> <fp32|int8>\\n"
-    request:  4-byte little-endian length, then that many bytes of float32 16 kHz mono samples
+    request:  4-byte little-endian length, then that many bytes of float32 16 kHz mono samples;
+              then 4-byte length, then that many bytes of UTF-8 hotwords ("a/b/c", may be empty)
     answer:   4-byte little-endian length, then UTF-8 JSON {"text": str, "words": [{w, p, start, end}]}
               (koyal_ear._hear_worker also reads a plain-text answer: an older worker, no words)
 EOF on stdin ends it.
@@ -51,9 +52,12 @@ def main() -> int:
         if head is None:
             return 0
         body = _read(inp, struct.unpack("<I", head)[0])
-        if body is None:
+        hlen = _read(inp, 4) if body is not None else None
+        hot = _read(inp, struct.unpack("<I", hlen)[0]) if hlen is not None else None
+        if hot is None:
             return 0
-        r = koyal_ear.hear(np.frombuffer(body, dtype="<f4"))
+        words = [w for w in hot.decode("utf-8", "replace").split("/") if w]
+        r = koyal_ear.hear(np.frombuffer(body, dtype="<f4"), hotwords=words)
         data = json.dumps({"text": r["text"], "words": r["words"]}, ensure_ascii=False).encode("utf-8")
         out.write(struct.pack("<I", len(data)) + data)
         out.flush()

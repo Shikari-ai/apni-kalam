@@ -27,6 +27,13 @@ def test_digit_kept_without_the_question_phrase():
 def test_english_word_of_the_question():
     r = pw.fix("फ़ोटोसिनथेसिस के लिए, पौधों को सिर्फ़ पानी चाहिए।", Q_PHOTO)
     assert r["text"] == "Photosynthesis के लिए, पौधों को सिर्फ़ पानी चाहिए।"
+    # the subject list's own spelling (Koyal's hotword), which the dictionary knows: still the
+    # paper's English (e2e b_hinglish_galat, 6 Dec)
+    r = pw.fix("फोटोसिंथेसिस के लिए, पौधों को सिर्फ़ पानी चाहिए।", Q_PHOTO)
+    assert r["text"] == "Photosynthesis के लिए, पौधों को सिर्फ़ पानी चाहिए।"
+    assert r["swaps"] == [("फोटोसिंथेसिस", "Photosynthesis", "paper")]
+    # without the English word on the paper it stays Devanagari
+    assert pw.fix("फोटोसिंथेसिस के लिए पानी चाहिए।", "पौधों को किन चीज़ों की ज़रूरत होती है?")["swaps"] == []
 
 
 def test_subject_word_spelling():

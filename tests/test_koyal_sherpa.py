@@ -150,7 +150,7 @@ def test_auto_falls_back_to_nemo_when_sherpa_breaks(monkeypatch, tmp_path):
 def test_hear_shape_with_sherpa(monkeypatch):
     seen = {}
 
-    def fake_decode(rec, speech):
+    def fake_decode(rec, speech, hotwords=""):
         seen["dtype"] = speech.dtype
         return "  प्रकाश संश्लेषण  "[2:-2]
 
@@ -200,7 +200,7 @@ def _gpu_setup(monkeypatch, tmp_path, broken):
     monkeypatch.setattr(koyal_sherpa, "open_recognizer", open_recognizer)
     monkeypatch.setattr(koyal_sherpa, "warm", lambda rec: None)
 
-    def decode(rec, speech):
+    def decode(rec, speech, hotwords=""):
         if broken(rec):
             raise RuntimeError("BFCArena: Available memory is smaller than requested bytes")
         return f"उत्तर {rec}"
@@ -346,3 +346,54 @@ def test_worker_reply_carries_the_words(monkeypatch):
     monkeypatch.setattr(koyal_ear, "_worker", Fake("पानी".encode("utf-8")))
     out = koyal_ear.hear(np.zeros(16000, np.float32))
     assert out["text"] == "पानी" and out["words"] == []
+    # the paper's words go along with the samples (koyal_worker.py reads them after the audio)
+    fake = Fake(body)
+    monkeypatch.setattr(koyal_ear, "_worker", fake)
+    koyal_ear.hear(np.zeros(1600, np.float32), hotwords=["भाप", "steam", "हृदय"])
+    raw = fake.stdin.getvalue()
+    n = struct.unpack("<I", raw[:4])[0]
+    hl = struct.unpack("<I", raw[4 + n:8 + n])[0]
+    assert raw[8 + n:8 + n + hl].decode("utf-8") == "भाप/हृदय" and len(raw) == 8 + n + hl
+
+
+def test_hotwords_vocab_file_and_text(monkeypatch, tmp_path):
+    """sherpa spells hotwords with a sentencepiece .vocab made from tokens.txt: a piece's score is
+    minus its id (Koyal's pieces are BPE merges in order), <blk> left out; written once. Only
+    Devanagari words reach sherpa ("/" separates hotwords, ":" would be read as a score)."""
+    (tmp_path / "tokens.txt").write_text("<unk> 0\n▁क 1\nा 2\n<blk> 3\n", encoding="utf-8")
+    monkeypatch.setattr(koyal_sherpa.tempfile, "gettempdir", lambda: str(tmp_path))
+    p = koyal_sherpa.bpe_vocab(tmp_path)
+    assert p.read_text("utf-8").splitlines() == ["<unk>\t-0.0", "▁क\t-1.0", "ा\t-2.0"]
+    assert koyal_sherpa.bpe_vocab(tmp_path) == p
+    assert koyal_sherpa.hotword_text(["भाप", "भाप", "a/b", "Photo", "निलय।", ":३", " हृदय ", "३"]) == "भाप/हृदय"
+    assert koyal_sherpa.hotword_text(None) == ""
+
+
+def test_decode_gives_hotwords_only_to_a_hotword_recognizer():
+    class Stream:
+        def __init__(self, hot):
+            self.hot = hot
+            self.result = type("R", (), {"text": " पानी ", "tokens": [], "timestamps": [], "ys_log_probs": []})()
+
+        def accept_waveform(self, sr, x):
+            pass
+
+    class Rec:
+        hotwords = True
+
+        def __init__(self):
+            self.made = []
+
+        def create_stream(self, hot=None):
+            self.made.append(hot)
+            return Stream(hot)
+
+        def decode_stream(self, s):
+            pass
+
+    rec = Rec()
+    assert koyal_sherpa.decode(rec, np.zeros(1600, np.float32), "भाप") == "पानी"
+    koyal_sherpa.decode(rec, np.zeros(1600, np.float32))
+    rec.hotwords = False                       # a greedy recognizer (KOYAL_HOTWORDS=0) never gets them
+    koyal_sherpa.decode(rec, np.zeros(1600, np.float32), "भाप")
+    assert rec.made == ["भाप", None, None]

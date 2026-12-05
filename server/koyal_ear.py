@@ -96,16 +96,17 @@ def _start_worker(prefer_cuda: bool) -> str:
     return _device
 
 
-def _hear_worker(speech: np.ndarray) -> str:
+def _hear_worker(speech: np.ndarray, hotwords: str = "") -> str:
     """One answer through the worker. If it died, one fresh worker tries; then the CPU, here."""
     import struct
 
     global _worker
     data = np.ascontiguousarray(speech, dtype="<f4").tobytes()
+    hot = hotwords.encode("utf-8")
     for attempt in range(2):
         try:
             with _worker_lock:
-                _worker.stdin.write(struct.pack("<I", len(data)) + data)
+                _worker.stdin.write(struct.pack("<I", len(data)) + data + struct.pack("<I", len(hot)) + hot)
                 _worker.stdin.flush()
                 head = _worker.stdout.read(4)
                 if len(head) < 4:
@@ -134,7 +135,7 @@ def _hear_worker(speech: np.ndarray) -> str:
             break
     log.warning("Koyal: the worker is gone; Koyal runs here on the CPU")
     _load_sherpa(False)
-    return _hear_sherpa(speech)
+    return _hear_sherpa(speech, hotwords)
 
 
 def device() -> str:
@@ -255,14 +256,14 @@ def _rebuild_cuda() -> None:
     _rec = rec
 
 
-def _hear_sherpa(speech: np.ndarray) -> str:
+def _hear_sherpa(speech: np.ndarray, hotwords: str = "") -> str:
     """Decode on the loaded recognizer. On the GPU a failed decode (the memory cap, a broken
     CUDA state) never loses the answer: a fresh GPU recognizer tries again, then the CPU decodes
     this one answer; after CUDA_FAILS_MAX answers in a row that the GPU could not decode, Koyal
     stays on the CPU."""
     global _cuda_fails
     try:
-        text = koyal_sherpa.decode(_rec, speech)
+        text = koyal_sherpa.decode(_rec, speech, hotwords)
         _cuda_fails = 0
         return text
     except RuntimeError as exc:
@@ -275,7 +276,7 @@ def _hear_sherpa(speech: np.ndarray) -> str:
     log.warning("Koyal CUDA decode failed on a %.1f s answer (%s); fresh GPU recognizer", secs, first)
     try:
         _rebuild_cuda()
-        text = koyal_sherpa.decode(_rec, speech)
+        text = koyal_sherpa.decode(_rec, speech, hotwords)
         _cuda_fails = 0
         return text
     except Exception as exc:
@@ -284,8 +285,8 @@ def _hear_sherpa(speech: np.ndarray) -> str:
     if _cuda_fails >= CUDA_FAILS_MAX or _rec is None:
         log.warning("Koyal: switching to the CPU for good")
         _to_cpu()
-        return koyal_sherpa.decode(_rec, speech)
-    return koyal_sherpa.decode(_cpu_recognizer(), speech)
+        return koyal_sherpa.decode(_rec, speech, hotwords)
+    return koyal_sherpa.decode(_cpu_recognizer(), speech, hotwords)
 
 
 def _load_nemo(prefer_cuda: bool) -> str:
@@ -339,8 +340,10 @@ def _reserve_early() -> None:
 _reserve_early()
 
 
-def hear(speech: np.ndarray) -> dict:
+def hear(speech: np.ndarray, hotwords=None) -> dict:
     """16 kHz mono float audio -> one segment dict, the shape asr.transcribe already uses.
+    `hotwords` = words of the paper for the sherpa search to listen for (koyal_sherpa.HOTWORDS);
+    NeMo ignores them.
 
     With sherpa-onnx each word carries its confidence and times (koyal_sherpa.words_of), so the
     timing guards and the unsure marks read Koyal's words like Whisper's; with NeMo there are no
@@ -355,11 +358,12 @@ def hear(speech: np.ndarray) -> dict:
         speech = np.concatenate([x, np.zeros(int(TAIL_PAD_S * 16000), np.float32)])
     # One Koyal answer at a time, including its recovery (a fresh GPU recognizer, the CPU fallback,
     # a fresh worker): asr.transcribe no longer holds its Whisper lock around Koyal (4 Dec).
+    hot = koyal_sherpa.hotword_text(hotwords) if koyal_sherpa.HOTWORDS else ""
     with _hear_lock:
         if _worker is not None:
-            text = _hear_worker(speech)
+            text = _hear_worker(speech, hot)
         elif _rec is not None:
-            text = _hear_sherpa(speech)
+            text = _hear_sherpa(speech, hot)
         elif _model is not None:
             text = _hear_nemo(speech)
         else:

@@ -532,6 +532,8 @@ All optional. Copy `.env.example` to `.env` to change them.
 | `ASR_LANG_ROUTER` | `english` | the language watcher: `english` (English sentences leave Koyal), `hinglish`, `off` |
 | `ASR_HINGLISH_WORDS` | `auto` | English words inside a Hindi answer: Koyal's Hindi plus turbo's English words (`server/hinglish.py`); `auto` = when turbo runs on a GPU, `on` = also on a CPU (7-15 s more per such answer), `off` = Koyal's spelling |
 | `ASR_PAPER_WORDS` | `on` | Hindi answers: a word that sounds like a word of the question / key words, or of the school-subject list, is spelled that way (`server/paperwords.py`); `off` = as heard |
+| `KOYAL_HOTWORDS` | `1` | Koyal listens for the paper's words (key words and the question's own terms) while it decodes; `0` = plain greedy decoding, as before |
+| `KOYAL_HOTWORDS_SCORE` | `1.0` | how strongly Koyal leans toward the paper's words |
 | `KALAM_TEACHER_PIN` | (none) | a fixed teacher PIN (else set one on the Teacher page) |
 | `APP_BIND` | `127.0.0.1` | who may reach the server; `0.0.0.0` serves a room (set a teacher PIN then) |
 | `APP_TLS` | (off) | `1` = HTTPS with this laptop's own certificate (`server/tls.py`, kept in the data volume): other devices in the room get the microphone |

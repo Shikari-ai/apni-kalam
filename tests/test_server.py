@@ -833,14 +833,42 @@ def test_hindi_answer_uses_koyal(client, monkeypatch):
     monkeypatch.setattr(asr._state, "answer_model", None)
     monkeypatch.setattr(asr._state, "hindi_model", fake)
     monkeypatch.setattr(asr._state, "koyal", True)
-    monkeypatch.setattr(asr.koyal_ear, "hear", lambda speech: {
-        "text": "पौधे धूप से खाना बनाते हैं।", "no_speech_prob": 0.0,
-        "avg_logprob": -0.2, "n_tokens": 6, "words": [],
-    })
+    heard = []
+
+    def hear(speech, hotwords=None):
+        heard.append(hotwords)
+        return {"text": "पौधे धूप से खाना बनाते हैं।", "no_speech_prob": 0.0,
+                "avg_logprob": -0.2, "n_tokens": 6, "words": []}
+
+    monkeypatch.setattr(asr.koyal_ear, "hear", hear)
     r = client.post("/api/stt?lang=hi&mode=answer", content=wav_bytes(voice_clip()))
     body = r.json()
     assert r.status_code == 200 and not body["dropped"], body
     assert body["text"] == "पौधे धूप से खाना बनाते हैं।"
+    assert heard == [[]] and "hotwords" not in body
+
+
+def test_koyal_listens_for_the_papers_words(client, monkeypatch):
+    """The hint (key words + question) gives Koyal the paper's words to listen for: the key words
+    and the question's own terms, never its grammar or question words; an English subject word as
+    its Devanagari spelling (Koyal writes Devanagari only)."""
+    heard = []
+
+    def hear(speech, hotwords=None):
+        heard.append(hotwords)
+        return {"text": "पौधे धूप से खाना बनाते हैं।", "no_speech_prob": 0.0,
+                "avg_logprob": -0.2, "n_tokens": 6, "words": []}
+
+    _koyal_says(monkeypatch, "")
+    monkeypatch.setattr(asr.koyal_ear, "hear", hear)
+    hint = "भाप, आलिंद। Photosynthesis में मानव हृदय के कितने कक्ष होते हैं? उनके नाम बताइए।"
+    body = client.post("/api/stt?lang=hi&mode=answer", params={"prompt": hint},
+                       content=wav_bytes(voice_clip())).json()
+    assert heard[-1] == ["भाप", "आलिंद", "फोटोसिंथेसिस", "मानव", "हृदय", "कक्ष"], heard
+    assert body["hotwords"] == 6
+    monkeypatch.setenv("ASR_PAPER_WORDS", "off")
+    client.post("/api/stt?lang=hi&mode=answer", params={"prompt": hint}, content=wav_bytes(voice_clip()))
+    assert heard[-1] == []
 
 
 def _koyal_says(monkeypatch, text):
@@ -850,7 +878,7 @@ def _koyal_says(monkeypatch, text):
     monkeypatch.setattr(asr._state, "hindi_model", None)
     monkeypatch.setattr(asr._state, "lane_model", None)
     monkeypatch.setattr(asr._state, "koyal", True)
-    monkeypatch.setattr(asr.koyal_ear, "hear", lambda speech: {
+    monkeypatch.setattr(asr.koyal_ear, "hear", lambda speech, hotwords=None: {
         "text": text, "no_speech_prob": 0.0, "avg_logprob": -0.2, "n_tokens": len(text.split()), "words": []})
     return fake
 
@@ -1184,7 +1212,7 @@ def test_english_and_maths_stay_off_koyal(client, monkeypatch):
     monkeypatch.setattr(asr._state, "hindi_model", None)
     monkeypatch.setattr(asr._state, "koyal", True)
 
-    def boom(_speech):
+    def boom(_speech, hotwords=None):
         raise AssertionError("Koyal was asked for an English or maths answer")
 
     monkeypatch.setattr(asr.koyal_ear, "hear", boom)

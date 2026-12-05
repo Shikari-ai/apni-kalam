@@ -20,6 +20,8 @@ services:
       ASR_LANG_ROUTER: ${ASR_LANG_ROUTER:-english}  # Hindi -> Koyal, English sentences -> turbo (server/langroute.py)
       ASR_HINGLISH_WORDS: ${ASR_HINGLISH_WORDS:-auto}  # English words in Hindi answers from turbo, on a GPU (server/hinglish.py)
       ASR_PAPER_WORDS: ${ASR_PAPER_WORDS:-on}  # Hindi answers: the paper's / subject spelling of a same-sounding word (server/paperwords.py)
+      KOYAL_HOTWORDS: ${KOYAL_HOTWORDS:-1}  # Koyal listens for the paper's words (server/koyal_sherpa.py); 0 = greedy, as before
+      KOYAL_HOTWORDS_SCORE: ${KOYAL_HOTWORDS_SCORE:-1.0}
       KALAM_TEACHER_PIN: ${KALAM_TEACHER_PIN:-}      # optional fixed teacher PIN (else set on the Teacher page)
       # Room mode: other devices need HTTPS for the microphone. APP_TLS=1 makes this laptop's own
       # certificate (server/tls.py); APP_HOSTS = the laptop's Wi-Fi address(es), e.g. 192.168.1.20.

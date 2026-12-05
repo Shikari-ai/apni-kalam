@@ -15,12 +15,16 @@ wheels, or from KOYAL_CUDA_DLL_DIR, and made findable before sherpa_onnx is impo
 """
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import logging
 import math
 import os
+import re
 import sys
+import tempfile
 import threading
+import unicodedata
 from pathlib import Path
 
 import numpy as np
@@ -48,6 +52,18 @@ TAIL_ZEROS = True
 
 _dll_handles: list = []
 _lock = threading.Lock()
+
+# The paper's words as hotwords (6 Dec 2026). The app sends the teacher's key words and the question
+# with every answer (web/app.js questionHint); server/paperwords.hotwords picks the words worth
+# listening for, and Koyal's search gets a bonus on paths that spell them (sherpa-onnx context graph,
+# modified_beam_search; the bonus is taken back when the path leaves the word). KOYAL_HOTWORDS=0 turns
+# it off (greedy search, as before). Measured on the 418 FLEURS hi test clips (real voices) through the
+# whole app on the GPU, with a paper of 12 key words plus a question: her key words on the paper 201
+# sentences word for word (6.8% words wrong), against 143 (9.4%) with no paper. Score 1.0: a stronger
+# bonus (1.5) gained little more.
+HOTWORDS = os.environ.get("KOYAL_HOTWORDS", "1").strip().lower() not in ("0", "no", "off", "false")
+HOTWORDS_SCORE = float(os.environ.get("KOYAL_HOTWORDS_SCORE", "1.0"))
+HOTWORDS_PATHS = 4
 
 
 def model_dir() -> Path:
@@ -291,17 +307,53 @@ def cuda_provider_loaded() -> bool:
     return bool(ctypes.windll.kernel32.GetModuleHandleW("onnxruntime_providers_cuda.dll"))
 
 
+def bpe_vocab(d: Path | None = None) -> Path:
+    """tokens.txt as a sentencepiece .vocab file (piece TAB score), which sherpa-onnx needs to spell
+    hotwords in Koyal's pieces. Koyal's 512 pieces are a sentencepiece BPE vocabulary in merge order
+    (the single letters come last), so a piece's score is minus its id: the earlier merge wins, as in
+    sentencepiece. Written once per tokens.txt to the temp folder (the model folder may be read-only)."""
+    data = ((d or model_dir()) / "tokens.txt").read_bytes()
+    out = Path(tempfile.gettempdir()) / f"kalam-koyal-{hashlib.sha1(data).hexdigest()[:12]}.vocab"
+    if not out.is_file():
+        lines = []
+        for line in data.decode("utf-8").splitlines():
+            piece, _, i = line.rpartition(" ")
+            if piece and piece != "<blk>" and i.strip().isdigit():
+                lines.append(f"{piece}\t{-float(i)}")
+        tmp = out.with_name(f"{out.name}.{os.getpid()}.tmp")
+        tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        os.replace(tmp, out)
+    return out
+
+
+_HOT_WORD = re.compile(r"^[ऀ-ॣॱ-ॿ]+$")     # Devanagari letters and signs, no dandas or digits
+
+
+def hotword_text(words) -> str:
+    """sherpa's per-answer hotwords string ("a/b/c") from Devanagari words; anything else is left out
+    ("/" separates hotwords, a word starting with ":" would be read as a score)."""
+    out: list[str] = []
+    for w in words or ():
+        w = unicodedata.normalize("NFC", str(w).strip())
+        if _HOT_WORD.match(w) and w not in out:
+            out.append(w)
+    return "/".join(out)
+
+
 def open_recognizer(provider: str, precision: str, threads: int, d: Path | None = None,
-                    high_freq: float = HIGH_FREQ):
+                    high_freq: float = HIGH_FREQ, hotwords: bool | None = None):
     """OfflineRecognizer.from_transducer, except that the mel top edge is settable.
 
     from_transducer leaves it at sherpa's default (-400, i.e. 7600 Hz); NeMo's
     AudioToMelSpectrogramPreprocessor (highfreq None) uses sample_rate / 2 = 8000 Hz.
+    With hotwords (default HOTWORDS) the search is modified_beam_search, so decode() can give each
+    answer the paper's words; without, greedy_search.
     """
     import sherpa_onnx
     from sherpa_onnx.lib import _sherpa_onnx as so
 
     d = d or model_dir()
+    hot = HOTWORDS if hotwords is None else bool(hotwords)
     enc, dec, join = FILES[precision]
     if provider == "cuda" and (d / CUDA_CONFIG).is_file():
         # sherpa-onnx reads "cuda:<file>" (key=value lines) and forwards them to the CUDA EP.
@@ -314,14 +366,21 @@ def open_recognizer(provider: str, precision: str, threads: int, d: Path | None 
         debug=False,
         provider=provider,
         model_type="nemo_transducer",
+        **({"modeling_unit": "bpe", "bpe_vocab": str(bpe_vocab(d))} if hot else {}),
     )
     feat_config = so.FeatureExtractorConfig(
         sampling_rate=SAMPLE_RATE, feature_dim=80, dither=0.0, low_freq=0.0, high_freq=float(high_freq))
-    config = so.OfflineRecognizerConfig(
-        feat_config=feat_config, model_config=model_config, decoding_method="greedy_search")
+    if hot:
+        config = so.OfflineRecognizerConfig(
+            feat_config=feat_config, model_config=model_config, decoding_method="modified_beam_search",
+            max_active_paths=HOTWORDS_PATHS, hotwords_score=HOTWORDS_SCORE)
+    else:
+        config = so.OfflineRecognizerConfig(
+            feat_config=feat_config, model_config=model_config, decoding_method="greedy_search")
     rec = sherpa_onnx.OfflineRecognizer.__new__(sherpa_onnx.OfflineRecognizer)
     rec.recognizer = so.OfflineRecognizer(config)
     rec.config = config
+    rec.hotwords = hot
     return rec
 
 
@@ -386,10 +445,11 @@ def words_of(tokens, timestamps, durations, logprobs, text: str) -> list[dict]:
              "end": round(max(w["start"], w["end"], 0.0), 2)} for w in words]
 
 
-def decode(rec, speech: np.ndarray) -> Heard:
+def decode(rec, speech: np.ndarray, hotwords: str = "") -> Heard:
+    """`hotwords` = hotword_text() of the paper's words; used only by a recognizer opened with them."""
     samples = nemo_aligned(speech)
     with _lock:
-        s = rec.create_stream()
+        s = rec.create_stream(hotwords) if hotwords and getattr(rec, "hotwords", False) else rec.create_stream()
         s.accept_waveform(SAMPLE_RATE, samples)
         rec.decode_stream(s)
         r = s.result

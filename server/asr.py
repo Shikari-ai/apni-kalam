@@ -1734,7 +1734,11 @@ def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
     with (contextlib.nullcontext() if use_koyal and KOYAL_PARALLEL else _run_lock):
         try:
             if use_koyal:
-                segs = [koyal_ear.hear(speech)]
+                # the paper's words, for Koyal to listen for (koyal_sherpa.HOTWORDS)
+                hot = paperwords.hotwords(prompt) if paperwords_on() else []
+                segs = [koyal_ear.hear(speech, hotwords=hot)]
+                if hot:
+                    out["hotwords"] = len(hot)
             else:
                 segs = run(vocab if maths_decode else (prompt or vocab), BEAM[mode], main_model)
                 if routed and main_model is not None and (
