@@ -141,6 +141,8 @@ export const LINES = Object.freeze({
     think_paused: 'रुक गया। सोचिए।', // "Ruk gaya. Sochiye."
     think_resumed: 'सुन रहा हूँ।', // "Sun raha hoon."
     send_reminder: 'भेजना हो तो स्पेस दबाकर रखिए।', // "Bhejna ho to Space dabaa kar rakhiye."
+    mic_back: 'माइक एक पल के लिए रुक गया था। जो अभी बोला, वह फिर से बोलिए।', // the audio device came back (audio.js)
+    mic_back_short: 'माइक एक पल के लिए रुक गया था।',
     // One-key v2 (docs/ONE_KEY_V2.md). Double tap = review: saved lines, progress, time, then how to go on.
     review_lines: 'सवाल {n}, अब तक आपने लिखा: {lines}', // "Sawaal {q}, ab tak aapne likha: ..."
     review_empty: 'इस सवाल का अभी कुछ नहीं लिखा।', // "Is sawaal ka abhi kuch nahi likha."
@@ -274,6 +276,8 @@ export const LINES = Object.freeze({
     think_paused: 'Paused. Take your time.',
     think_resumed: 'Listening.',
     send_reminder: 'Hold Space to send.',
+    mic_back: 'The microphone stopped for a moment. Please say that again.',
+    mic_back_short: 'The microphone stopped for a moment.',
     review_lines: 'Question {n}, so far you wrote: {lines}',
     review_empty: 'Nothing written for this question yet.',
     review_progress: 'Answered {done} of {total} questions.',

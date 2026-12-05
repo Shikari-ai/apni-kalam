@@ -203,6 +203,7 @@ export function createMachine(config = {}) {
     pendingWarning: null, // minutes value waiting for her next pause
     lastNow: null, // latest ms epoch seen in any event
     lastSpeech: null, // text of the last thing said ("phir se bolo")
+    micBack: null, // the audio device came back while Kalam spoke: this line is said again after it
     pausedFrom: null,
     silenceActed: false, // one silence reaction per listen
     nextLineId: 1,
@@ -267,6 +268,18 @@ export function createMachine(config = {}) {
       S.lastSpeech = text;
       out({ type: 'say_text', text, keys: lines.map((l) => l.key), lang: S.lang, rate: S.rate });
     }
+  }
+
+  // The audio device stopped for a moment and came back (audio.js rebuilt it; app 'mic_back'):
+  // what she said in that moment is lost. Listening: tell her, then listen on where she was (her
+  // sentence so far is kept). Kalam was talking: its line was cut, so it is said again when it ends.
+  // Think-paused: nothing was being recorded, nothing to say.
+  function onMicBack() {
+    log('mic_back', { state: S.name, q: S.q, t: examT() });
+    if (S.name === SPEAKING) { S.micBack = S.lastSpeech || ''; return; }
+    if (!LISTEN_STATES.has(S.name)) return;
+    if (keyMode() && S.turn && S.turn.paused) return;
+    speak([line('mic_back')], S.name);
   }
 
   // Open the mic for a listening state.
@@ -798,7 +811,14 @@ export function createMachine(config = {}) {
   }
 
   function onTtsDone() {
-    if (S.name === SPEAKING) return enter(S.after);
+    if (S.name === SPEAKING) {
+      const again = S.micBack;
+      S.micBack = null;
+      if (again != null && LISTEN_STATES.has(S.after)) {
+        return speak([line('mic_back_short'), again ? line('repeat', { text: again }) : null], S.after);
+      }
+      return enter(S.after);
+    }
     if (S.name === CALIBRATING && S.waitingFor === 'tts') {
       S.waitingFor = 'calibrate'; // app: run audio.calibrate(3000), then send {type:'calibrated'}
       out({ type: 'render' });
@@ -1372,6 +1392,7 @@ export function createMachine(config = {}) {
       case 'key_nav': onKeyNav(ev); break;
       case 'cmd_key': onCmdKey(ev); break;
       case 'turn_full': onTurnFull(ev); break;
+      case 'mic_back': onMicBack(ev); break;
       default: break;
     }
     if (fx.length && !fx.some((e) => e.type === 'render')) fx.push({ type: 'render' });

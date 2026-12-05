@@ -43,6 +43,9 @@ A phone hotspot is still worth having for anything that does need the network.
   A loud room (a GPU fan, a crowd): use key mode (hold Space to send), never wait for silence.
 - **No sound from Kalam:** the speaker picker in setup step 04; the system volume; a headset unplugged mid-exam
   pauses the exam: plug it back and press Resume.
+- **Kalam said "माइक एक पल के लिए रुक गया था":** the laptop's audio device stopped for a moment and Kalam
+  restarted it by itself (a few seconds); she says her last words again. Often: Bluetooth or a loose USB headset.
+  If it cannot restart, the exam pauses with "माइक नहीं मिल रहा": fix the headset (or pick another mic), Resume.
 
 ## In the exam
 - **A word is wrong in the read-back:** say "<wrong word> नहीं <right word>" ("भाव नहीं भाप"), or "galat"

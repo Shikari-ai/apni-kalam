@@ -264,6 +264,7 @@ function audioObj() {
   });
   audio.on?.('mic', (open) => { micOpen = !!open; renderSoon(); });
   audio.on?.('device', (d) => {   // the chosen mic / speaker was missing: the default is used
+    if (d?.kind === 'audio') return onAudioDevice(d);
     if (!d?.fallback) return;
     const what = d.kind === 'input' ? 'The chosen microphone is not connected: Kalam uses the system default.' : 'The chosen speaker is not available: Kalam’s voice plays on the system default.';
     if (exam) { flashFoot(what); logEvent('device_fallback', { kind: d.kind }); } else renderDevices(what, 'warn');
@@ -430,6 +431,20 @@ function onSilence(ms, info) {
   feed(listening.key
     ? { type: 'silence', ms, heard: !!info?.heard, speechMs: info?.speechMs, quietMs: info?.quietMs }
     : { type: 'silence', ms });
+}
+
+// The audio device died and audio.js rebuilt it (audioDead there). Back: Kalam tells her that what
+// she said in that moment was lost (core 'mic_back'). Not back: audio.js reports 'mic_lost' and the
+// exam pauses below.
+function onAudioDevice(d) {
+  if (d.dead) {
+    console.warn('[kalam] audio device stopped:', d.why);
+    if (exam) logEvent('audio_dead', { why: d.why, t: examSeconds() });
+    return;
+  }
+  if (!d.recovered) return;
+  if (exam) logEvent('audio_recovered', { why: d.why, ms: d.ms, t: examSeconds() });
+  if (machine && exam && !finished) feed({ type: 'mic_back', now: vnow() });
 }
 
 function onAudioError(err) {

@@ -745,6 +745,9 @@ export function createAudio(options = {}) {
   const calibWaiters = [];
   let frame = new Float32Array(FRAME_SAMPLES);
   let fill = 0;
+  let lastFrameAt = 0; // when the mic last delivered audio (0 = none yet since it opened)
+  let watchdog = null; // the dead-device check (see audioDead)
+  let recovering = false;
 
   // ---- key mode: one sentence across speech, silence and think-pauses (createTurnBuffer)
   let turn = null; // the open sentence, or null
@@ -789,6 +792,7 @@ export function createAudio(options = {}) {
 
   // ---- capture
   function onSamples(chunk) {
+    lastFrameAt = now();
     let i = 0;
     while (i < chunk.length) {
       const n = Math.min(FRAME_SAMPLES - fill, chunk.length - i);
@@ -905,6 +909,7 @@ export function createAudio(options = {}) {
       master.gain.value = opts.volume;
       master.connect(ctx.destination);
       if (outputId) applyOutput();
+      watchContext(ctx);
     }
     if (ctx.state === 'suspended') {
       try { await Promise.race([ctx.resume(), sleep(1500)]); } catch { /* reported below */ }
@@ -914,7 +919,7 @@ export function createAudio(options = {}) {
         // Resume on the next click / key press.
         const doc = globalThis.document;
         if (doc) {
-          const resume = () => { ctx.resume().catch(() => {}); lockedReported = false; };
+          const resume = () => { if (ctx) ctx.resume().catch(() => {}); lockedReported = false; };
           doc.addEventListener('pointerdown', resume, { once: true });
           doc.addEventListener('keydown', resume, { once: true });
         }
@@ -962,6 +967,68 @@ export function createAudio(options = {}) {
     micPromise = null;
   }
 
+  // ---- a dead audio device
+  // 5 Dec e2e: Chrome logged "The AudioContext encountered an error from the audio device or the
+  // WebAudio renderer", no audio reached the app after that, and Kalam answered "command not
+  // heard" for 7 minutes while she kept talking. The track never 'ended', so nothing noticed.
+  // Now: the context's error event, a context that closed by itself, or no audio from an open mic
+  // for DEAD_MS (it comes every 32 ms) rebuilds the context and the mic once. Back: 'device'
+  // {kind: 'audio', recovered}; Kalam tells her to say it again. Not back: 'mic_lost' (the exam
+  // pauses: "call the invigilator"). A context that never ran (blocked before a click) has never
+  // delivered audio, so it is not taken for a dead one.
+  const DEAD_MS = 3000;
+  function watchContext(c) {
+    if (!c || typeof c.addEventListener !== 'function') return;
+    c.addEventListener('error', () => { if (c === ctx || (mic && mic.cap === c)) audioDead('context_error'); });
+    c.addEventListener('statechange', () => {
+      if (c.state === 'closed' && (c === ctx || (mic && mic.cap === c))) audioDead('context_closed');
+    });
+  }
+  function startWatchdog() {
+    if (watchdog) return;
+    watchdog = setInterval(() => {
+      if (mic && !recovering && lastFrameAt && now() - lastFrameAt > DEAD_MS) audioDead('no_audio');
+    }, 1000);
+    if (watchdog && watchdog.unref) watchdog.unref();
+  }
+  function stopWatchdog() {
+    clearInterval(watchdog);
+    watchdog = null;
+  }
+  async function waitForAudio(ms) {
+    const t0 = now();
+    while (now() - t0 < ms) {
+      if (lastFrameAt > t0) return true;
+      await sleep(100);
+    }
+    return lastFrameAt > t0;
+  }
+  async function audioDead(why) {
+    if (recovering || !mic) return;
+    recovering = true;
+    const t0 = now();
+    emit('device', { kind: 'audio', dead: true, why });
+    const given = mic.ownStream ? null : mic.stream; // a stream handed to init({stream}) is reused
+    try {
+      dropMic();
+      const old = ctx;
+      ctx = null;
+      master = null;
+      if (old && old.close && old.state !== 'closed') old.close().catch(() => {});
+      lastFrameAt = 0;
+      const live = given && given.getAudioTracks().some((t) => t.readyState === 'live');
+      micPromise = startMic(live ? { stream: given } : {});
+      try { await micPromise; } catch (e) { micPromise = null; throw e; }
+      if (!(await waitForAudio(DEAD_MS))) throw codeError('mic_lost', 'No sound from the microphone after a restart');
+      emit('device', { kind: 'audio', recovered: true, why, ms: Math.round(now() - t0) });
+    } catch (e) {
+      dropMic();
+      emit('error', codeError('mic_lost', 'The audio device stopped (' + why + '): ' + ((e && e.message) || e)));
+    } finally {
+      recovering = false;
+    }
+  }
+
   /** Call from a click handler (e.g. Start): lets audio play without further clicks. */
   async function unlock() {
     const c = await ensureContext();
@@ -988,6 +1055,7 @@ export function createAudio(options = {}) {
 
   async function startMic({ stream } = {}) {
     const c = await ensureContext();
+    lastFrameAt = 0; // the dead-device check starts once this mic has delivered audio
     let s = stream;
     if (!s) {
       const md = globalThis.navigator && globalThis.navigator.mediaDevices;
@@ -1021,6 +1089,7 @@ export function createAudio(options = {}) {
       const rate = track && track.getSettings ? track.getSettings().sampleRate : undefined;
       cap = new c.constructor(rate ? { sampleRate: rate } : {});
       source = cap.createMediaStreamSource(s);
+      watchContext(cap);
     }
 
     let node;
@@ -1059,6 +1128,7 @@ export function createAudio(options = {}) {
       });
     }
     mic = { stream: s, source, node, sink, cap, kind, ownStream: !stream, info };
+    startWatchdog();
     emit('device', { kind: 'input', label: info.label, deviceId: info.deviceId, groupId: info.groupId });
     return info;
   }
@@ -1528,6 +1598,7 @@ export function createAudio(options = {}) {
 
   /** Release the microphone and audio contexts. */
   function close() {
+    stopWatchdog();
     stopTicking();
     stopPlayback();
     vad.disarm();

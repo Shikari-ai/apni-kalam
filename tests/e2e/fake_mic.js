@@ -92,9 +92,11 @@
 
   // ---- tap of the app's output (echo + timing) -----------------------------------
   const taps = new WeakMap();   // app context -> MediaStreamAudioDestinationNode
+  const appCtxs = new Set();    // the app's own contexts (killAppAudio)
   function tapFor(ctx) {
     let t = taps.get(ctx);
     if (t) return t;
+    appCtxs.add(ctx);
     t = ctx.createMediaStreamDestination();
     taps.set(ctx, t);
     try {
@@ -205,6 +207,23 @@
   window.__student = {
     events,
     resume,
+    // The laptop's audio device dies under the app (driver step audio_fault; 5 Dec e2e: Chrome's
+    // "AudioContext encountered an error from the audio device", no sound after it). The app's
+    // own contexts stop ('suspend': no more frames), also fire Chrome's 'error' event ('error'),
+    // or close ('close'). The student's context (her mouth) goes on.
+    killAppAudio: (how = 'suspend') => {
+      // Only the contexts alive now: the app may rebuild during this (the error event is
+      // synchronous here), and its new context must live, as after a real device glitch.
+      const dying = [...appCtxs].filter((c) => c !== sctx && c.state !== 'closed');
+      for (const c of dying) {
+        if (how === 'close') c.close().catch(() => {});
+        else c.suspend().catch(() => {});
+      }
+      if (how === 'error') dying.forEach((c) => c.dispatchEvent(new Event('error')));
+      const n = dying.length;
+      rec('audio_fault', { how, n });
+      return n;
+    },
     preload: async (urls) => { await Promise.all(urls.map(load)); return urls.length; },
     // Speak one clip; resolves at its real end with page-clock times.
     play: async (url, opts = {}) => {

@@ -1227,6 +1227,48 @@ test('Ctrl command while a line waits: info answered, "सही है" still a
   assert.deepEqual(h.s.lines.map((l) => l.text), ['Paudhe hare hote hain']);
 });
 
+// 5 Dec e2e: the audio device died, no sound reached the app, and Kalam said "command not heard" for
+// 7 minutes. audio.js now rebuilds it; when it is back the app sends 'mic_back'.
+test('mic_back: the audio device came back, so Kalam says what was lost and listens on where she was', () => {
+  const h = boot();
+  let fx = h.send({ type: 'mic_back' });
+  assert.deepEqual(keys(fx), ['mic_back']);
+  assert.match(spoken(fx), /माइक एक पल के लिए रुक गया था। जो अभी बोला, वह फिर से बोलिए।/);
+  assert.equal(h.s.name, STATES.LISTENING);
+  assert.deepEqual(listens(fx), ['answer']);
+  assert.equal(h.logs('mic_back').at(-1).state, STATES.LISTENING);
+  // A line waiting for "sahi hai": still waiting, she is asked again (reply mode), nothing lost.
+  h.say('पौधे हरे होते हैं');
+  assert.equal(h.s.name, STATES.CONFIRMING);
+  fx = h.send({ type: 'mic_back' });
+  assert.deepEqual(keys(fx), ['mic_back']);
+  assert.equal(h.s.name, STATES.CONFIRMING);
+  assert.deepEqual(listens(fx), ['reply']);
+  h.say('सही है');
+  assert.deepEqual(h.s.lines.map((l) => l.text), ['पौधे हरे होते हैं']);
+  // Key mode: her sentence so far is kept (the listen appends to it).
+  const k = boot({ turnMode: 'key' });
+  fx = k.send({ type: 'mic_back' });
+  assert.deepEqual(keys(fx), ['mic_back']);
+  assert.ok(k.s.turn);
+  assert.ok(fx.some((e) => e.type === 'listen' && e.keep === true));
+  // Think-paused: nothing was being recorded, so nothing to say.
+  k.send({ type: 'key_tap' });
+  assert.equal(k.s.turn.paused, true);
+  assert.deepEqual(keys(k.send({ type: 'mic_back' })), []);
+  // Kalam was talking: its line was cut, so it is said again when it ends.
+  const s = boot();
+  s.step({ type: 'utterance', text: 'कलम, कितना टाइम बचा', words: words('कलम, कितना टाइम बचा'), clipId: 'x1' });
+  assert.equal(s.s.name, STATES.SPEAKING);
+  const cut = s.s.lastSpeech;
+  assert.deepEqual(s.step({ type: 'mic_back' }).filter((e) => e.type === 'say' || e.type === 'say_text'), []);
+  fx = s.step({ type: 'tts_done' });
+  assert.deepEqual(keys(fx), ['mic_back_short', 'repeat']);
+  assert.ok(spoken(fx).includes(cut));
+  s.step({ type: 'tts_done' });
+  assert.equal(s.s.name, STATES.LISTENING);
+});
+
 test('Ctrl command in key mode: her unsent sentence stays; moving on asks her to send it first', () => {
   const h = boot({ turnMode: 'key' });
   assert.ok(h.s.turn);

@@ -1110,6 +1110,30 @@ class Student:
         self.idle(1500)
         return {"do": "room", "ok": True, "noise": st.get("noise")}
 
+    def step_audio_fault(self, st: dict) -> dict:
+        """The laptop's audio device dies under the app while it listens (fake_mic.js killAppAudio:
+        "suspend" = no more audio, "error" = Chrome's device error event too). Kalam must notice,
+        rebuild its audio and say so ("माइक एक पल के लिए रुक गया था"), never go deaf in silence."""
+        how = st.get("how", "suspend")
+        res = {"do": "audio_fault", "how": how, "ok": False}
+        self.wait_ready(60)
+        if self.done():
+            return res
+        log_from, ev_from = len(self.log), len(self.events)
+        t0 = now_ms()
+        res["contexts"] = self.page.evaluate("(how) => window.__student.killAppAudio(how)", how)
+        e = self.wait_log(log_from, ("mic_back", "paused"), st.get("timeout_s", 20))
+        res["event"] = e["type"] if e else None
+        res["noticed_after_ms"] = (e["_seen"] - t0) if e and e.get("_seen") else None
+        rec = self.new_log(log_from, "audio_recovered")
+        res["recovered"] = (rec[0].get("data") or {}) if rec else None
+        self.wait_ready(30)
+        res["said"] = [x.get("text") for x in self.events[ev_from:] if x["type"] == "app_play" and "माइक" in (x.get("text") or "")]
+        res["ok"] = bool(e and e["type"] == "mic_back" and res["said"])
+        if not res["ok"]:
+            self.notes.append(f"audio fault ({how}): event {res['event']}, said {res['said']}")
+        return res
+
     def step_ctrl(self, st: dict) -> dict:
         """Hold Ctrl, say a command, let go (the user's idea, 2 Dec 2026): a real Control keydown /
         keyup around the clip. Kalam must act on it as a command ("Kalam" optional) and never
@@ -1210,7 +1234,7 @@ class Student:
                 continue
             fn = {"practice": self.step_practice, "answer": self.step_answer, "command": self.step_command,
                   "finish": self.step_command, "ctrl": self.step_ctrl, "wait_warning": self.step_wait, "wait_finish": self.step_wait,
-                  "room": self.step_room}[st["do"]]
+                  "room": self.step_room, "audio_fault": self.step_audio_fault}[st["do"]]
             t0 = time.time()
             r = fn(st)
             r["secs"] = round(time.time() - t0, 1)
