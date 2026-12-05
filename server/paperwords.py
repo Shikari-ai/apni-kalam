@@ -77,8 +77,11 @@ def _subject(word: str, key: str) -> str | None:
     subject word as said ("प्रोटॉन" stays, not the nearest other one, "प्रोटीन"; FLEURS 3 Dec), or a
     plural / longer form of one ("कंप्यूटर्स" stays: only the spelling may change, not the word)."""
     entries = subject_words()
-    if any(dk == key for _, _, dk in entries):
-        return None
+    same = [deva for _, deva, dk in entries if dk == key]
+    if same:
+        # it sounds exactly like a subject word: that word's usual spelling ("केल्सियम" -> "कैल्शियम":
+        # FLEURS real voices, 5 Dec, needed two voice fixes for it), never another subject word
+        return same[0] if same[0] != word else None
     best = _best(word, [deva for _, deva, _ in entries], SUBJECT_MIN, SUBJECT_FULL_MIN)
     if best is None:
         return None

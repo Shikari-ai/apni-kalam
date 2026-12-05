@@ -34,6 +34,11 @@ def test_subject_word_spelling():
     r = pw.fix("Photosynthesis के लिए पौधों को, सनलाइट पानी, और कार्बन, डाइवोक्साइड चाहिए।", Q_PHOTO)
     assert r["swaps"] == [("डाइवोक्साइड", "डाइऑक्साइड", "subject")]
     assert pw.fix("सेल का पावर हाउस माइट्रोकॉन्ड्रिया होता है।")["text"] == "सेल का पावर हाउस माइटोकॉन्ड्रिया होता है।"
+    # the very same sound as a subject word, spelled otherwise: its usual spelling (FLEURS real
+    # voices, 5 Dec: "केल्सियम" took two voice fixes); never another subject word
+    r = pw.fix("केल्सियम और पोटैशियम जैसे तत्वों को धातु माना जाता है।")
+    assert r["swaps"] == [("केल्सियम", "कैल्शियम", "subject")]
+    assert pw.fix("कैल्शियम और प्रोटॉन")["swaps"] == []
 
 
 def test_right_words_are_never_touched():
