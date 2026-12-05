@@ -437,7 +437,8 @@ const setOf = (words) => new Set(words.map(normalize));
 
 // ---------------------------------------------------------------------------
 // Replies to "Sahi hai?" (and to "Hata doon?", "Exam khatam karein?", ...)
-// Exact word match only, never fuzzy. A reject word always wins.
+// Exact word match, never fuzzy towards a yes. A reject word always wins. The one sound-alike:
+// "galat" (isNoWord), and only towards a no, which costs her one more try, never a wrong line.
 // ---------------------------------------------------------------------------
 const ACCEPT = setOf([
   'sahi', 'sahee', 'sahii', 'sahih', 'saheeh', 'sahihai', 'sahihe', 'सही', 'सहि', 'सहीहै',
@@ -467,6 +468,15 @@ const FILLER = setOf([
   'hmm', 'hm', 'um', 'umm', 'uh', 'हम्म',
 ]);
 
+// "गलत" as the ear mishears it in a noisy room: "गलते", "गलते है।", "अगलत है।" (5 Dec e2e d_, 9 times
+// across runs; each left her line waiting and Kalam asked again). Consonants G-L-T in either script
+// (soundSkeleton: vowels dropped, ग/घ = G, त/थ/ट = T). No yes word sounds like it; "गलती" (a
+// mistake) is a no too. Not edit distance: "sahi" is one letter from "nahi".
+function soundsLikeGalat(w) {
+  return soundSkeleton(w) === 'GLT';
+}
+const isNoWord = (w) => REJECT.has(w) || soundsLikeGalat(w);
+
 // 'yes' | 'no' | 'unclear' | 'long'
 export function parseReply(text) {
   // "गलत। गलत।" for a spoken "सही है" in 5 dB crowd noise (e2e d_, 30 Nov, twice): the ear repeating
@@ -476,17 +486,17 @@ export function parseReply(text) {
   const sentences = String(text ?? '').split(/[।॥.!?]+/u).map((s) => tokens(s).join(' ')).filter(Boolean);
   if (sentences.length >= 2 && new Set(sentences).size === 1) {
     const one = tokens(sentences[0]);
-    if (one.some((w) => REJECT.has(w)) && !one.some((w) => ACCEPT.has(w))) return 'unclear';
+    if (one.some(isNoWord) && !one.some((w) => ACCEPT.has(w))) return 'unclear';
   }
   const words = tokens(text);
   if (!words.length) return 'unclear';
-  const no = words.some((w) => REJECT.has(w));
+  const no = words.some(isNoWord);
   const yes = words.some((w) => ACCEPT.has(w));
   const verdict = no ? 'no' : yes ? 'yes' : 'unclear';
   if (words.length <= 3) return verdict;
   // "haan ji sahi hai" or "nahi yeh galat hai": longer, but every word is
   // reply vocabulary, so it is still a reply and not a new sentence.
-  if (words.length <= 6 && words.every((w) => ACCEPT.has(w) || REJECT.has(w) || FILLER.has(w))) return verdict;
+  if (words.length <= 6 && words.every((w) => ACCEPT.has(w) || isNoWord(w) || FILLER.has(w))) return verdict;
   return 'long';
 }
 

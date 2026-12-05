@@ -58,6 +58,11 @@ A phone hotspot is still worth having for anything that does need the network.
   `docker compose up -d`. Other devices open **https://<that address>:8790**, Advanced -> Proceed once, allow the mic.
 - **No microphone on the other device:** it opened http://, not https://. Or the address changed (new Wi-Fi):
   update `APP_HOSTS` and restart; the certificate is made again for the new address.
+- **check.ps1 says "room mode is on but no teacher PIN is set":** on this laptop open Teacher -> Teacher PIN and
+  set one (anyone on the Wi-Fi could otherwise open the papers and every answer book). Or leave room mode: remove
+  the three lines from `.env` and `docker compose up -d`.
+- **start.ps1 says "Port 8790 is not free yet":** Docker still holds the port for a few seconds after a restart; it
+  tries again by itself (6 times). Still failing: `docker compose down`, wait 10 s, run start.ps1 again.
 - **The other device cannot reach the laptop:** both on the same Wi-Fi; Windows Firewall: allow Docker on private
   networks. Venue Wi-Fi often blocks device-to-device traffic: use your own phone hotspot or router.
 

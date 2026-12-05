@@ -6,9 +6,10 @@
 # 1. starts Docker Desktop if it is not running and waits for it,
 # 2. starts the app (GPU compose file when nvidia-smi works, else CPU),
 # 3. waits until the ears are loaded (the Hindi model too, on a GPU),
-# 4. opens http://localhost:8790 in the default browser.
+# 4. opens http://localhost:8790 in the default browser (https://... in room mode, APP_TLS=1).
 # Nothing here needs the internet once the images are built (see FIXIT.md).
-param([switch]$Cpu, [int]$WaitSeconds = 600)
+# -NoBrowser: do everything but open the browser.
+param([switch]$Cpu, [int]$WaitSeconds = 600, [switch]$NoBrowser)
 
 $ErrorActionPreference = 'Stop'
 $root = Resolve-Path (Join-Path $PSScriptRoot '..\..')
@@ -32,20 +33,46 @@ Write-Host 'Docker is running.'
 
 $gpu = $false
 if (-not $Cpu) { try { nvidia-smi -L 2>$null | Out-Null; $gpu = ($LASTEXITCODE -eq 0) } catch { $gpu = $false } }
-if ($gpu) {
-    Write-Host 'GPU found: starting the GPU build.'
-    docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d
-} else {
-    Write-Host 'No GPU (or -Cpu): starting the CPU build.'
-    docker compose up -d
+if ($gpu) { Write-Host 'GPU found: starting the GPU build.'; $files = @('-f', 'docker-compose.yml', '-f', 'docker-compose.gpu.yml') }
+else { Write-Host 'No GPU (or -Cpu): starting the CPU build.'; $files = @() }
+# 5 Dec: right after the app stops (a restart, room mode on or off) Docker can hold port 8790 for a few
+# more seconds, and "up" fails with "ports are not available". Wait and try again.
+$up = $false
+for ($try = 1; $try -le 6 -and -not $up; $try++) {
+    $ErrorActionPreference = 'Continue'
+    $out = (& docker compose @files up -d 2>&1 | ForEach-Object { "$_" }) -join "`n"
+    $code = $LASTEXITCODE
+    $ErrorActionPreference = 'Stop'
+    if ($code -eq 0) { $up = $true; break }
+    if ($out -match 'ports are not available|port is already allocated|address already in use|Only one usage') {
+        Write-Host "Port 8790 is not free yet: trying again in 5 s ($try/6)..."
+        Start-Sleep -Seconds 5
+    } else {
+        Write-Host $out
+        break
+    }
 }
-if ($LASTEXITCODE -ne 0) { Write-Host 'docker compose failed: see tools\finale\FIXIT.md (Compose).'; exit 1 }
+if (-not $up) { Write-Host 'docker compose failed: see tools\finale\FIXIT.md (Compose; port 8790 in use).'; exit 1 }
 
 Write-Host 'Waiting for the ears to load...'
+# Room mode (APP_TLS=1) speaks https on the same port, with this laptop's own certificate.
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    if (-not ('KalamTrustOwnCert' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System.Net;
+using System.Security.Cryptography.X509Certificates;
+public class KalamTrustOwnCert : ICertificatePolicy {
+    public bool CheckValidationResult(ServicePoint sp, X509Certificate cert, WebRequest req, int problem) { return true; }
+}
+'@
+    }
+    [Net.ServicePointManager]::CertificatePolicy = New-Object KalamTrustOwnCert
+$base = 'http://localhost:8790'
 $t0 = Get-Date
 while ($true) {
     try {
-        $h = Invoke-RestMethod -Uri 'http://localhost:8790/api/health' -TimeoutSec 5
+        try { $h = Invoke-RestMethod -Uri "$base/api/health" -TimeoutSec 5 }
+        catch { $base = if ($base -like 'https*') { 'http://localhost:8790' } else { 'https://localhost:8790' }; throw }
         $a = $h.asr
         $ready = $a.ready -and (-not $gpu -or $a.hindi_model -or $a.hindi_error)
         if ($ready) { break }
@@ -54,4 +81,5 @@ while ($true) {
     Start-Sleep -Seconds 3
 }
 Write-Host ("Ready: ears {0} / answers {1} / Hindi {2} on {3}; voice {4}" -f $a.model, $a.answer_model, $a.hindi_model, $a.answer_device, $h.tts.engine)
-Start-Process 'http://localhost:8790'
+if ($base -like 'https*') { Write-Host "Room mode: other devices open https://<this laptop's Wi-Fi address>:8790" }
+if (-not $NoBrowser) { Start-Process $base }

@@ -1135,6 +1135,17 @@ FIX_MAX_CANDIDATES = 60
 FIX_BATCH = 2          # the 1.5B Hindi decoder shares a 4 GB laptop GPU with two other models (8 ran out of memory)
 FIX_ORIG_TOP = 12      # candidates also scored against her original line
 FIX_MIN_P = 0.85       # below this share of the candidates' probability, no change: she says it again
+# Two ears must not disagree. When the app's own ear heard her reply (`said`) name the same wrong
+# word and one right word that sounds different from it, and the scored winner sounds different
+# from that right word, her line is not changed: she says it again. 5 Dec e2e real voices:
+# "वाला नहीं वाले", heard as "वाले" by the app, was changed to "वाल". 97-line bench: wrong changes
+# 22 -> 19, right fixes 31 -> 31. As a head start instead (3.0 log prob for the app's word) it fixed
+# "असभ्य" on real voices but made new wrong changes on the bench (the app's word was right only 8
+# of 15 times there: "किसी" heard "किसे"), so the app's ear may only stop a change.
+FIX_EARS_VETO = os.environ.get("ASR_FIX_EARS_VETO", "1") != "0"
+# A right word the app's ear split ("अंतर परस्थर") stops only a winner that sounds nothing like it:
+# 5 Dec e2e real voices, "अंतपरस्पर" was changed to "सैंट्रोस्फीअर" (bench: one more wrong stopped).
+FIX_SPLIT_FAR = 0.5
 
 
 def _encode(m, speech: np.ndarray):
@@ -1158,7 +1169,45 @@ def _align_logp(m, enc, n_frames: int, start: list, lists: list) -> list[float]:
     return out
 
 
-def score_fix(speech: np.ndarray, lang: str, line: str, orig: np.ndarray | None = None, avoid=()) -> dict:
+def _said_right_word(said: str, line: str, i: int, wrong: str) -> tuple[str, bool]:
+    """(right word, split) in the app's own hearing of her reply, when it names the same wrong word
+    of her line and a right word that sounds different from what it heard as the wrong word ("शेरो
+    नहीं शेरो" tells the two apart not at all). "है", "लिखो" after it do not count. split: the ear
+    heard it as 2-3 words ("अंतर परस्थर"), joined here. It can only stop a change, never make one
+    (score_fix: a single word only if it is a dictionary word). ("", False) when there is none."""
+    from . import lexicon, wordfix
+    sp = wordfix.split_fix(said or "")
+    if sp is None:
+        return "", False
+    after = [t for t in sp[2] if t.strip(".,;:!?।॥") and t.lower() not in wordfix._SKIP_AFTER]
+    if not after or len(after) > 3:
+        return "", False
+    for x, _, y in wordfix.fix_options(said):
+        if wordfix.locate(x, line) != i:
+            continue
+        y = lexicon.norm(y or after[0]) if len(after) == 1 else lexicon.norm("".join(after))
+        x = lexicon.norm(x)
+        if not y or y == wrong or _veto_key(x) == _veto_key(y):
+            return "", False
+        return y, len(after) > 1
+    return "", False
+
+
+def _sounds_far(a: str, b: str) -> bool:
+    """Half the sound key or more differs: "अंतरपरस्थर" vs "सैंट्रोस्फीअर" (far), not vs "अंतरपरस्पर"."""
+    from . import lexicon
+    ka, kb = _veto_key(a), _veto_key(b)
+    return lexicon._char_dist(ka, kb) / max(len(ka), len(kb), 1) > FIX_SPLIT_FAR
+
+
+def _veto_key(w: str) -> str:
+    """wordfix.sound_group with व and ब as one sound: Koyal hears "वाले" as "बाले"."""
+    from . import wordfix
+    return (wordfix.sound_group(w) or w).replace("v", "b")
+
+
+def score_fix(speech: np.ndarray, lang: str, line: str, orig: np.ndarray | None = None, avoid=(),
+              said: str = "") -> dict:
     """"भाव नहीं भाप": fix one word of the line being read back (see wordfix.py).
 
     1. Her correction clip is encoded once (the Hindi model for Hindi, else the answer model) and
@@ -1171,6 +1220,8 @@ def score_fix(speech: np.ndarray, lang: str, line: str, orig: np.ndarray | None 
        ORIGINAL recording of the line (`orig`), when the app sends it: two recordings of the same
        word, and the line's context ("पानी भाप बनकर", not "पानी भाग बनकर"). The two log
        probabilities add up; the best total wins.
+    4. If the app's own hearing of her reply (`said`) names one other right word that sounds
+       different from the winner, no change either (FIX_EARS_VETO): she says it again.
     Returns {text, fix: {i, from, to, p, gap, top, n} | None, fix_reason, fix_ms}."""
     from . import lexicon, wordfix
     t0 = time.perf_counter()
@@ -1259,6 +1310,16 @@ def score_fix(speech: np.ndarray, lang: str, line: str, orig: np.ndarray | None 
         # scored 0.76-0.81, the right ones 0.86-1.0).
         out["fix_guess"] = pick
         return finish("unsure")
+    app_y, split = _said_right_word(said, line, i, wrong) if FIX_EARS_VETO else ("", False)
+    deva = lambda w: any("ऀ" <= ch <= "ॿ" for ch in w)     # Devanagari
+    # one script only: "ownership" and "ओनर्शिप" cannot be told apart by sound_group
+    # one heard word stops it only if it is a dictionary word ("असभ्ये" for "असभ्य" must not, 5 Dec
+    # e2e); a split hearing only a winner that sounds nothing like it
+    if (app_y and deva(app_y) == deva(cands[best]) and _veto_key(app_y) != _veto_key(cands[best])
+            and (_sounds_far(app_y, cands[best]) if split else wordfix._real_word(app_y))):
+        pick["app_heard"] = app_y
+        out["fix_guess"] = pick
+        return finish("ears_disagree")
     out["fix"] = pick
     return finish()
 
@@ -1412,7 +1473,7 @@ def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
                prompt: str | None = None, echo: str | None = None, codes=None,
                math: bool = False, ear: str | None = None, math_prompt: bool = True,
                mprompt: str | None = None, phrases=None, line: str | None = None, orig: bytes | None = None,
-               avoid: str | None = None) -> dict:
+               avoid: str | None = None, said: str | None = None) -> dict:
     """WAV bytes -> the /api/stt response (see docs/CONTRACT.md)."""
     t0 = time.perf_counter()
     if lang not in LANGS:
@@ -1466,7 +1527,8 @@ def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
                 orig_audio = None
         with _run_lock:
             try:
-                r = score_fix(speech, lang, line or "", orig_audio, [w for w in (avoid or "").split(",") if w.strip()])
+                r = score_fix(speech, lang, line or "", orig_audio, [w for w in (avoid or "").split(",") if w.strip()],
+                              said or "")
             except RuntimeError as exc:
                 if not _out_of_memory(exc):
                     raise

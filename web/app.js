@@ -1460,7 +1460,8 @@ async function processWav(wav, mode, clip = null) {
 async function fixWord(wav, text, pending, lang) {
   if (!QUIET) audio?.startTicking?.(WORK_TICK_MS);
   try {
-    const q = new URLSearchParams({ lang, mode: 'fix', line: pending.text || '' });
+    // said: what the app's ear heard her say; if it clearly names another right word, no change (asr.py)
+    const q = new URLSearchParams({ lang, mode: 'fix', line: pending.text || '', said: String(text || '').slice(0, 300) });
     if (exam?.id && !exam.local && pending.clipId) { q.set('session', exam.id); q.set('clip', pending.clipId); }
     // words she already turned down in this line ("भाव नहीं भाग", then "भाग नहीं भाप"): never offered again
     const avoid = (pending.fixes || []).map((f) => String(f.from || '').replace(/^[\p{P}]+|[\p{P}]+$/gu, '')).filter(Boolean);

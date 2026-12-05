@@ -31,6 +31,15 @@ public class KalamTrustOwnCert : ICertificatePolicy {
     try { Invoke-RestMethod -Uri "https://localhost:$port/api/health" -TimeoutSec 5 | Out-Null; $base = "https://localhost:$port" } catch { }
 }
 if ($base -like 'https*') { Ok "room mode: https on port $port (other devices open https://<this laptop's Wi-Fi address>:$port)" }
+# Room mode = other devices can reach the app (https, or Docker publishes the port on every address).
+# Then the teacher PIN is what keeps students out of the papers and other students' answers.
+$published = "$(docker compose port kalam 8790 2>$null)"
+$room = ($base -like 'https*') -or ($published -like '0.0.0.0:*')
+try {
+    $tp = Invoke-RestMethod -Uri "$base/api/teacher" -TimeoutSec 5
+    if ($room -and -not $tp.pin_set) { Bad 'room mode is on but no teacher PIN is set: anyone on this Wi-Fi can open the Teacher page (Teacher -> Teacher PIN; see FIXIT: Room mode)' }
+    elseif ($room) { Ok 'room mode: a teacher PIN is set' }
+} catch { }
 
 try {
     $h = Invoke-RestMethod -Uri "$base/api/health" -TimeoutSec 5

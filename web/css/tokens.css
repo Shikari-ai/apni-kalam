@@ -393,6 +393,8 @@ kbd {
 
 /* The online-demo warning: honest, loud, never hidden. */
 .banner { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 10px var(--s-4); background: var(--bad); color: #FFFCF6; font-weight: 700; font-size: var(--t-14); text-align: center; }
+/* phones: the same words in three short lines, so the exam-code button stays on screen */
+@media (max-width: 640px) { .banner { font-size: 12px; line-height: 1.35; padding: 6px 12px; gap: 8px; } }
 
 /* ---------------------------------------------------------------- 12. tables */
 .table { width: 100%; border-collapse: collapse; font-size: var(--t-14); }

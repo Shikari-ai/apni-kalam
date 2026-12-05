@@ -1582,6 +1582,37 @@ def test_wordfix_one_sound_candidates_when_installed():
     assert F.fix_options("बेतर तीब नहीं, बेतर तीब.")[0] == ("बेतरतीब", "नहीं", "बेतरतीब")
 
 
+# 5 Dec real voices: "वाला नहीं वाले" (the app heard "वाले") was changed to "वाल". The app's own
+# hearing of her reply may stop a change (asr.FIX_EARS_VETO), only when it is clear.
+def test_fix_app_hearing_names_one_real_right_word_for_the_same_spot():
+    from server import lexicon as L
+    from server.asr import _said_right_word, _sounds_far, _veto_key
+    if not L.available():
+        pytest.skip("Hindi word list not installed (python server/fetch_models.py)")
+    said = lambda *a: _said_right_word(*a)[0]
+    line = "ये वाला पौधा असभ्य है"
+    assert _said_right_word("वाला नहीं वाले।", line, 1, "वाला") == ("वाले", False)
+    assert said("वाला नहीं, वाले", line, 1, "वाला") == "वाले"
+    assert said("वाला नहीं वाले।", line, 2, "पौधा") == "", "another word of her line"
+    assert said("वाला नहीं", line, 1, "वाला") == "", "no right word"
+    assert said("वाला नहीं वाला", line, 1, "वाला") == "", "the wrong word itself"
+    assert said("शेरो नहीं शेरो।", "शेयरों की तरह", 0, "शेयरों") == "", "both heard alike: no news"
+    assert said("अशब्द नहीं, असब्ध है।", line.replace("असभ्य", "अशब्द"), 4, "अशब्द") == "", "alike too (asbd)"
+    assert said("बाला नहीं बाली।", line, 1, "वाला") == "बाली"
+    assert said("वाला नहीं, वाले है।", line, 1, "वाला") == "वाले", "है after the word does not count"
+    assert said("बाला नहीं बालिक", line, 1, "वाला") == "बालिक", "found; score_fix asks if it is a word"
+    from server import wordfix as F
+    assert F._real_word("वाले") and not F._real_word("असभ्ये"), "असभ्ये (for असभ्य) must not stop a fix"
+    assert _veto_key("वाले") == _veto_key("बाले") != _veto_key("वाल"), "Koyal hears व as ब"
+    assert said("हाँ सही है", line, 1, "वाला") == "" and said("", line, 1, "वाला") == ""
+    # split hearing (5 Dec e2e: "अंतपरस्पर" became "सैंट्रोस्फीअर"): joined, and it stops only a far-off winner
+    l2 = "इंटरनेट लोगों और अंतपरस्पर संचार"
+    y, split = _said_right_word("अंद परस्पर नहीं, अंतर परस्थर।", l2, 3, "अंतपरस्पर")
+    assert (y, split) == ("अंतरपरस्थर", True)
+    assert _sounds_far(y, "सैंट्रोस्फीअर") and not _sounds_far(y, "अंतरपरस्पर")
+    assert said("वाला नहीं एक दो तीन चार", line, 1, "वाला") == "", "more than 3 words: not one word"
+
+
 def test_paper_keywords_are_cleaned_and_shown():
     from server.papers import clean, clean_keywords
     assert clean_keywords("भाप, आलिंद,  निलय ,भाप\nवाष्पीकरण।") == ["भाप", "आलिंद", "निलय", "वाष्पीकरण"]

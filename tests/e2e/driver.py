@@ -756,8 +756,15 @@ class Student:
         # Noisy room in key mode: she confirms by holding Space (core.js onKeyHold), the one reply
         # the noise cannot garble. "galat" is still spoken. Scenario option "confirm_by": "key".
         if yes and self.key_mode and self.sc.get("confirm_by") == "key":
+            log_from = len(self.log)
             k = self.press(self.hold_press_ms, "hold")
             k["why"] = "yes by key" + (": " + why if why else "")
+            # the app logs the hold as her reply ("heard", via "key"); without this every yes-by-key
+            # hold was reported as a press that did nothing (5 Dec n_noisy_key_confirm: 5 of 5)
+            e = self.wait_log(log_from, ("heard",), TAP_EFFECT_S, pred=lambda x: (x.get("data") or {}).get("via") == "key")
+            k["effect"] = "yes_by_key" if e else None
+            if not e:
+                self.notes.append(f"hold ({k['why']}) was not taken as a yes (state {self.snap.get('state')})")
             return k
         voice = voice or self.voice
         lst = self.phrases["yes" if yes else "no"] if voice == self.voice else PHRASES[voice]["yes" if yes else "no"]

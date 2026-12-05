@@ -119,4 +119,4 @@ body:has(> .kiosk:not([hidden])) { background: var(--k-bg, #000); }
 
 /* the online demo's red banner sits above the kiosk screen: keep home on one screen with it */
 body:has(#banner:not([hidden])) .kiosk { min-height: calc(100vh - 44px); min-height: calc(100dvh - 44px); }
-@media (max-width: 640px) { body:has(#banner:not([hidden])) .kiosk { min-height: calc(100dvh - 84px); } }
+@media (max-width: 640px) { body:has(#banner:not([hidden])) .kiosk { min-height: calc(100dvh - 64px); } }

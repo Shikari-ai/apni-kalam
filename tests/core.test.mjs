@@ -158,6 +158,18 @@ test('parseReply: no in both scripts; a reject word always wins', () => {
   }
 });
 
+// 5 Dec e2e d_ (noisy room): "गलत है" came back "गलते", "गलते है।", "अगलत है।" 9 times across runs,
+// each left her line waiting. A G-L-T word is a no; never fuzzy the other way.
+test('parseReply: "galat" as the ear mishears it in noise is still a no; nothing sounds its way to a yes', () => {
+  for (const s of ['गलते', 'गलते।', 'गलते है।', 'अगलत है।', 'अगलत। नहीं', 'गलती है', 'galati', 'Galti hai', 'गलथ है']) {
+    assert.equal(parseReply(s), 'no', s);
+  }
+  for (const s of ['गोल्ड', 'गले', 'कलत', 'ग्लूटेन', 'गल']) assert.equal(parseReply(s), 'unclear', s);
+  for (const s of ['सही है', 'sahi hai', 'सहि है', 'ठीक है', 'हाँ जी']) assert.equal(parseReply(s), 'yes', s);
+  assert.equal(parseReply('गलते। गलते।'), 'unclear');     // the ear's own prompt echo, as with "गलत। गलत।"
+  assert.equal(parseReply('पौधे गलती से धूप में खाना बनाते हैं'), 'long');
+});
+
 test('parseReply: unclear and long', () => {
   for (const s of ['', '   ', 'hmm', 'kya?', 'ji', 'हम्म', 'Ha ha ha', 'हा हा', 'haha', 'na']) assert.equal(parseReply(s), 'unclear', JSON.stringify(s));
   assert.equal(parseReply('paudhe dhoop se khana banate hain'), 'long');
