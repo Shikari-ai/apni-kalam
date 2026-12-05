@@ -35,7 +35,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import asr, tts
+from . import asr, memtrim, tts
 from .papers import MAX_QUESTIONS, PaperError, Papers
 from .access import Access
 from .store import CLIP_KINDS, SERVER_TYPES, Store
@@ -83,6 +83,7 @@ async def lifespan(_app: FastAPI):
     # Models load in background threads; the setup screen and /api/health work at once.
     tts.start_loading()
     asr.start_loading()
+    memtrim.start()          # freed memory goes back to the laptop (server/memtrim.py)
     yield
 
 

@@ -28,6 +28,8 @@ services:
       APP_PORT: ${APP_PORT:-8790}
       ASR_DEVICE: ${ASR_DEVICE:-auto}               # auto = GPU if usable, else CPU
       ASR_THREADS: ${ASR_THREADS:-8}
+      # Memory: fewer per-thread malloc pools, so freed memory can go back to the laptop (server/memtrim.py)
+      MALLOC_ARENA_MAX: ${MALLOC_ARENA_MAX:-2}
       DATA_DIR: /data
     volumes:
       - kalam-data:/data   # sessions, clips, hash-chained logs, TTS cache
