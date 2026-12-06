@@ -866,6 +866,14 @@ def test_koyal_listens_for_the_papers_words(client, monkeypatch):
                        content=wav_bytes(voice_clip())).json()
     assert heard[-1] == ["भाप", "आलिंद", "फोटोसिंथेसिस", "मानव", "हृदय", "कक्ष"], heard
     assert body["hotwords"] == 6
+    assert client.get("/api/health").json()["asr"]["paper_hotwords"] == "on"
+    # KOYAL_HOTWORDS=0 (FIXIT): the words still reach the ear, which ignores them; the answer and the
+    # health check say none were used
+    monkeypatch.setattr(asr.koyal_ear.koyal_sherpa, "HOTWORDS", False)
+    body = client.post("/api/stt?lang=hi&mode=answer", params={"prompt": hint},
+                       content=wav_bytes(voice_clip())).json()
+    assert "hotwords" not in body, body
+    assert client.get("/api/health").json()["asr"]["paper_hotwords"] == "off"
     monkeypatch.setenv("ASR_PAPER_WORDS", "off")
     client.post("/api/stt?lang=hi&mode=answer", params={"prompt": hint}, content=wav_bytes(voice_clip()))
     assert heard[-1] == []

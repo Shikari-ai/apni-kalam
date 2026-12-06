@@ -69,12 +69,16 @@ public class KalamTrustOwnCert : ICertificatePolicy {
     [Net.ServicePointManager]::CertificatePolicy = New-Object KalamTrustOwnCert
 $base = 'http://localhost:8790'
 $t0 = Get-Date
+$t1 = $null
 while ($true) {
     try {
         try { $h = Invoke-RestMethod -Uri "$base/api/health" -TimeoutSec 5 }
         catch { $base = if ($base -like 'https*') { 'http://localhost:8790' } else { 'https://localhost:8790' }; throw }
         $a = $h.asr
-        $ready = $a.ready -and (-not $gpu -or $a.hindi_model -or $a.hindi_error)
+        # the Hindi ear too: Koyal loads in about 1 s on a CPU, 15-60 s on a GPU. On a CPU go on after 60 s
+        # without one (ASR_HINDI_MODEL=none never loads one).
+        if ($a.ready -and -not $t1) { $t1 = Get-Date }
+        $ready = $a.ready -and ($a.hindi_model -or $a.hindi_error -or (-not $gpu -and ((Get-Date) - $t1).TotalSeconds -gt 60))
         if ($ready) { break }
     } catch { }
     if (((Get-Date) - $t0).TotalSeconds -gt $WaitSeconds) { Write-Host 'The app did not get ready: see tools\finale\FIXIT.md (Not ready).'; exit 1 }

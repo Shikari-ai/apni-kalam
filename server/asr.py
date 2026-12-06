@@ -487,6 +487,9 @@ def status() -> dict:
             # English words of Hinglish answers from the Whisper lane (server/hinglish.py)
             "english_words": langroute.words_setting() if _state.koyal and langroute.enabled() else None,
             "paper_words": "on" if paperwords_on() else "off",
+            # Koyal listens for the paper's words (KOYAL_HOTWORDS; FIXIT turns it off without a rebuild)
+            "paper_hotwords": ("on" if koyal_ear.koyal_sherpa.HOTWORDS and paperwords_on() else "off")
+            if _state.koyal else None,
             "hinglish_model": (_state.lane_name if _state.lane_model is not None else (_state.answer_name or _state.name))
             if _state.koyal and langroute.enabled() else None}
 
@@ -1737,7 +1740,7 @@ def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
                 # the paper's words, for Koyal to listen for (koyal_sherpa.HOTWORDS)
                 hot = paperwords.hotwords(prompt) if paperwords_on() else []
                 segs = [koyal_ear.hear(speech, hotwords=hot)]
-                if hot:
+                if hot and koyal_ear.koyal_sherpa.HOTWORDS:   # KOYAL_HOTWORDS=0: none were used
                     out["hotwords"] = len(hot)
             else:
                 segs = run(vocab if maths_decode else (prompt or vocab), BEAM[mode], main_model)

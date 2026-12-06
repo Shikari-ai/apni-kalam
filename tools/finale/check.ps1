@@ -46,11 +46,16 @@ try {
     if ($h.asr.ready) { Ok ("app answers; ears: {0}, answers: {1}, Hindi: {2}, device: {3}" -f $h.asr.model, $h.asr.answer_model, $h.asr.hindi_model, $h.asr.answer_device) }
     else { Bad 'app answers but the ears are not ready (still loading? wait a minute)' }
     if ($h.tts.ready) { Ok ("voice: {0}" -f $h.tts.engine) } else { Bad 'Kalam''s voice is not ready' }
-    if ($h.asr.answer_device -eq 'cuda' -and -not $h.asr.hindi_model) { Bad 'GPU build without the Hindi model (Hindi answers less accurate)' }
     # 4 Dec: on the CPU Hindi answers (Koyal) come back in about 1 s, English and maths in about 7 s
     if ($h.asr.answer_device -ne 'cuda') { Bad 'answers run on the CPU: Hindi is fine (about 1 s), English and maths answers wait about 7 s (see FIXIT: CPU)' }
     if ($h.asr.hindi_model -and $h.asr.hindi_model -notlike 'koyal*') { Bad ("Hindi ear is {0}, not Koyal (Koyal files missing? see FIXIT: Koyal)" -f $h.asr.hindi_model) }
-    elseif ($h.asr.hindi_model) { Ok ("Hindi ear: {0}; English words in Hindi answers: {1}; paper words: {2}" -f $h.asr.hindi_model, $h.asr.english_words, $h.asr.paper_words) }
+    elseif ($h.asr.hindi_model) {
+        $hot = if ($h.asr.paper_hotwords) { "; listens for the paper's words: {0}" -f $h.asr.paper_hotwords } else { '' }
+        Ok ("Hindi ear: {0}; English words in Hindi answers: {1}; paper words: {2}{3}" -f $h.asr.hindi_model, $h.asr.english_words, $h.asr.paper_words, $hot)
+    }
+    # no Hindi ear: say why (failed, or still loading right after a start)
+    elseif ($h.asr.hindi_error) { Bad ("no Hindi ear ({0}): Hindi answers are slower and less accurate (see FIXIT: Koyal)" -f $h.asr.hindi_error) }
+    else { Bad 'the Hindi ear is still loading: wait 30 s, then run check.ps1 again' }
 } catch { Bad "the app does not answer on $base (run tools\finale\start.ps1)" }
 
 # One real answer, end to end: Kalam's own Hindi voice says a line, the ear writes it down.

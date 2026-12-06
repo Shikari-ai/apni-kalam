@@ -39,10 +39,15 @@ A phone hotspot is still worth having for anything that does need the network.
   still about 1 s (Koyal); English and maths answers wait about 7 s, so demo in Hindi.
 - **Slow: "a test answer took N s":** something else is using the GPU. Close renders (Blender, ffmpeg), OBS,
   games and the Shorts pipeline; the app needs about 2 GB of the 4 GB card. Then run check.ps1 again.
-- **Koyal: "Hindi ear is ..., not Koyal":** Koyal's files are not in `models\koyal-hi-120m-onnx`. Copy the folder
-  from the backup (or unzip `koyal-hi-120m-onnx.zip` from the Desktop into `models\`), or rebuild with internet
-  so the build downloads it from Cloudflare R2 (`KOYAL_ZIP_URL`). Without Koyal, Hindi answers
-  fall back to Whisper: slower and less accurate, but the exam still works.
+- **Koyal: "Hindi ear is ..., not Koyal" / "no Hindi ear":** the image was built without Koyal's files
+  (`models\koyal-hi-120m-onnx`). The models are copied into the image when it is built, so put the files back
+  and **rebuild** (no internet needed). From the repo folder:
+  `Expand-Archive "$env:USERPROFILE\Desktop\koyal-hi-120m-onnx.zip" -DestinationPath models -Force`
+  (this makes `models\koyal-hi-120m-onnx\`; Windows "Extract All" would nest it one folder too deep), then
+  `docker compose -f docker-compose.yml -f docker-compose.gpu.yml build`, then start.ps1. The Desktop zip is the
+  official one (checked 6 Dec: same size and SHA-256 as `server/fetch_models.py` expects). With internet, a
+  rebuild also downloads it from Cloudflare R2 (`KOYAL_ZIP_URL`). Without Koyal, Hindi answers fall back to
+  Whisper: slower and less accurate, but the exam still works.
 
 ## Microphone and sound
 - **Chrome/Edge asks for the mic:** Allow. Blocked earlier: click the lock icon in the address bar,
