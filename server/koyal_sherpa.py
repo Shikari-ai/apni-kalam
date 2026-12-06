@@ -40,9 +40,17 @@ FILES = {
 # What onnxruntime's CUDA provider (CUDA 12 build) loads, checked before asking for it.
 CUDA_DLLS = ("cudart64_12.dll", "cublasLt64_12.dll", "cublas64_12.dll", "cufft64_11.dll", "cudnn64_9.dll")
 HIGH_FREQ = 8000.0          # NeMo's mel filterbank top edge (sample_rate / 2)
-# Optional CUDA EP options next to the model (written by tools/export_koyal_onnx.py):
-# arena_extend_strategy=kSameAsRequested keeps the arena from doubling on every new length.
+# Optional CUDA EP options next to the model (written by tools/export_koyal_onnx.py, part of the
+# checked model zip): gpu_mem_limit caps the arena at 1.5 GB. CUDA_ARENA (KOYAL_CUDA_ARENA) overrides
+# its arena_extend_strategy=kSameAsRequested (6 Dec 2026): with a region of exactly each request,
+# every new answer length left regions too small for the next long one, and the pool hit its cap
+# about once in 140 answers (8 of 1106 in the app's log; a fresh recognizer, ~2 s more for her).
+# kNextPowerOfTwo regions, warmed once at 1.5 times the longest piece (koyal_ear.warm_cuda), serve
+# every piece she sends. Measured on slices of real speech, 2-20 s, GPU fp32: 7 of 1000 decodes met
+# the cap the old way, 1 of 4000 now; the slowest decode 1.30 s -> 0.22-0.8 s; the same text for
+# all 1000 compared. The cuDNN search (cudnn_conv_algo_search) made no difference.
 CUDA_CONFIG = "cuda.config"
+CUDA_ARENA = os.environ.get("KOYAL_CUDA_ARENA", "kNextPowerOfTwo").strip()
 # sherpa's fbank (kaldi-native-fbank, snip_edges=False) centres frame t on sample t*160 + 80;
 # NeMo's STFT (center=True) centres it on t*160. Leading the audio with 80 zero samples puts
 # the frames where NeMo puts them and gives NeMo's frame count (len // 160 + 1). Measured on
@@ -326,6 +334,28 @@ def bpe_vocab(d: Path | None = None) -> Path:
     return out
 
 
+def cuda_config(d: Path | None = None) -> Path:
+    """The model's cuda.config with arena_extend_strategy set to CUDA_ARENA, as a file for sherpa-onnx.
+    Written once to the temp folder (the model folder may be read-only, and the zip's file is checked
+    by its SHA-256); the model's own file when CUDA_ARENA is empty."""
+    src = (d or model_dir()) / CUDA_CONFIG
+    if not CUDA_ARENA:
+        return src.resolve()
+    opts = {}
+    for line in src.read_text("utf-8").splitlines():
+        k, eq, v = line.strip().partition("=")
+        if eq and k:
+            opts[k.strip()] = v.strip()
+    opts["arena_extend_strategy"] = CUDA_ARENA
+    text = "".join(f"{k}={v}\n" for k, v in opts.items())
+    out = Path(tempfile.gettempdir()) / f"kalam-koyal-{hashlib.sha1(text.encode()).hexdigest()[:12]}.cuda.config"
+    if not out.is_file():
+        tmp = out.with_name(f"{out.name}.{os.getpid()}.tmp")
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, out)
+    return out
+
+
 _HOT_WORD = re.compile(r"^[ऀ-ॣॱ-ॿ]+$")     # Devanagari letters and signs, no dandas or digits
 
 
@@ -357,7 +387,7 @@ def open_recognizer(provider: str, precision: str, threads: int, d: Path | None 
     enc, dec, join = FILES[precision]
     if provider == "cuda" and (d / CUDA_CONFIG).is_file():
         # sherpa-onnx reads "cuda:<file>" (key=value lines) and forwards them to the CUDA EP.
-        provider = f"cuda:{(d / CUDA_CONFIG).resolve().as_posix()}"
+        provider = f"cuda:{cuda_config(d).as_posix()}"
     model_config = so.OfflineModelConfig(
         transducer=so.OfflineTransducerModelConfig(
             encoder_filename=str(d / enc), decoder_filename=str(d / dec), joiner_filename=str(d / join)),
@@ -463,7 +493,8 @@ def decode(rec, speech: np.ndarray, hotwords: str = "") -> Heard:
         return out
 
 
-def warm(rec) -> None:
-    """First decode allocates; pay it at load time (and fail there, not mid-exam)."""
-    t = np.arange(SAMPLE_RATE, dtype=np.float32) / SAMPLE_RATE
+def warm(rec, seconds: float = 1.0) -> None:
+    """First decode allocates; pay it at load time (and fail there, not mid-exam). A quiet 220 Hz
+    tone of `seconds` (koyal_ear.warm_cuda also warms at the longest piece)."""
+    t = np.arange(int(seconds * SAMPLE_RATE), dtype=np.float32) / SAMPLE_RATE
     decode(rec, 0.01 * np.sin(2 * np.pi * 220 * t))

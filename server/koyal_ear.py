@@ -55,10 +55,19 @@ TAIL_FADE_S = 0.03
 # words in order: each piece is a length Koyal decodes well, and its GPU pool (cuda.config) stays far
 # below the cap. Measured through the app on the GPU (joined FLEURS answers with the paper's key words):
 # a 99 s answer waits 1.3 s, a 68 s one 1.0 s (with ASR_HINGLISH_WORDS_MAX_S); a 36 s one 0.45 s.
-# 0 = one piece.
+# Why 20 s: on 24 long answers (25-100 s, 28 min of FLEURS speech, GPU) words wrong were 8.9% with
+# 15 s pieces, 8.0% with 20 s and 25 s, 7.9% with 30 s; 20 s keeps the most room in the GPU pool
+# (a 30 s piece needs about 1.2 GB of its 1.5 GB). 0 = one piece.
 PIECE_MAX_S = float(os.environ.get("KOYAL_PIECE_MAX_S", "20"))
 PIECE_MIN_S = 8.0
 QUIET_WIN_S = 0.2
+# A time limit on the worker's answer (6 Dec 2026). A game sharing the 4 GB GPU once held answers for
+# minutes (CUDA waits for the busy card) and nothing gave up: the page waited at least 90 s. Now a
+# worker that has not answered in KOYAL_WORKER_WAIT_S + 0.25 s per second of her speech is stopped,
+# and a worker on the CPU hears this answer and the rest (Hindi on the CPU: about 1 s). On the GPU
+# an answer takes 0.3-1.5 s, a fresh recognizer after the memory cap about 2 s more. 0 = no limit.
+WORKER_WAIT_S = float(os.environ.get("KOYAL_WORKER_WAIT_S", "10"))
+WORKER_WAIT_PER_S = 0.25
 _backend: str | None = None
 _device = "cpu"
 _precision: str | None = None
@@ -106,43 +115,85 @@ def _start_worker(prefer_cuda: bool) -> str:
     return _device
 
 
-def _hear_worker(speech: np.ndarray, hotwords: str = "") -> str:
-    """One answer through the worker. If it died, one fresh worker tries; then the CPU, here."""
+def worker_wait_s(seconds: float) -> float:
+    """How long hear() waits for the worker's answer to `seconds` of speech (0 = for ever)."""
+    return WORKER_WAIT_S + WORKER_WAIT_PER_S * seconds if WORKER_WAIT_S > 0 else 0.0
+
+
+def _ask_worker(proc, msg: bytes, limit: float) -> bytes:
+    """Send one request to the worker and read its answer. The read runs in a helper thread so the
+    wait has a limit: TimeoutError when no answer came in `limit` seconds (the caller stops the
+    worker, which ends the helper's read)."""
     import struct
 
+    box: dict = {}
+
+    def talk() -> None:
+        try:
+            proc.stdin.write(msg)
+            proc.stdin.flush()
+            head = proc.stdout.read(4)
+            if len(head) < 4:
+                raise EOFError("the Koyal worker ended")
+            box["body"] = proc.stdout.read(struct.unpack("<I", head)[0])
+        except BaseException as exc:  # handed to the caller below
+            box["exc"] = exc
+
+    t = threading.Thread(target=talk, name="koyal-worker-io", daemon=True)
+    t.start()
+    t.join(limit if limit > 0 else None)
+    if t.is_alive():
+        raise TimeoutError(f"no answer in {limit:.0f} s")
+    if "exc" in box:
+        raise box["exc"]
+    return box["body"]
+
+
+def _stop_worker() -> None:
     global _worker
+    proc, _worker = _worker, None
+    try:
+        proc.kill()
+        proc.wait(timeout=5)
+    except Exception:
+        pass
+
+
+def _hear_worker(speech: np.ndarray, hotwords: str = "") -> str:
+    """One answer through the worker. If it died, one fresh worker tries; if it gave no answer in
+    worker_wait_s, a worker on the CPU hears it (and every later answer); then the CPU, here."""
+    import struct
+
     data = np.ascontiguousarray(speech, dtype="<f4").tobytes()
     hot = hotwords.encode("utf-8")
+    msg = struct.pack("<I", len(data)) + data + struct.pack("<I", len(hot)) + hot
+    secs = len(speech) / 16000
     for attempt in range(2):
         try:
             with _worker_lock:
-                _worker.stdin.write(struct.pack("<I", len(data)) + data + struct.pack("<I", len(hot)) + hot)
-                _worker.stdin.flush()
-                head = _worker.stdout.read(4)
-                if len(head) < 4:
-                    raise EOFError("the Koyal worker ended")
-                n = struct.unpack("<I", head)[0]
-                body = _worker.stdout.read(n)
-                if body[:1] == b"{":                  # {"text", "words"} (koyal_worker.py)
-                    d = json.loads(body.decode("utf-8"))
-                    out = koyal_sherpa.Heard(d.get("text", ""))
-                    out.words = d.get("words") or []
-                    return out
-                return body.decode("utf-8")
+                body = _ask_worker(_worker, msg, worker_wait_s(secs))
+            if body[:1] == b"{":                      # {"text", "words"} (koyal_worker.py)
+                d = json.loads(body.decode("utf-8"))
+                out = koyal_sherpa.Heard(d.get("text", ""))
+                out.words = d.get("words") or []
+                return out
+            return body.decode("utf-8")
+        except TimeoutError as exc:
+            log.warning("Koyal worker on the %s: %s for a %.1f s recording%s", _device, exc, secs,
+                        "; a worker on the CPU takes over" if attempt == 0 else "")
+            _stop_worker()
+            on_cuda = False
         except (OSError, EOFError, ValueError) as exc:
             log.warning("Koyal worker failed (%s)%s", exc, "; starting a fresh one" if attempt == 0 else "")
+            _stop_worker()
+            on_cuda = _device == "cuda"
+        if attempt == 0:
             try:
-                _worker.kill()
-            except Exception:
-                pass
-            _worker = None
-            if attempt == 0:
-                try:
-                    _start_worker(_device == "cuda")
-                    continue
-                except Exception as exc2:
-                    log.warning("Koyal worker could not restart (%s)", exc2)
-            break
+                _start_worker(on_cuda)
+                continue
+            except Exception as exc2:
+                log.warning("Koyal worker could not restart (%s)", exc2)
+        break
     log.warning("Koyal: the worker is gone; Koyal runs here on the CPU")
     _load_sherpa(False)
     return _hear_sherpa(speech, hotwords)
@@ -215,7 +266,7 @@ def _load_sherpa(prefer_cuda: bool) -> str:
                 rec = koyal_sherpa.open_recognizer("cuda", prec, n)
                 if not koyal_sherpa.cuda_provider_loaded():
                     raise RuntimeError("onnxruntime CUDA provider did not load")
-                koyal_sherpa.warm(rec)
+                warm_cuda(rec)
                 _rec, _backend, _device, _precision = rec, "sherpa", "cuda", prec
                 return _device
             except Exception as exc:
@@ -254,7 +305,8 @@ def _rebuild_cuda() -> None:
     onnxruntime keeps GPU memory for every answer length it has seen: on the 4 GB laptop GPU the
     pool grew to 3.9 GB over 60 FLEURS clips, while one decode of a 31 s clip needs 1.2 GB in all
     (2 Dec). cuda.config caps the pool (gpu_mem_limit); when an answer hits the cap, the old
-    recognizer is dropped (its pool is freed) and a new one loads in ~2 s."""
+    recognizer is dropped (its pool is freed) and a new one loads in ~2 s. With the pool grown in
+    powers of two and warmed long (warm_cuda, 6 Dec) that is about 1 answer in 4000."""
     global _rec
     import gc
 
@@ -262,8 +314,20 @@ def _rebuild_cuda() -> None:
     _rec = None
     gc.collect()
     rec = koyal_sherpa.open_recognizer("cuda", prec, threads())
-    koyal_sherpa.warm(rec)
+    warm_cuda(rec)
     _rec = rec
+
+
+def warm_cuda(rec) -> None:
+    """The usual first decode, then one half again as long as the longest piece (PIECE_MAX_S, or
+    20 s; at most WARM_MAX_S): the GPU pool takes its regions at that size once, and every piece
+    she sends fits in them (koyal_sherpa.CUDA_ARENA). Warmed at the longest piece itself, about
+    1 decode in 1000 still met the cap (9 in 9000); at 1.5 times it, none in 4000 (6 Dec)."""
+    koyal_sherpa.warm(rec)
+    koyal_sherpa.warm(rec, min(WARM_MAX_S, 1.5 * (PIECE_MAX_S if PIECE_MAX_S > 0 else 20.0)) + TAIL_PAD_S)
+
+
+WARM_MAX_S = 30.0     # a 31 s decode needs 1.2 GB of the 1.5 GB pool (2 Dec)
 
 
 def _hear_sherpa(speech: np.ndarray, hotwords: str = "") -> str:

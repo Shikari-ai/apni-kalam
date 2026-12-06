@@ -511,8 +511,10 @@ async function speakBrowser(text, lang, rate, item) {
  */
 export async function serverTranscribe(wav, o = {}) {
   const { lang = 'hi', mode = 'answer', prompt = '', onWait, signal, maxWaitMs = 180000, backoffMs = 1000 } = o;
-  // A key-mode sentence can be minutes long (think-pauses, several parts): allow 3 s per second of audio.
-  const timeoutMs = o.timeoutMs ?? Math.max(90000, wavDuration(wav) * 3000);
+  // A key-mode sentence can be minutes long (think-pauses, several parts): allow 3 s per second of audio,
+  // at least 45 s. The server answers well within that even when the GPU stalls (koyal_ear.WORKER_WAIT_S:
+  // the Hindi ear moves to the CPU); 20 students on one laptop waited 3 s at the slowest 10%.
+  const timeoutMs = o.timeoutMs ?? Math.max(45000, wavDuration(wav) * 3000);
   const qs = new URLSearchParams({ lang, mode });
   if (prompt) qs.set('prompt', prompt);
   if (o.math) qs.set('math', '1');            // a maths paper (server: turbo + maths vocabulary)

@@ -85,6 +85,33 @@ def test_merge_wanted(monkeypatch):
     assert not langroute.merge_wanted(route, lane_on_gpu=True)
 
 
+def test_no_check_when_koyal_is_sure_of_its_english_words(monkeypatch):
+    """Koyal at least ASR_HINGLISH_WORDS_SURE sure of every word that is not plain Hindi: the lane
+    could only write a word Koyal had right in English letters ("लाइफ" -> "life"), so it is not
+    asked, unless the word sounds like the paper's English term."""
+    monkeypatch.setenv("ASR_LANG_ROUTER", "english")
+    monkeypatch.setenv("ASR_HINGLISH_WORDS", "auto")
+    route = {"lane": "koyal", "why": "hindi", "eng": 1}
+    assert langroute.merge_wanted({**route, "odd_p": 0.39}, True)          # "फ़ोटोसिंथिस" (garbled)
+    assert langroute.merge_wanted({**route, "odd_p": 0.957}, True)         # "स्पीड ... टाइम"
+    assert not langroute.merge_wanted({**route, "odd_p": 0.991}, True)     # "लाइफ"
+    assert langroute.merge_wanted({**route, "odd_p": 0.991}, True, paper_word=True)
+    assert langroute.merge_wanted({**route, "odd_p": None}, True)          # no confidences: as before
+    monkeypatch.setenv("ASR_HINGLISH_WORDS_SURE", "0")                     # 0 = always ask
+    assert langroute.merge_wanted({**route, "odd_p": 0.999}, True)
+
+
+def test_english_confidence_reads_koyals_words():
+    words = [{"w": "स्पीड", "p": 0.96}, {"w": "इज़", "p": 0.99}, {"w": "पानी", "p": 0.4},
+             {"w": "टाइम।", "p": 0.91}, {"w": "3", "p": 0.2}]
+    eng_p, odd_p = langroute.english_confidence(words)
+    assert eng_p == 0.91 and odd_p <= 0.91                      # Hindi "पानी" and digits do not count
+    assert langroute.english_confidence(words, hint="टाइम कितना है")[0] == 0.96   # the paper's own word
+    assert langroute.english_confidence([{"w": "पानी", "p": 0.5}]) == (None, None) or \
+        langroute.english_confidence([{"w": "पानी", "p": 0.5}])[0] is None
+    assert langroute.english_confidence([]) == (None, None)
+
+
 def test_paper_word_triggers_the_lane():
     q = "Photosynthesis के लिए पौधों को किन चीज़ों की ज़रूरत होती है?"
     assert H.paper_word_heard("फ़ोटोसिनथेसिस के लिए, पौधों को सिर्फ़ पानी चाहिए।", q)

@@ -480,6 +480,8 @@ def status() -> dict:
             "answer_error": _state.answer_error,
             "hindi_model": _state.hindi_name if (_state.hindi_model is not None or _state.koyal) else None,
             "hindi_error": _state.hindi_error,
+            # Koyal's device: "cpu" on a GPU laptop after a stalled GPU (koyal_ear.WORKER_WAIT_S)
+            "hindi_device": koyal_ear.device() if _state.koyal else None,
             # the language router on Hindi papers (server/langroute.py): Koyal or, when Koyal is not
             # installed, the Whisper model that hears Hindi answers
             "lang_router": langroute.mode() if _state.model is not None else None,
@@ -1803,6 +1805,8 @@ def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
                 # from the Whisper lane where they sound alike (server/hinglish.py; Koyal wrote
                 # "फ़ोटोसिंथिस ... डाइगोक्साइड", b_hinglish_galat 2 Dec). Never for a possible
                 # command: "कलम, ..." must reach the app exactly as Koyal heard it.
+                if use_koyal:
+                    route["eng_p"], route["odd_p"] = langroute.english_confidence(segs[0].get("words") or [], prompt)
                 lane = _state.lane_model or big or _state.model
                 lane_gpu = lane is not None and (
                     (lane is _state.lane_model and _state.lane_model is not None) or

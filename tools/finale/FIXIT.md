@@ -41,6 +41,10 @@ A phone hotspot is still worth having for anything that does need the network.
   still about 1 s (Koyal); English and maths answers wait about 7 s, so demo in Hindi.
 - **Slow: "a test answer took N s":** something else is using the GPU. Close renders (Blender, ffmpeg), OBS,
   games and the Shorts pipeline; the app needs about 2 GB of the 4 GB card. Then run check.ps1 again.
+- **GPU stalled: "the Hindi ear moved to the CPU":** an answer waited too long on the GPU (a game or render on
+  it), so Koyal moved to the CPU by itself. That answer came back about 15 s late, every later one in about
+  1 s: the exam goes on, nothing to do mid-exam. Between exams: close the other GPU program, `docker compose
+  down`, start.ps1. Drilled 6 Dec with the GPU ear frozen: about 17 s for that answer, then 2 s.
 - **Koyal: "Hindi ear is ..., not Koyal" / "no Hindi ear":** the image was built without Koyal's files
   (`models\koyal-hi-120m-onnx`). The models are copied into the image when it is built, so put the files back
   and **rebuild** (no internet needed). From the repo folder:

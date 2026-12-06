@@ -52,6 +52,8 @@ try {
     elseif ($h.asr.hindi_model) {
         $hot = if ($h.asr.paper_hotwords) { "; listens for the paper's words: {0}" -f $h.asr.paper_hotwords } else { '' }
         Ok ("Hindi ear: {0}; English words in Hindi answers: {1}; paper words: {2}{3}" -f $h.asr.hindi_model, $h.asr.english_words, $h.asr.paper_words, $hot)
+        # the GPU stalled once (a game on it?) and the Hindi ear moved to the CPU for this run
+        if ($h.asr.answer_device -eq 'cuda' -and $h.asr.hindi_device -eq 'cpu') { Bad 'the Hindi ear moved to the CPU after the GPU stalled (another program on the GPU?): Hindi still about 1 s. Close that program, then docker compose down and start.ps1 (see FIXIT: GPU stalled)' }
     }
     # no Hindi ear: say why (failed, or still loading right after a start)
     elseif ($h.asr.hindi_error) { Bad ("no Hindi ear ({0}): Hindi answers are slower and less accurate (see FIXIT: Koyal)" -f $h.asr.hindi_error) }

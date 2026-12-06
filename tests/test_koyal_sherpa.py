@@ -92,7 +92,7 @@ def test_cuda_failure_falls_back_to_cpu(monkeypatch, tmp_path):
     monkeypatch.setattr(koyal_sherpa, "importable", lambda: True)
     monkeypatch.setattr(koyal_sherpa, "prepare_cuda", lambda: None)
     monkeypatch.setattr(koyal_sherpa, "cuda_provider_loaded", lambda: True)
-    monkeypatch.setattr(koyal_sherpa, "warm", lambda rec: None)
+    monkeypatch.setattr(koyal_sherpa, "warm", lambda rec, seconds=1.0: None)
     opened = []
 
     def fake_open(provider, prec, n, d=None):
@@ -114,7 +114,7 @@ def test_cuda_path_and_precision_override(monkeypatch, tmp_path):
     monkeypatch.setattr(koyal_sherpa, "importable", lambda: True)
     monkeypatch.setattr(koyal_sherpa, "prepare_cuda", lambda: None)
     monkeypatch.setattr(koyal_sherpa, "cuda_provider_loaded", lambda: True)
-    monkeypatch.setattr(koyal_sherpa, "warm", lambda rec: None)
+    monkeypatch.setattr(koyal_sherpa, "warm", lambda rec, seconds=1.0: None)
     monkeypatch.setattr(koyal_sherpa, "open_recognizer", lambda provider, prec, n, d=None: (provider, prec))
     assert koyal_ear.load(prefer_cuda=True) == "cuda"
     assert koyal_ear.precision() == "int8"
@@ -125,7 +125,7 @@ def test_no_cuda_dlls_means_cpu(monkeypatch, tmp_path):
     monkeypatch.setitem(sys.modules, "sherpa_onnx", type(sys)("sherpa_onnx"))
     monkeypatch.setattr(koyal_sherpa, "importable", lambda: True)
     monkeypatch.setattr(koyal_sherpa, "prepare_cuda", lambda: "cudnn64_9.dll not found")
-    monkeypatch.setattr(koyal_sherpa, "warm", lambda rec: None)
+    monkeypatch.setattr(koyal_sherpa, "warm", lambda rec, seconds=1.0: None)
     monkeypatch.setattr(koyal_sherpa, "open_recognizer", lambda provider, prec, n, d=None: (provider, prec))
     assert koyal_ear.load(prefer_cuda=True) == "cpu"
     assert koyal_ear._rec == ("cpu", "int8")
@@ -251,7 +251,7 @@ def _gpu_setup(monkeypatch, tmp_path, broken):
         return f"{provider}-{prec}"
 
     monkeypatch.setattr(koyal_sherpa, "open_recognizer", open_recognizer)
-    monkeypatch.setattr(koyal_sherpa, "warm", lambda rec: None)
+    monkeypatch.setattr(koyal_sherpa, "warm", lambda rec, seconds=1.0: None)
 
     def decode(rec, speech, hotwords=""):
         if broken(rec):
@@ -416,6 +416,88 @@ def test_worker_reply_carries_the_words(monkeypatch):
     n = struct.unpack("<I", raw[:4])[0]
     hl = struct.unpack("<I", raw[4 + n:8 + n])[0]
     assert raw[8 + n:8 + n + hl].decode("utf-8") == "भाप/हृदय" and len(raw) == 8 + n + hl
+
+
+def test_a_worker_that_never_answers_gives_way_to_one_on_the_cpu(monkeypatch):
+    """A worker that gives no answer in worker_wait_s (a game holding the GPU) is stopped, and a
+    worker on the CPU hears this answer at once: she never waits minutes."""
+    import io
+    import json
+    import struct
+    import threading
+    import time
+
+    class Stuck:                                   # reads her audio, never answers, until stopped
+        def __init__(self):
+            self.stopped, self.stdin, self.pid = threading.Event(), io.BytesIO(), 1
+            stopped = self.stopped
+            self.stdout = type("Out", (), {"read": lambda _, n: b"" if stopped.wait(30) else b""})()
+
+        def kill(self):
+            self.stopped.set()
+
+        def wait(self, timeout=None):
+            return 0
+
+    body = json.dumps({"text": "पानी", "words": []}, ensure_ascii=False).encode("utf-8")
+
+    class Answers:
+        def __init__(self):
+            self.stdin, self.stdout = io.BytesIO(), io.BytesIO(struct.pack("<I", len(body)) + body)
+
+    stuck, started = Stuck(), []
+
+    def start(prefer_cuda):
+        started.append(prefer_cuda)
+        monkeypatch.setattr(koyal_ear, "_worker", Answers())
+        monkeypatch.setattr(koyal_ear, "_device", "cpu")
+        return "cpu"
+
+    monkeypatch.setattr(koyal_ear, "_worker_lock", threading.Lock())
+    monkeypatch.setattr(koyal_ear, "_worker", stuck)
+    monkeypatch.setattr(koyal_ear, "_device", "cuda")
+    monkeypatch.setattr(koyal_ear, "_start_worker", start)
+    monkeypatch.setattr(koyal_ear, "WORKER_WAIT_S", 0.3)
+    t0 = time.monotonic()
+    out = koyal_ear.hear(np.zeros(32000, np.float32))
+    assert out["text"] == "पानी" and started == [False] and stuck.stopped.is_set()
+    assert time.monotonic() - t0 < 3 and koyal_ear.device() == "cpu"
+    # the limit grows with her speech: a 5-minute answer may take longer than a sentence
+    assert koyal_ear.worker_wait_s(300) == pytest.approx(0.3 + 75)
+    monkeypatch.setattr(koyal_ear, "WORKER_WAIT_S", 0.0)
+    assert koyal_ear.worker_wait_s(300) == 0.0                 # 0 = no limit
+
+
+def test_cuda_config_keeps_the_cap_and_sets_the_pool_growth(monkeypatch, tmp_path):
+    """The zip's cuda.config (checked by its SHA-256) is never edited: sherpa gets a copy in the temp
+    folder with KOYAL_CUDA_ARENA's growth and the zip's memory cap; empty = the zip's own file."""
+    (tmp_path / "cuda.config").write_text("arena_extend_strategy=kSameAsRequested\ngpu_mem_limit=1610612736\n")
+    monkeypatch.setattr(koyal_sherpa.tempfile, "gettempdir", lambda: str(tmp_path / "t"))
+    (tmp_path / "t").mkdir()
+    monkeypatch.setattr(koyal_sherpa, "CUDA_ARENA", "kNextPowerOfTwo")
+    p = koyal_sherpa.cuda_config(tmp_path)
+    assert p.parent == tmp_path / "t"
+    assert p.read_text().splitlines() == ["arena_extend_strategy=kNextPowerOfTwo", "gpu_mem_limit=1610612736"]
+    assert koyal_sherpa.cuda_config(tmp_path) == p                       # written once
+    assert "kSameAsRequested" in (tmp_path / "cuda.config").read_text()   # the zip's file untouched
+    monkeypatch.setattr(koyal_sherpa, "CUDA_ARENA", "")
+    assert koyal_sherpa.cuda_config(tmp_path) == (tmp_path / "cuda.config").resolve()
+
+
+def test_gpu_warm_up_is_half_again_the_longest_piece(monkeypatch):
+    seen = []
+    monkeypatch.setattr(koyal_sherpa, "warm", lambda rec, seconds=1.0: seen.append(round(seconds, 2)))
+    monkeypatch.setattr(koyal_ear, "PIECE_MAX_S", 20.0)
+    koyal_ear.warm_cuda(object())
+    assert seen == [1.0, 30.0 + koyal_ear.TAIL_PAD_S]
+    seen.clear()
+    monkeypatch.setattr(koyal_ear, "PIECE_MAX_S", 12.0)
+    koyal_ear.warm_cuda(object())
+    assert seen == [1.0, 18.0 + koyal_ear.TAIL_PAD_S]
+    seen.clear()
+    monkeypatch.setattr(koyal_ear, "PIECE_MAX_S", 40.0)                  # never past WARM_MAX_S
+    koyal_ear.warm_cuda(object())
+    assert seen == [1.0, koyal_ear.WARM_MAX_S + koyal_ear.TAIL_PAD_S]
 
 
 def test_hotwords_vocab_file_and_text(monkeypatch, tmp_path):

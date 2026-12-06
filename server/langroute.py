@@ -132,16 +132,35 @@ def words_max_s() -> float:
         return 20.0
 
 
+def words_sure() -> float:
+    """ASR_HINGLISH_WORDS_SURE (default 0.97): when Koyal is at least this sure of every word that is
+    not plain Hindi (route['odd_p'], english_confidence), the Whisper lane is not asked. Measured
+    6 Dec on 1047 answers through the app (exam-style Hinglish, the audio series, FLEURS, real
+    interviews): the check ran on 340 and changed 37; at 0.97 it runs on 259, and the 4 changes it
+    no longer makes only wrote a word Koyal had right (p 0.99+) in English letters (ब्लू -> Blue,
+    लाइफ -> life). Words wrong unchanged on every set; at 0.95 it would drop "speed ... time" from
+    an exam answer. (A narrower search for the lane, beam 1, was 23% quicker but lost
+    "photosynthesis ... dioxide" and "impairment": the beam stays 5.) 0 = always ask."""
+    try:
+        return float(os.environ.get("ASR_HINGLISH_WORDS_SURE", "0.97"))
+    except ValueError:
+        return 0.97
+
+
 def merge_wanted(route: dict, lane_on_gpu: bool, paper_word: bool = False, seconds: float = 0.0) -> bool:
     """Should the Whisper lane lend its English words to this answer that stays on Koyal?
     Only when Koyal's text has an English-looking word (route['eng'], text_signal), or a word
     that sounds like an English word of the paper (paper_word: hinglish.paper_word_heard).
     Not for every unknown word: on real pure-Hindi speech (FLEURS) that doubled the extra decodes
-    (27 -> 61 of 100 answers) and changed nothing. Not for an answer longer than words_max_s()."""
+    (27 -> 61 of 100 answers) and changed nothing. Not for an answer longer than words_max_s(),
+    nor when Koyal is sure of every such word (words_sure), unless it sounds like the paper's."""
     s = words_setting()
     if s == "off" or (s == "auto" and not lane_on_gpu) or not enabled():
         return False
     if 0 < words_max_s() < seconds:
+        return False
+    sure, odd_p = words_sure(), route.get("odd_p")
+    if not paper_word and 0 < sure <= 1 and odd_p is not None and odd_p >= sure:
         return False
     return route.get("lane") == "koyal" and route.get("why") not in ("empty", "may_be_command") \
         and (int(route.get("eng") or 0) >= 1 or paper_word)
@@ -248,6 +267,27 @@ def text_signal(text: str, hint: str | None = None) -> dict:
             "share": round(len(oov) / n, 3) if n else 0.0,
             "eng_share": round(len(eng) / n, 3) if n else 0.0, "dict": lexicon.available(),
             "unknown": oov[:12], "english": eng[:12]}
+
+
+def english_confidence(words: list[dict], hint: str | None = None) -> tuple[float | None, float | None]:
+    """Koyal's lowest word confidence (p) among its English-looking words, counted as text_signal
+    counts them (a word of the hint is the paper's own term), and among all its words that are not
+    plain Hindi (English-looking, or unknown to the Hindi dictionary). None where there is no such
+    word, or no confidences."""
+    hint_words = set(_words(hint)) if hint else set()
+    eng_p = odd_p = None
+    for d in words or ():
+        p = d.get("p")
+        w = lexicon.norm(str(d.get("w") or ""))
+        if p is None or not w or w.isdigit() or w in hint_words:
+            continue
+        eng = w in EN_FUNCTION or (len(w) >= 2 and (bool(_LATIN.search(w)) or english_looking(w)))
+        odd = eng or (len(w) >= 2 and lexicon.available() and not lexicon.known(w))
+        if eng:
+            eng_p = p if eng_p is None else min(eng_p, p)
+        if odd:
+            odd_p = p if odd_p is None else min(odd_p, p)
+    return eng_p, odd_p
 
 
 def decide(sig: dict, lid: dict | None = None, how: str | None = None, ear: str = "koyal") -> dict:

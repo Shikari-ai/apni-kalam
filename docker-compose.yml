@@ -20,7 +20,10 @@ services:
       ASR_LANG_ROUTER: ${ASR_LANG_ROUTER:-english}  # Hindi -> Koyal, English sentences -> turbo (server/langroute.py)
       ASR_HINGLISH_WORDS: ${ASR_HINGLISH_WORDS:-auto}  # English words in Hindi answers from turbo, on a GPU (server/hinglish.py)
       ASR_HINGLISH_WORDS_MAX_S: ${ASR_HINGLISH_WORDS_MAX_S:-20}  # ...for answers up to 20 s (server/langroute.py); 0 = any length
+      ASR_HINGLISH_WORDS_SURE: ${ASR_HINGLISH_WORDS_SURE:-0.97}  # Koyal this sure of its odd words: no English-words check; 0 = always
       KOYAL_PIECE_MAX_S: ${KOYAL_PIECE_MAX_S:-20}  # longer recordings are heard in pieces cut at her pauses (server/koyal_ear.py); 0 = one piece
+      KOYAL_WORKER_WAIT_S: ${KOYAL_WORKER_WAIT_S:-10}  # a Koyal worker with no answer after this + 0.25 s per second of speech (a stalled GPU) gives way to one on the CPU; 0 = no limit
+      KOYAL_CUDA_ARENA: ${KOYAL_CUDA_ARENA:-kNextPowerOfTwo}  # Koyal's GPU memory pool grows in powers of two (kSameAsRequested = the old way)
       ASR_PAPER_WORDS: ${ASR_PAPER_WORDS:-on}  # Hindi answers: the paper's / subject spelling of a same-sounding word (server/paperwords.py)
       KOYAL_HOTWORDS: ${KOYAL_HOTWORDS:-0}  # 1 = Koyal's beam search listens for the paper's words (server/koyal_sherpa.py); 0 = greedy
       KOYAL_HOTWORDS_SCORE: ${KOYAL_HOTWORDS_SCORE:-1.0}
