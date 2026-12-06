@@ -70,6 +70,12 @@ def test_merge_wanted(monkeypatch):
     assert not langroute.merge_wanted({**route, "eng": 0}, True)         # no English-looking word
     assert not langroute.merge_wanted({**route, "why": "may_be_command"}, True)
     assert not langroute.merge_wanted({**route, "lane": "whisper"}, True)
+    # a long answer keeps Koyal's spelling: the lane's decode grows with it (11 s for 99 s)
+    assert langroute.merge_wanted(route, True, seconds=19.5)
+    assert not langroute.merge_wanted(route, True, seconds=28.4)
+    monkeypatch.setenv("ASR_HINGLISH_WORDS_MAX_S", "0")                  # 0 = no limit
+    assert langroute.merge_wanted(route, True, seconds=98.8)
+    monkeypatch.delenv("ASR_HINGLISH_WORDS_MAX_S")
     monkeypatch.setenv("ASR_HINGLISH_WORDS", "on")
     assert langroute.merge_wanted(route, lane_on_gpu=False)
     monkeypatch.setenv("ASR_HINGLISH_WORDS", "off")

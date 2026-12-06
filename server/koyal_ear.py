@@ -49,6 +49,16 @@ CUDA_FAILS_MAX = 3
 # those before Koyal hears them.
 TAIL_PAD_S = float(os.environ.get("KOYAL_TAIL_PAD_S", "0.3"))
 TAIL_FADE_S = 0.03
+# Long answers in pieces (6 Dec 2026). In key mode one send holds everything she said since her last
+# send, up to 5 minutes (web/audio.js TURN_MAX_MS). Koyal hears a recording longer than PIECE_MAX_S in
+# pieces cut at the quietest 0.2 s between PIECE_MIN_S and PIECE_MAX_S into each piece, and joins the
+# words in order: each piece is a length Koyal decodes well, and its GPU pool (cuda.config) stays far
+# below the cap. Measured through the app on the GPU (joined FLEURS answers with the paper's key words):
+# a 99 s answer waits 1.3 s, a 68 s one 1.0 s (with ASR_HINGLISH_WORDS_MAX_S); a 36 s one 0.45 s.
+# 0 = one piece.
+PIECE_MAX_S = float(os.environ.get("KOYAL_PIECE_MAX_S", "20"))
+PIECE_MIN_S = 8.0
+QUIET_WIN_S = 0.2
 _backend: str | None = None
 _device = "cpu"
 _precision: str | None = None
@@ -340,6 +350,53 @@ def _reserve_early() -> None:
 _reserve_early()
 
 
+def pieces(x: np.ndarray, sr: int = 16000, max_s: float | None = None,
+           min_s: float = PIECE_MIN_S) -> list[tuple[int, int]]:
+    """[(start, end)] sample ranges that cover x in order, none longer than max_s (PIECE_MAX_S): each
+    cut is at the middle of the quietest QUIET_WIN_S between min_s and max_s after the piece's start,
+    a pause between her words."""
+    max_s = PIECE_MAX_S if max_s is None else max_s
+    n = len(x)
+    if max_s <= 0 or n <= int(max_s * sr):
+        return [(0, n)]
+    hop = sr // 100                                    # 10 ms frames
+    frames = n // hop
+    energy = np.square(x[:frames * hop].reshape(frames, hop).astype(np.float64)).mean(axis=1)
+    win = max(1, int(round(QUIET_WIN_S * 100)))
+    quiet = np.convolve(energy, np.ones(win) / win, mode="same")
+    out, start = [], 0
+    while n - start > int(max_s * sr):
+        lo = (start + int(min_s * sr)) // hop
+        hi = min(frames, (start + int(max_s * sr)) // hop)
+        cut = (lo + int(np.argmin(quiet[lo:hi]))) * hop + hop // 2
+        out.append((start, cut))
+        start = cut
+    out.append((start, n))
+    return out
+
+
+def _tail_padded(x: np.ndarray) -> np.ndarray:
+    """Her speech, its last 30 ms faded out, then TAIL_PAD_S of silence (see TAIL_PAD_S)."""
+    if TAIL_PAD_S <= 0:
+        return x
+    x = np.array(x, dtype=np.float32)
+    n = min(len(x), int(TAIL_FADE_S * 16000))
+    if n:
+        x[len(x) - n:] *= 0.5 * (1 + np.cos(np.linspace(0, np.pi, n, dtype=np.float32)))
+    return np.concatenate([x, np.zeros(int(TAIL_PAD_S * 16000), np.float32)])
+
+
+def _hear_one(speech: np.ndarray, hot: str) -> str:
+    """One recording (or one piece of one) through whichever Koyal is loaded."""
+    if _worker is not None:
+        return _hear_worker(speech, hot)
+    if _rec is not None:
+        return _hear_sherpa(speech, hot)
+    if _model is not None:
+        return _hear_nemo(speech)
+    raise RuntimeError("koyal is not loaded")
+
+
 def hear(speech: np.ndarray, hotwords=None) -> dict:
     """16 kHz mono float audio -> one segment dict, the shape asr.transcribe already uses.
     `hotwords` = words of the paper for the sherpa search to listen for (koyal_sherpa.HOTWORDS);
@@ -349,30 +406,41 @@ def hear(speech: np.ndarray, hotwords=None) -> dict:
     timing guards and the unsure marks read Koyal's words like Whisper's; with NeMo there are no
     word times, and the timing guards keep a segment they cannot time. Koyal writes nothing on
     silence in published checks, and the quiet-clip check has already run.
+
+    A recording longer than PIECE_MAX_S is heard in pieces (pieces()); the words come back in order,
+    their times counted from the start of the whole recording.
     """
-    if TAIL_PAD_S > 0:
-        x = np.array(speech, dtype=np.float32).reshape(-1)
-        n = min(len(x), int(TAIL_FADE_S * 16000))
-        if n:
-            x[len(x) - n:] *= 0.5 * (1 + np.cos(np.linspace(0, np.pi, n, dtype=np.float32)))
-        speech = np.concatenate([x, np.zeros(int(TAIL_PAD_S * 16000), np.float32)])
+    x = np.asarray(speech, dtype=np.float32).reshape(-1)
+    hot = koyal_sherpa.hotword_text(hotwords) if koyal_sherpa.HOTWORDS else ""
     # One Koyal answer at a time, including its recovery (a fresh GPU recognizer, the CPU fallback,
     # a fresh worker): asr.transcribe no longer holds its Whisper lock around Koyal (4 Dec).
-    hot = koyal_sherpa.hotword_text(hotwords) if koyal_sherpa.HOTWORDS else ""
     with _hear_lock:
         if _worker is not None:
-            text = _hear_worker(speech, hot)
-        elif _rec is not None:
-            text = _hear_sherpa(speech, hot)
-        elif _model is not None:
-            text = _hear_nemo(speech)
+            # the worker process (server/koyal_worker.py) runs this same hear(): it cuts the pieces
+            heard = [(0, _hear_worker(_tail_padded(x), hot))]
         else:
-            raise RuntimeError("koyal is not loaded")
+            heard = [(a, _hear_one(_tail_padded(x[a:b]), hot)) for a, b in pieces(x)]
     # sherpa-onnx: each word's confidence and times (koyal_sherpa.words_of), so the unsure marks
     # and the timing guard work on Koyal too (4 Dec); the tail pad is after her speech, so the
     # times are hers. NeMo: text only.
-    words = list(getattr(text, "words", None) or [])
-    text = str(text)
+    if len(heard) == 1:
+        words = list(getattr(heard[0][1], "words", None) or [])
+        text = str(heard[0][1])
+    else:
+        texts, words, timed = [], [], True
+        for a, t in heard:
+            s = str(t).strip()
+            if not s:
+                continue
+            texts.append(s)
+            w = list(getattr(t, "words", None) or [])
+            timed = timed and bool(w)
+            off = a / 16000
+            words += [{**d, "start": round(d["start"] + off, 2), "end": round(d["end"] + off, 2)} for d in w]
+        text = " ".join(texts)
+        if not timed or [d["w"] for d in words] != text.split():
+            words = []
+        log.info("Koyal: a %.1f s answer in %d pieces", len(x) / 16000, len(heard))
     return {
         "text": text,
         "no_speech_prob": 0.0,

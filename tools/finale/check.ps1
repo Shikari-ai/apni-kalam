@@ -82,9 +82,23 @@ try {
 } catch { Bad 'the test answer failed (is the app up? is the voice ready?)' }
 
 # Other programs on the GPU: renders, recorders and games slow the ear or run it out of memory (4 GB)
-$heavy = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^(blender|obs64|obs32|ffmpeg|Resolve|cs2|GTA5|FiveM.*|FortniteClient.*|steam)$' }
+$heavy = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^(blender|obs64|obs32|ffmpeg.*|Resolve|cs2|GTA5|FiveM.*|FortniteClient.*|RobloxPlayer.*|steam)$' }
 if ($heavy) { Bad ("heavy programs running: {0} (close them before the demo)" -f (($heavy.ProcessName | Sort-Object -Unique) -join ', ')) }
 else { Ok 'no renders, recorders or games running' }
+# Any other program that is using the GPU right now, by Windows' own GPU counters (any name: a game that
+# shares the 4 GB card can stall the ears for minutes, measured 6 Dec). The app itself runs inside WSL.
+try {
+    $own = '^(Idle|System|dwm|explorer|vmmem.*|com\.docker.*|wsl.*|Docker Desktop|csrss|powershell|pwsh)$'
+    $gpuUse = (Get-Counter '\GPU Engine(*)\Utilization Percentage' -ErrorAction Stop).CounterSamples |
+        Where-Object { $_.InstanceName -match '^pid_(\d+)_' } |
+        Group-Object { [int]($_.InstanceName -replace '^pid_(\d+)_.*', '$1') } |
+        ForEach-Object { [pscustomobject]@{ Id = [int]$_.Name; Pct = ($_.Group | Measure-Object CookedValue -Sum).Sum } } |
+        Where-Object { $_.Pct -ge 5 } |
+        ForEach-Object { $p = Get-Process -Id $_.Id -ErrorAction SilentlyContinue
+            if ($p -and $p.ProcessName -notmatch $own) { '{0} {1:N0}%' -f $p.ProcessName, $_.Pct } }
+    if ($gpuUse) { Bad ("other programs are using the GPU: {0} (close them: they share its 4 GB with Kalam's ears)" -f ($gpuUse -join ', ')) }
+    else { Ok 'no other program is using the GPU' }
+} catch { }
 
 try {
     $t = (nvidia-smi --query-gpu=temperature.gpu,memory.used,memory.total --format=csv,noheader 2>$null)

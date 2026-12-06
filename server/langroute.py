@@ -121,14 +121,27 @@ def words_setting() -> str:
     return "on" if v in ("on", "1", "true", "yes", "whisper", "always") else "auto"
 
 
-def merge_wanted(route: dict, lane_on_gpu: bool, paper_word: bool = False) -> bool:
+def words_max_s() -> float:
+    """ASR_HINGLISH_WORDS_MAX_S (default 20): the longest answer the Whisper lane lends its English
+    words to. Its decode grows with the answer (on the GPU 1.3-1.5 s for 15-21 s, 3 s for 28 s, 11 s
+    for 99 s of FLEURS answers, 6 Dec); a longer answer keeps Koyal's spelling, as on a CPU,
+    and the paper's words are still respelled (server/paperwords.py). 0 = no limit."""
+    try:
+        return float(os.environ.get("ASR_HINGLISH_WORDS_MAX_S", "20"))
+    except ValueError:
+        return 20.0
+
+
+def merge_wanted(route: dict, lane_on_gpu: bool, paper_word: bool = False, seconds: float = 0.0) -> bool:
     """Should the Whisper lane lend its English words to this answer that stays on Koyal?
     Only when Koyal's text has an English-looking word (route['eng'], text_signal), or a word
     that sounds like an English word of the paper (paper_word: hinglish.paper_word_heard).
     Not for every unknown word: on real pure-Hindi speech (FLEURS) that doubled the extra decodes
-    (27 -> 61 of 100 answers) and changed nothing."""
+    (27 -> 61 of 100 answers) and changed nothing. Not for an answer longer than words_max_s()."""
     s = words_setting()
     if s == "off" or (s == "auto" and not lane_on_gpu) or not enabled():
+        return False
+    if 0 < words_max_s() < seconds:
         return False
     return route.get("lane") == "koyal" and route.get("why") not in ("empty", "may_be_command") \
         and (int(route.get("eng") or 0) >= 1 or paper_word)

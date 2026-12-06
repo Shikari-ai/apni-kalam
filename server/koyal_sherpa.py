@@ -56,12 +56,12 @@ _lock = threading.Lock()
 # The paper's words as hotwords (6 Dec 2026). The app sends the teacher's key words and the question
 # with every answer (web/app.js questionHint); server/paperwords.hotwords picks the words worth
 # listening for, and Koyal's search gets a bonus on paths that spell them (sherpa-onnx context graph,
-# modified_beam_search; the bonus is taken back when the path leaves the word). KOYAL_HOTWORDS=0 turns
-# it off (greedy search, as before). Measured on the 418 FLEURS hi test clips (real voices) through the
-# whole app on the GPU, with a paper of 12 key words plus a question: her key words on the paper 201
-# sentences word for word (6.8% words wrong), against 143 (9.4%) with no paper. Score 1.0: a stronger
-# bonus (1.5) gained little more.
-HOTWORDS = os.environ.get("KOYAL_HOTWORDS", "1").strip().lower() not in ("0", "no", "off", "false")
+# modified_beam_search; the bonus is taken back when the path leaves the word). Opt-in with
+# KOYAL_HOTWORDS=1. Greedy search is the default: on the 259 real interview clips of blind and
+# low-vision women (eval/real_interviews.py, GPU, 6 Dec) greedy came closer to YouTube's captions,
+# 22.2% words different against 23.9%, and it keeps every sentence whole. The paper still shapes the
+# answer without hotwords: paperwords.fix writes the paper's spelling of a word she said.
+HOTWORDS = os.environ.get("KOYAL_HOTWORDS", "0").strip().lower() in ("1", "yes", "on", "true")
 HOTWORDS_SCORE = float(os.environ.get("KOYAL_HOTWORDS_SCORE", "1.0"))
 HOTWORDS_PATHS = 4
 

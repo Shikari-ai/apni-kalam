@@ -162,6 +162,59 @@ def test_hear_shape_with_sherpa(monkeypatch):
     assert koyal_ear.loaded()
 
 
+def _talk_with_pauses(seconds, pause_every=3.7, pause=0.4, sr=16000):
+    """Noise as speech, with silent pauses every `pause_every` s: -> (audio, [(pause start, end)])."""
+    rng = np.random.default_rng(7)
+    x = (0.3 * rng.standard_normal(int(seconds * sr))).astype(np.float32)
+    gaps, t = [], pause_every
+    while t + pause < seconds:
+        a, b = int(t * sr), int((t + pause) * sr)
+        x[a:b] = 0.0
+        gaps.append((a, b))
+        t += pause_every + pause
+    return x, gaps
+
+
+def test_long_answers_are_cut_in_her_pauses():
+    x, gaps = _talk_with_pauses(95.0)
+    spans = koyal_ear.pieces(x)
+    assert spans[0][0] == 0 and spans[-1][1] == len(x)
+    assert all(a == b for (_, a), (b, _) in zip(spans, spans[1:]))          # no gap, no overlap
+    assert all(b - a <= 20 * 16000 for a, b in spans) and len(spans) >= 5
+    for _, cut in spans[:-1]:
+        assert any(a <= cut < b for a, b in gaps), cut / 16000              # every cut in a pause
+    assert koyal_ear.pieces(x[:20 * 16000]) == [(0, 20 * 16000)]            # up to 20 s: one piece
+    assert koyal_ear.pieces(x, max_s=0) == [(0, len(x))]                    # KOYAL_PIECE_MAX_S=0
+
+
+def test_hear_joins_the_pieces_in_order(monkeypatch):
+    calls = []
+
+    def fake_decode(rec, speech, hotwords=""):
+        i = len(calls)
+        calls.append((len(speech), hotwords))
+        out = koyal_sherpa.Heard(f"शब्द{i} अंत{i}।")
+        out.words = [{"w": f"शब्द{i}", "p": 0.9, "start": 0.5, "end": 0.9},
+                     {"w": f"अंत{i}।", "p": 0.8, "start": 1.0, "end": 1.4}]
+        return out
+
+    monkeypatch.setattr(koyal_ear, "_rec", object())
+    monkeypatch.setattr(koyal_ear, "_worker", None)
+    monkeypatch.setattr(koyal_sherpa, "decode", fake_decode)
+    monkeypatch.setattr(koyal_sherpa, "HOTWORDS", True)
+    x, _ = _talk_with_pauses(45.0)
+    spans = koyal_ear.pieces(x)
+    out = koyal_ear.hear(x, hotwords=["भाप"])
+    assert len(calls) == len(spans) >= 3
+    assert all(h == "भाप" for _, h in calls)                                 # every piece hears the paper
+    assert all(n == (b - a) + int(koyal_ear.TAIL_PAD_S * 16000) for (n, _), (a, b) in zip(calls, spans))
+    assert out["text"] == " ".join(f"शब्द{i} अंत{i}।" for i in range(len(spans)))
+    assert [w["w"] for w in out["words"]] == out["text"].split()
+    starts = [w["start"] for w in out["words"][::2]]
+    assert starts == [round(a / 16000 + 0.5, 2) for a, _ in spans]            # times in the whole recording
+    assert out["n_tokens"] == 2 * len(spans)
+
+
 def test_nemo_alignment_frame_count():
     """80 leading zeros centre sherpa's frames on NeMo's; the frame count stays NeMo's."""
     for n in (1, 159, 160, 161, 16000, 23999, 48123):
@@ -346,7 +399,16 @@ def test_worker_reply_carries_the_words(monkeypatch):
     monkeypatch.setattr(koyal_ear, "_worker", Fake("पानी".encode("utf-8")))
     out = koyal_ear.hear(np.zeros(16000, np.float32))
     assert out["text"] == "पानी" and out["words"] == []
-    # the paper's words go along with the samples (koyal_worker.py reads them after the audio)
+    # a long recording goes to the worker whole, in one message: the worker cuts the pieces
+    fake = Fake(body)
+    monkeypatch.setattr(koyal_ear, "_worker", fake)
+    koyal_ear.hear(_talk_with_pauses(45.0)[0])
+    raw = fake.stdin.getvalue()
+    n = struct.unpack("<I", raw[:4])[0]
+    assert n == 4 * int((45.0 + koyal_ear.TAIL_PAD_S) * 16000) and len(raw) == 8 + n
+    # the paper's words go along with the samples (koyal_worker.py reads them after the audio),
+    # with KOYAL_HOTWORDS=1 (opt-in)
+    monkeypatch.setattr(koyal_sherpa, "HOTWORDS", True)
     fake = Fake(body)
     monkeypatch.setattr(koyal_ear, "_worker", fake)
     koyal_ear.hear(np.zeros(1600, np.float32), hotwords=["भाप", "steam", "हृदय"])

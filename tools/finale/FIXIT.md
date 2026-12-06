@@ -30,9 +30,11 @@ A phone hotspot is still worth having for anything that does need the network.
 - **She said galat after a word fix:** only that change is taken back ("... हटाया, फिर से ... लिखा");
   a second galat asks for the whole line. A word Kalam cannot fix never costs her the line: from the
   second try Kalam says "यह शब्द मैं आवाज़ से ठीक नहीं कर पा रहा" and she says सही है (keep it) or गलत.
-- **Hindi answers show a paper word she did not say:** Koyal listens for the paper's key words and question
-  words (paper hotwords). To turn that off: add `KOYAL_HOTWORDS=0` to `.env`, then `docker compose down` and
-  start again (no rebuild).
+- **Settings in `.env` (no rebuild):** add the line, `docker compose down`, start.ps1. check.ps1 then shows
+  them ("listens for the paper's words: off" is the default: greedy decoding, `KOYAL_HOTWORDS=0`).
+- **A long answer (one-key mode sends everything since her last send, up to 5 min):** Koyal hears it in
+  pieces of up to 20 s cut at her pauses (`KOYAL_PIECE_MAX_S`); a 99 s answer comes back in about 1.3 s
+  on the GPU. Nothing to do.
 - **GPU hot (over 83 C):** lift the laptop for airflow, close other GPU programs, let it cool.
 - **CPU: "answers run on the CPU":** the GPU build did not start or found no GPU. `docker compose down`, then
   `start.ps1` (not `-Cpu`). On a laptop without an NVIDIA GPU the CPU build is all there is: Hindi answers are

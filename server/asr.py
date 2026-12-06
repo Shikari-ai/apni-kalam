@@ -1808,7 +1808,8 @@ def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
                     (lane is _state.lane_model and _state.lane_model is not None) or
                     (lane is big and _state.answer_device == "cuda"))
                 if use_koyal and langroute.merge_wanted(
-                        route, lane_gpu, paper_word=hinglish.paper_word_heard(segs[0]["text"], prompt)) and \
+                        route, lane_gpu, paper_word=hinglish.paper_word_heard(segs[0]["text"], prompt),
+                        seconds=len(speech) / SAMPLE_RATE) and \
                         not koyal_may_be_command(segs[0]["text"]):
                     t_m = time.perf_counter()
                     if route.get("lang") == "hi" and route.get("lane_text") and wsegs:

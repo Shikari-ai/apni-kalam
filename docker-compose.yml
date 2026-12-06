@@ -19,8 +19,10 @@ services:
       KOYAL_BACKEND: ${KOYAL_BACKEND:-auto}
       ASR_LANG_ROUTER: ${ASR_LANG_ROUTER:-english}  # Hindi -> Koyal, English sentences -> turbo (server/langroute.py)
       ASR_HINGLISH_WORDS: ${ASR_HINGLISH_WORDS:-auto}  # English words in Hindi answers from turbo, on a GPU (server/hinglish.py)
+      ASR_HINGLISH_WORDS_MAX_S: ${ASR_HINGLISH_WORDS_MAX_S:-20}  # ...for answers up to 20 s (server/langroute.py); 0 = any length
+      KOYAL_PIECE_MAX_S: ${KOYAL_PIECE_MAX_S:-20}  # longer recordings are heard in pieces cut at her pauses (server/koyal_ear.py); 0 = one piece
       ASR_PAPER_WORDS: ${ASR_PAPER_WORDS:-on}  # Hindi answers: the paper's / subject spelling of a same-sounding word (server/paperwords.py)
-      KOYAL_HOTWORDS: ${KOYAL_HOTWORDS:-1}  # Koyal listens for the paper's words (server/koyal_sherpa.py); 0 = greedy, as before
+      KOYAL_HOTWORDS: ${KOYAL_HOTWORDS:-0}  # 1 = Koyal's beam search listens for the paper's words (server/koyal_sherpa.py); 0 = greedy
       KOYAL_HOTWORDS_SCORE: ${KOYAL_HOTWORDS_SCORE:-1.0}
       KALAM_TEACHER_PIN: ${KALAM_TEACHER_PIN:-}      # optional fixed teacher PIN (else set on the Teacher page)
       # Room mode: other devices need HTTPS for the microphone. APP_TLS=1 makes this laptop's own
