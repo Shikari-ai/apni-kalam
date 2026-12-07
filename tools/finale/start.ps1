@@ -17,14 +17,66 @@ Set-Location $root
 
 function Test-Docker { try { docker info --format '{{.ServerVersion}}' 2>$null | Out-Null; return $LASTEXITCODE -eq 0 } catch { return $false } }
 
+# A program started through Windows' own launcher (WMI), not as a child of this window. Docker Desktop
+# started from an app's terminal (Claude Code's included) lives inside that app and closes with it
+# (7 Dec: it died overnight that way). Falls back to an ordinary start.
+function Start-Outside([string]$exe, [string]$cmdLine) {
+    try {
+        $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $cmdLine } -ErrorAction Stop
+        if ($r.ReturnValue -eq 0) { return }
+    } catch { }
+    if ($exe) { Start-Process $exe } else { cmd.exe /c $cmdLine }
+}
+
+# A Docker Desktop that died leaves its secrets-engine socket behind, and every later start crashes on it:
+# "initializing Secrets Engine ... engine.sock ... The file cannot be accessed by the system", with a
+# dialog offering "Reset to factory defaults" (never: it deletes the app and every saved exam). With no
+# Docker Desktop running the file is only a leftover. Deleted through WMI too: from inside an app's
+# terminal Windows refuses to touch it.
+$dockerProcs = 'Docker Desktop', 'com.docker.backend', 'com.docker.build'
+$sock = Join-Path $env:LOCALAPPDATA 'docker-secrets-engine\engine.sock'
+function Clear-StaleSocket {
+    if (Get-Process $dockerProcs -ErrorAction SilentlyContinue) { return }
+    Start-Outside $null "cmd.exe /c del /f /q `"$sock`""
+    Start-Sleep -Seconds 2
+}
+$backendLog = Join-Path $env:LOCALAPPDATA 'Docker\log\host\com.docker.backend.exe.log'
+function Get-LogLength { if (Test-Path $backendLog) { (Get-Item $backendLog).Length } else { 0 } }
+function Test-SocketCrash([long]$from) {
+    # the backend log since $from bytes: did this start crash on the leftover socket?
+    if (-not (Test-Path $backendLog)) { return $false }
+    try {
+        $fs = [IO.File]::Open($backendLog, 'Open', 'Read', 'ReadWrite')
+        if ($fs.Length -lt $from) { $from = 0 }   # Docker started a new log file meanwhile
+        try { [void]$fs.Seek($from, 'Begin'); $text = (New-Object IO.StreamReader($fs)).ReadToEnd() }
+        finally { $fs.Dispose() }
+        return $text -match 'backend crashed' -and $text -match 'Secrets Engine' -and $text -match 'engine\.sock'
+    } catch { return $false }
+}
+
 if (-not (Test-Docker)) {
     Write-Host 'Docker is not running: starting Docker Desktop...'
     # per-machine or per-user install (this laptop: per-user, AppData\Local\Programs\DockerDesktop)
     $exe = @((Join-Path $env:ProgramFiles 'Docker\Docker\Docker Desktop.exe'),
              (Join-Path $env:LOCALAPPDATA 'Programs\DockerDesktop\Docker Desktop.exe')) | Where-Object { Test-Path $_ } | Select-Object -First 1
-    if ($exe) { Start-Process $exe } else { Write-Host 'Start Docker Desktop yourself (Start menu), then run this again.'; exit 1 }
+    if (-not $exe) { Write-Host 'Start Docker Desktop yourself (Start menu), then run this again.'; exit 1 }
+    Clear-StaleSocket
+    $logFrom = Get-LogLength
+    Start-Outside $exe "`"$exe`""
     $t0 = Get-Date
+    $retried = $false
     while (-not (Test-Docker)) {
+        if (-not $retried -and (Test-SocketCrash $logFrom)) {
+            Write-Host 'Docker Desktop crashed on a leftover file (engine.sock): closing it, removing the file, starting again...'
+            Write-Host '(If its window offers "Reset to factory defaults": do NOT click it.)'
+            Get-Process $dockerProcs -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Seconds 3
+            Clear-StaleSocket
+            $logFrom = Get-LogLength
+            Start-Outside $exe "`"$exe`""
+            $t0 = Get-Date
+            $retried = $true
+        }
         if (((Get-Date) - $t0).TotalSeconds -gt 180) { Write-Host 'Docker did not start in 3 minutes: see tools\finale\FIXIT.md (Docker).'; exit 1 }
         Start-Sleep -Seconds 3
     }

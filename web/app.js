@@ -1470,6 +1470,12 @@ async function processWav(wav, mode, clip = null) {
   renderSoon();
 }
 
+// The two optional helpers below (a word fix, a command guess) never hold the exam up: an answer that
+// has not come in 45 s (a stalled server, a dropped connection) counts as no help, and the exam goes on
+// as if they were not there (the same floor as an answer listen, engines.js serverTranscribe).
+const HELPER_WAIT_MS = 45000;
+const helperSignal = () => (typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(HELPER_WAIT_MS) : undefined);
+
 // "भाव नहीं भाप": the server finds the wrong word in the waiting line and scores dictionary
 // sound-alikes against this clip AND her original recording of the line (server/wordfix.py).
 async function fixWord(wav, text, pending, lang) {
@@ -1483,7 +1489,7 @@ async function fixWord(wav, text, pending, lang) {
     const avoid = [...(pending.fixes || []).map((f) => f.from), ...(pending.rejected || [])]
       .map((w) => String(w || '').replace(/^[\p{P}]+|[\p{P}]+$/gu, '')).filter(Boolean);
     if (avoid.length) q.set('avoid', avoid.join(','));
-    const r = await fetch('/api/stt?' + q, { method: 'POST', headers: { 'Content-Type': 'audio/wav', ...auth.headers(exam?.id) }, body: wav });   // her key: the server may read her recording
+    const r = await fetch('/api/stt?' + q, { method: 'POST', headers: { 'Content-Type': 'audio/wav', ...auth.headers(exam?.id) }, body: wav, signal: helperSignal() });   // her key: the server may read her recording
     if (!r.ok) return null;
     const j = await r.json();
     logEvent('word_fix_scores', { text, free: j.text ?? '', fix: j.fix ?? null, reason: j.fix_reason ?? null, ms: j.fix_ms ?? null, t: examSeconds() });
@@ -1512,7 +1518,7 @@ async function guessCommand(wav, text, cmd, lang, clip, force = false) {
   if (!QUIET) audio?.startTicking?.(WORK_TICK_MS);
   try {
     const q = new URLSearchParams({ lang, mode: 'cmd', phrases: JSON.stringify(phrases.map((ph) => [ph.phrase, ph.lang])) });
-    const r = await fetch('/api/stt?' + q, { method: 'POST', headers: { 'Content-Type': 'audio/wav' }, body: wav });
+    const r = await fetch('/api/stt?' + q, { method: 'POST', headers: { 'Content-Type': 'audio/wav' }, body: wav, signal: helperSignal() });
     if (!r.ok) return null;
     const j = await r.json();
     const g = L.pickCommandGuess(phrases, j.phrase_scores, j.free_per_tok);

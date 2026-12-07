@@ -8,6 +8,15 @@ The app itself needs **no internet** once the Docker images are built. Build the
 A phone hotspot is still worth having for anything that does need the network.
 
 ## Docker
+- **Start Docker Desktop from the Start menu, and run start.ps1 in your own PowerShell window.** A Docker
+  started from another app's terminal (Claude Code's too) closes when that app closes. start.ps1 itself
+  starts Docker through Windows' launcher, so it stays up.
+- **Docker Desktop error "initializing Secrets Engine ... engine.sock ... cannot be accessed":** a leftover
+  from a Docker that died. **Never click "Reset to factory defaults"**: it deletes the app and every saved
+  exam. Click Quit, then run start.ps1: it removes the leftover and starts Docker again (by itself also when
+  Docker crashes this way during its start). By hand: with Docker Desktop closed, in PowerShell
+  `cmd /c del /f /q "$env:LOCALAPPDATA\docker-secrets-engine\engine.sock"`, then start Docker Desktop.
+  Drilled 7 Dec with Docker Desktop killed and the leftover in place: start.ps1 had the app ready in 21 s.
 - **Docker Desktop does not start / "WSL" error:** open PowerShell as admin, run `wsl --shutdown`, then start
   Docker Desktop again. Still stuck: restart the laptop.
 - **"port is already allocated" (8790):** an old copy is running. `docker compose down`, then start again.

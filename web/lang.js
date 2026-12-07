@@ -899,7 +899,8 @@ export function commandFromAlt(text, alt) {
     for (const skip of [1, 2]) {
       if (words.length - skip < 1) break;
       const c = parseCommand('kalam ' + words.slice(skip).join(' '));
-      if (c && c.cmd !== 'unknown' && c.cmd !== 'repeat_question' && !TURN_COMMANDS.includes(c.cmd)) return c;
+      if (c && c.cmd !== 'unknown' && c.cmd !== 'repeat_question' && !TURN_COMMANDS.includes(c.cmd)
+          && commandPhrase(words.slice(skip))) return c;
     }
     return null;
   };
@@ -919,12 +920,23 @@ export function commandFromAlt(text, alt) {
   const trustAlt = () => {
     const mine = own();
     if (mine && mine.cmd !== altCmd.cmd) return mine;
+    // an answer that starts with a K-word ("Cars go faster than bikes": Cars ~ Kalam) stays hers:
+    // after a garbled wake word comes a command phrase, or (nearly) nothing. A clear "कलम" before
+    // noise-garbled words ("कलम और ग्लास सवाल") is still her command, and so is "कल हम" (कलम split
+    // in two, GPU e2e d_ at 5 dB) before a half-heard command ("कल हम एग्जाम खाते" = एग्ज़ाम ख़त्म).
+    const splitWake = words.length > 2 && editDistance(soundSkeleton(words[0] + words[1]), 'KLM') <= 1;
+    if (words.length > 2 && !isWakeWord(words[0]) && !commandPhrase(words.slice(1))
+        && !(splitWake && commandPhrase(words.slice(2), true))) return null;
     return agrees() ? altCmd : null;
   };
   if (s.length >= 2 && s.length <= 4 && s[0] === 'K' && editDistance(s, 'KLM') <= 2) return trustAlt();   // 1
   if (s.length > 3 && s.startsWith('KLM') && words.length === rest.length) return trustAlt();      // 2
   if (words.length > 5 || ORDINARY_FIRST.has(words[0])) return null;
-  const same = (ws) => { const c = parseCommand('kalam ' + ws.join(' ')); return !!c && c.cmd === altCmd.cmd; };
+  const same = (ws) => {
+    if (!commandPhrase(ws)) return false;
+    const c = parseCommand('kalam ' + ws.join(' '));
+    return !!c && c.cmd === altCmd.cmd;
+  };
   for (const skip of [1, 2]) {                                                                 // 3
     if (words.length - skip >= 1 && words.length - skip === rest.length && same(words.slice(skip))) return altCmd;
   }
@@ -933,9 +945,36 @@ export function commandFromAlt(text, alt) {
   //    command of the same kind ("अगला सवाल" vs alt "कलम, पिछला सवाल"): the first listen (the
   //    Hindi specialist, beam 5) is the better ear for the words, so its command is used.
   const textCmd = parseCommand('kalam ' + words.join(' '));
-  if (lead >= 0 && words.length === rest.length && textCmd && textCmd.cmd !== 'unknown'
+  if (lead >= 0 && words.length === rest.length && textCmd && textCmd.cmd !== 'unknown' && commandPhrase(words)
       && cmdFamily(textCmd.cmd) && cmdFamily(textCmd.cmd) === cmdFamily(altCmd.cmd)) return textCmd;
   return null;
+}
+
+// Rules 3-5 need the first listen's words to BE a command phrase, not a sentence that happens to
+// hold a command word. "Light travels faster than sound" (her answer, e2e q_, 6 Dec) has faster
+// (FAST) and sound (~ सुना, READ), and three words no command uses; the command listen heard
+// "Kalam, light travels faster than sound", and her answer was taken as "read it back". A command
+// phrase has more command words than other words ("Time is money": one to one, an answer). The
+// words of Kalam's own command phrases ("धीरे बोलो", "how much time left"), a few that go with them
+// ("speak slower", "read it back", "go to question 3"), fillers and numbers count for neither.
+const COMMAND_GLUE_EXTRA = ['speak', 'go', 'the', 'back', 'my', 'me', 'bolo', 'boliye', 'बोलिए', 'बोलिये', 'sunao',
+  'jawab', 'जवाब', 'uttar', 'उत्तर', 'answer', 'mein', 'में', 'se', 'से', 'ke', 'के', 'kar', 'karke'];
+let commandGlue = null;
+// lenient: as many command words as others is enough (after a wake word split in two)
+function commandPhrase(ws, lenient = false) {
+  if (!commandGlue) {
+    commandGlue = setOf(COMMAND_GLUE_EXTRA);
+    for (const list of Object.values(GUESS_PHRASES)) for (const [, phrase] of list) for (const w of tokens(phrase)) commandGlue.add(w);
+    for (const list of Object.values(GOTO_WORDS)) for (const w of list) commandGlue.add(normalize(w));
+  }
+  let mine = 0, other = 0;
+  for (const w of ws) {
+    if (conceptsByExact(w) !== NONE) { mine++; continue; }
+    if (commandGlue.has(w) || FILLER.has(w) || TURN_FILLER.has(w) || NUMBER_LABEL.has(w) || numberOf(w) != null) continue;
+    if (conceptsOf(w) !== NONE) mine++; else other++;
+  }
+  // nothing but command words, numbers and fillers ("दो" after a garbled "कलम, सवाल": question 2)
+  return other === 0 || (lenient ? mine >= other : mine > other);
 }
 
 // Kinds of commands for rule 5: moving between questions, or asking for information.

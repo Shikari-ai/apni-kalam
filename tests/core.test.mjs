@@ -1884,6 +1884,34 @@ test('commandFromAlt: a damaged wake word still counts, her answers never become
   assert.equal(cmd('अगला सवाल', ''), null);
 });
 
+// e2e q_command_no_key (GPU, 6 Dec): her English answer "Light travels faster than sound." came back
+// from the command listen as "Kalam, light travels faster than sound." (faster = FAST, sound ~ सुना =
+// READ), and Kalam read her answer back instead of saving the line. A sentence that only holds command
+// words stays hers; a short command with "Kalam" lost or garbled still counts.
+test('resolveCommand: an English answer with command words in it is not a command', () => {
+  const r = (text, alt) => resolveCommand(text, alt).cmd?.cmd ?? null;
+  assert.equal(r('Light travels faster than sound.', 'Kalam, light travels faster than sound.'), null);
+  assert.equal(r('Time is money.', 'Kalam, time is money.'), null);
+  assert.equal(r('Read books daily.', 'Kalam, read books daily.'), null);
+  assert.equal(r('Cars go faster than bikes.', 'Kalam, cars go faster than bikes.'), null, 'Cars ~ Kalam: still an answer');
+  assert.equal(r('Sound travels in waves.', 'Kalam, sound travels in waves.'), null);
+  // "Kalam" lost or garbled before a real command: still that command
+  assert.equal(r('go to question 3', 'Kalam, go to question 3'), 'goto');
+  assert.equal(r('speak slower', 'Kalam, speak slower'), 'slower');
+  assert.equal(r('read it back', 'Kalam, read it back'), 'read');
+  assert.equal(r('delete the last line', 'Kalam, delete the last line'), 'delete');
+  assert.equal(r('धीरे बोलो', 'कलम, धीरे बोलो'), 'slower');
+  assert.equal(r('समय कितना बचा है', 'कलम, समय कितना बचा है'), 'time');
+  assert.equal(r('पिछला उत्तर पढ़ो', 'कलम, पिछला उत्तर पढ़ो'), 'prev');
+  assert.equal(r('लेक्स्ट सबाल', 'कलम, नेक्स्ट सवाल'), 'next');
+  assert.equal(r('Kanan, faster', 'Kalam, faster'), 'faster');
+  assert.equal(r('कल हम एग्जाम खत्म', 'कलम, पिछला सवाल।'), 'finish');
+  // the loud room (GPU e2e d_, 5 dB): कलम split in two before a half-heard command, a bare number
+  assert.equal(r('कल हम एग्जाम खाते', 'कलम, एग्ज़ाम ख़त्म।'), 'finish');
+  assert.equal(r('कल हम एग्जाम पढ़ें।', 'कलम, एग्जाम ख़त्म।'), 'finish');
+  assert.equal(r('कलम सवार दो', 'कलम, सवाल।'), 'goto');
+});
+
 // Teacher papers (teacher.html) carry marks per question: the student hears them with the question.
 test('marks: each question is read with its marks; a question without marks reads as before', () => {
   const h = boot({ questions: ['Q one?', 'Q two?', 'Q three?'], marks: [2, 5, null] });
