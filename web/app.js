@@ -3086,10 +3086,12 @@ function exposeDebug() {
 
 // ---------------------------------------------------------------------------------------------
 // 0. Home and the student's exam code. The laptop opens on "I am a student" (one big button or
-// Space) and "I am a teacher". The student says the 6-digit code the teacher gave the room, ONE
-// DIGIT PER PRESS: press, beep, say "चार", Kalam repeats it, press again... After six digits the
+// Space) and "I am a teacher". The student says the 6-digit code the teacher gave the room, all
+// six at once, or ONE DIGIT AT A TIME: beep, say "चार", Kalam repeats it, beep again... Since 7 Dec
+// Kalam beeps and listens by itself after each of its lines (joinAutoListen): no key is needed; a
+// press still cuts Kalam short and listens, the number keys type digits. After six digits the
 // code is looked up; a code that opens a paper goes straight into the exam (no "is that right?"),
-// a wrong one is read back and she starts again. "गलत" on a press removes the last digit.
+// a wrong one is read back and she starts again. "गलत" removes the last digit.
 // ---------------------------------------------------------------------------------------------
 const CODE_LEN = 6;
 const JOIN_LISTEN_MS = 7000;     // no speech this long after the beep: "I heard nothing"
@@ -3118,18 +3120,18 @@ function renderJoin() {
   const hi = joinLang() === 'hi';
   const whole = join.mode === 'listening' ? join.pressWhole : wholeNext();
   const label = {
-    idle: whole ? (hi ? ['दबाइए, फिर पूरा कोड बोलिए', 'Press, then say the whole code'] : ['Press, then say the whole code', ''])
-      : hi ? ['दबाइए, फिर एक अंक बोलिए', 'Press, then say one digit'] : ['Press, then say one digit', ''],
+    idle: whole ? (hi ? ['बीप के बाद पूरा कोड बोलिए', 'After the beep, say the whole code'] : ['After the beep, say the whole code', ''])
+      : hi ? ['बीप के बाद एक अंक बोलिए', 'After the beep, say one digit'] : ['After the beep, say one digit', ''],
     listening: whole ? (hi ? ['बोलिए, पूरा कोड', 'Say all six digits now'] : ['Say all six digits now', ''])
       : hi ? ['बोलिए, मैं सुन रहा हूँ', 'Say one digit now'] : ['Say one digit now', ''],
     busy: hi ? ['रुकिए…', 'One moment'] : ['One moment…', ''],
     found: hi ? ['कोड सही है', 'Opening your paper'] : ['The code is right', 'Opening your paper'],
-    wrong: hi ? ['दबाइए, फिर पहला अंक बोलिए', 'Press, then say the first digit'] : ['Press, then say the first digit', ''],
+    wrong: hi ? ['बीप के बाद पहला अंक बोलिए', 'After the beep, say the first digit'] : ['After the beep, say the first digit', ''],
   }[join.mode] || ['', ''];
   $('join-btn-t').innerHTML = `<span lang="${hi ? 'hi' : 'en'}">${esc(label[0])}</span>${label[1] ? `<span class="en" lang="en">${esc(label[1])}</span>` : ''}`;
   $('join-btn-s').innerHTML = whole
     ? '<span lang="hi">छहों अंक एक साथ बोलिए, जैसे “चार सात दो…”</span> · <span lang="en">All six digits in one go</span>'
-    : '<span lang="hi">गलत अंक? दबाकर “गलत” बोलिए</span> · <span lang="en">Wrong digit? Press and say “galat”</span>';
+    : '<span lang="hi">गलत अंक? “गलत” बोलिए</span> · <span lang="en">Wrong digit? Say “galat”</span>';
   $('join-btn').setAttribute('aria-disabled', join.mode === 'busy' || join.mode === 'found' ? 'true' : 'false');
 }
 
@@ -3140,8 +3142,27 @@ async function joinSay(key, vars, extra = '') {
   const text = [key ? joinT(key, vars) : '', extra].filter(Boolean).join(' ');
   joinStatus(text);
   join.speaking = true;
+  const gen = join.gen;
   try { await ttsSpeak(text, joinLang()); } catch (e) { console.warn('[kalam] join voice', e); }
   join.speaking = false;
+  joinAutoListen(key, gen);
+}
+
+// Hands-free code screen (7 Dec): when Kalam's line ends and the screen waits for her, it beeps
+// and listens by itself, so a student who cannot press a key never has to (the press and the
+// number keys still work, and a press cuts Kalam short). Lines that call the teacher, and lines
+// followed by more of Kalam's own work, do not listen. After JOIN_QUIET_AFTER silent turns in a
+// row Kalam stops asking and listens on quietly: an empty room is not talked at, and the code
+// still works whenever she says it.
+const JOIN_NO_AUTO = new Set(['join_mic', 'join_offline', 'join_start_failed', 'join_found', 'join_checking', 'join_wait']);
+const JOIN_QUIET_AFTER = 3;
+function joinAutoListen(key, gen) {
+  if (JOIN_NO_AUTO.has(key)) return;
+  setTimeout(() => {
+    if (gen !== join.gen || exam || $('join').hidden || join.speaking) return;   // she pressed, typed or left
+    if (join.mode !== 'idle' && join.mode !== 'wrong') return;                  // Kalam is still busy
+    joinPress({ auto: true });
+  }, 250);
 }
 
 function showHome() {
@@ -3264,15 +3285,21 @@ async function goStudent() {
 }
 
 // One press = listen for one digit (or a few). Ignored while Kalam looks the code up.
-async function joinPress() {
+// opts.auto: started by Kalam after its line (joinAutoListen); opts.quiet: no beep, no "speak now"
+// (after JOIN_QUIET_AFTER silent turns). A real press or key starts the silent count again.
+async function joinPress(opts) {
+  const auto = opts?.auto === true, quiet = auto && opts?.quiet === true;
   if ($('join').hidden || join.mode === 'busy' || join.mode === 'found' || join.mode === 'listening') return;
   if (join.speaking) { stopAllPlayback(); interruptSpeechNow?.(); join.speaking = false; }
+  if (!auto) join.silent = 0;
   const gen = ++join.gen;
   join.pressWhole = wholeNext();
   join.mode = 'listening';
   renderJoin();
-  joinStatus(joinLang() === 'hi' ? 'बोलिए…' : 'Speak now…');
-  await beep('listen');
+  if (!quiet) {
+    joinStatus(joinLang() === 'hi' ? 'बोलिए…' : 'Speak now…');
+    await beep('listen');
+  }
   if (gen !== join.gen) return;
   // One short word: 0.7 s of quiet ends it (1.5 s for sentences), so each digit feels quick.
   // "एक" can be under 0.25 s, the usual blip cut-off: on this screen 0.12 s of speech counts.
@@ -3284,12 +3311,19 @@ async function joinPress() {
     if (gen !== join.gen || join.mode !== 'listening') return;
     try { audio?.mute?.(); } catch { /* ignore */ }
     join.mode = 'idle'; renderJoin();
+    join.silent = (join.silent || 0) + 1;
+    if (join.silent >= JOIN_QUIET_AFTER) {           // nobody is speaking: stop asking, keep listening
+      if (join.silent === JOIN_QUIET_AFTER) joinStatus(joinT(join.pressWhole ? 'join_silence_whole' : 'join_silence'));
+      joinPress({ auto: true, quiet: true });
+      return;
+    }
     await joinSay(join.pressWhole ? 'join_silence_whole' : 'join_silence');
   }, join.pressWhole ? JOIN_WHOLE_MS : JOIN_LISTEN_MS);
 }
 
 async function joinUtterance(clip) {
   clearTimeout(join.timer);
+  join.silent = 0;                                   // she spoke: Kalam asks out loud again
   const gen = join.gen;
   try { audio?.mute?.(); } catch { /* ignore */ }
   join.mode = 'busy';
@@ -3402,12 +3436,15 @@ async function joinTake(digits, undo) {
 
 // The number keys type a digit straight in (exact, for students who can type); Backspace = galat.
 function joinKey(e) {
-  if (join.mode === 'busy' || join.mode === 'found' || join.mode === 'listening') return false;
+  if (join.mode === 'busy' || join.mode === 'found') return false;
   const d = /^[0-9]$/.test(e.key) ? Number(e.key) : null;
   if (d == null && e.key !== 'Backspace') return false;
   e.preventDefault();
+  // Kalam listens by itself most of the time now: a typed digit ends that listen and is taken.
+  if (join.mode === 'listening') { clearTimeout(join.timer); try { audio?.mute?.(); } catch { /* ignore */ } join.mode = 'idle'; }
   if (join.speaking) { stopAllPlayback(); interruptSpeechNow?.(); join.speaking = false; }
   join.gen++;
+  join.silent = 0;
   joinTake(d == null ? [] : [d], d == null);
   return true;
 }

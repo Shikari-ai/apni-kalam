@@ -1,12 +1,13 @@
 """Student mode end to end: Home -> "I am a student" -> say the exam code -> exam.
 
-The virtual student (Piper voice into Chrome's fake mic, tests/e2e/fake_mic.js) presses Space,
-waits for the beep and says the whole code in one go (the screen's first press); if that does not
-open the paper she goes on one digit per press (--per-digit skips the whole-code try). Checks: the exam screen
+The virtual student (Piper voice into Chrome's fake mic, tests/e2e/fake_mic.js) waits for Kalam's
+own beep (since 7 Dec the screen listens by itself after each line: no key) and says the whole code
+in one go; if that does not open the paper she goes on one digit at a time (--per-digit skips the
+whole-code try). --press: she presses Space before each turn instead (it cuts Kalam short). Checks: the exam screen
 opens on the right paper, Kalam says which paper it is, and (typed run) the number keys work.
 
 usage: PYTHONIOENCODING=utf-8 python tests/e2e/code_join_check.py [--base http://localhost:8790]
-       [--code 472913] [--voice hi|en] [--typed] [--headed]
+       [--code 472913] [--voice hi|en] [--typed] [--press] [--headed]
 """
 import argparse
 import io
@@ -44,6 +45,7 @@ def main() -> int:
     ap.add_argument("--voice", default="hi")
     ap.add_argument("--typed", action="store_true")
     ap.add_argument("--per-digit", action="store_true")
+    ap.add_argument("--press", action="store_true", help="press Space before each spoken turn (default: no key, Kalam listens by itself)")
     ap.add_argument("--headed", action="store_true")
     ap.add_argument("--phone", action="store_true", help="a Pixel 7 (touch, phone screen): taps instead of Space")
     a = ap.parse_args()
@@ -80,6 +82,20 @@ def main() -> int:
         # a press: Space on a laptop; on a phone she taps the big button
         press = (lambda: page.tap("#join-btn")) if a.phone else (lambda: page.keyboard.press("Space"))
         res["phone"] = a.phone
+        res["keys_on_code_screen"] = 0
+        exam_js = "!document.getElementById('exam').hidden"
+
+        def speak(url: str) -> None:
+            """One spoken turn: a press (--press), or wait for Kalam's own beep; then the clip."""
+            if a.press:
+                press(); res["keys_on_code_screen"] += 1
+                page.wait_for_timeout(650)
+            else:
+                page.wait_for_function(f"() => document.getElementById('join').dataset.mode === 'listening' || {exam_js}", timeout=40000)
+                page.wait_for_timeout(450)                 # the beep
+            page.evaluate("(u) => window.__student.play(u)", url)
+            page.wait_for_function(f"() => document.getElementById('join').dataset.mode !== 'listening' || {exam_js}", timeout=30000)
+            page.wait_for_function(f"() => ['idle', 'wrong', 'listening'].includes(document.getElementById('join').dataset.mode) || {exam_js}", timeout=40000)
         page.goto(f"{a.base}/?home=1")
         page.wait_for_selector("#home:not([hidden])")
         page.wait_for_function("() => window.__student")
@@ -94,24 +110,19 @@ def main() -> int:
         deadline = time.time() + 240
         res["whole_ok"] = None
         if not a.typed:
-            page.wait_for_function("() => document.getElementById('join').dataset.mode === 'idle'", timeout=30000)
-            if a.per_digit:            # say one digit at the first press: the screen goes on digit by digit
-                press(); page.wait_for_timeout(650)
-                page.evaluate("(u) => window.__student.play(u)", f"/__e2e__/{want[0]}_0.wav")
+            if a.per_digit:            # say one digit first: the screen goes on digit by digit
+                speak(f"/__e2e__/{want[0]}_0.wav")
                 tries[0] = 1
             else:                      # all six digits in one go
-                press(); page.wait_for_timeout(650)
-                page.evaluate("(u) => window.__student.play(u)", "/__e2e__/whole.wav")
+                speak("/__e2e__/whole.wav")
             res["presses"] += 1
-            page.wait_for_function("() => document.getElementById('join').dataset.mode !== 'listening' || !document.getElementById('exam').hidden", timeout=30000)
-            page.wait_for_function("() => ['idle', 'wrong'].includes(document.getElementById('join').dataset.mode) || !document.getElementById('exam').hidden", timeout=40000)
             if not a.per_digit:
                 res["whole_ok"] = page.is_visible("#exam")
             page.wait_for_timeout(300)
         while time.time() < deadline and page.is_hidden("#exam"):
             got = filled()
             mode = page.evaluate("() => document.getElementById('join').dataset.mode")
-            if mode in ("busy", "found", "listening"):
+            if mode in ("busy", "found") or (mode == "listening" and a.press and not a.typed):
                 page.wait_for_timeout(250); continue
             fix = page.evaluate("() => [...document.querySelectorAll('#join-digits li')].findIndex(li => li.dataset.s === 'fix')")
             # what to say next: the digit at the first wrong / empty / "say again" place
@@ -124,13 +135,10 @@ def main() -> int:
                     if a.typed:
                         page.keyboard.press("Backspace")
                         page.wait_for_timeout(600); continue
-                    press(); page.wait_for_timeout(650)
-                    page.evaluate("(u) => window.__student.play(u)", f"/__e2e__/undo_{undos % 3}.wav")
+                    speak(f"/__e2e__/undo_{undos % 3}.wav")
                     undos += 1
                     undos_at[wrong] = undos_at.get(wrong, 0) + 1
                     res["spoken_undos"] = undos
-                    page.wait_for_function("() => document.getElementById('join').dataset.mode !== 'listening'", timeout=20000)
-                    page.wait_for_function("() => ['idle', 'wrong'].includes(document.getElementById('join').dataset.mode)", timeout=30000)
                     page.wait_for_timeout(300); continue
                 pos = len(got)
             if pos >= len(want):
@@ -140,13 +148,9 @@ def main() -> int:
                 page.keyboard.press(want[pos])
                 page.wait_for_timeout(500)
                 continue
-            press()                                        # press, beep, then say one digit
-            page.wait_for_timeout(650)
-            k = tries.get(pos, 0); tries[pos] = k + 1
+            k = tries.get(pos, 0); tries[pos] = k + 1        # the beep (or a press), then one digit
             clip = f"en{want[pos]}" if (undos_at.get(pos, 0) >= 2 or k >= 2) and a.voice.startswith("hi") else f"{want[pos]}_{k % 3}"
-            page.evaluate("(u) => window.__student.play(u)", f"/__e2e__/{clip}.wav")
-            page.wait_for_function("() => document.getElementById('join').dataset.mode !== 'listening' || !document.getElementById('exam').hidden", timeout=20000)
-            page.wait_for_function("() => document.getElementById('join').dataset.mode === 'idle' || document.getElementById('join').dataset.mode === 'wrong' || !document.getElementById('exam').hidden", timeout=30000)
+            speak(f"/__e2e__/{clip}.wav")
             page.wait_for_timeout(300)
         res["tries_per_digit"] = tries
         res["heard"] = [l for l in logs if "join heard" in l]
