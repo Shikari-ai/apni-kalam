@@ -72,6 +72,13 @@ const PHRASES = [
   [['equal', 'to'], 'op', '='], [['equals'], 'op', '='], [['equal'], 'op', '='], [['बराबर'], 'op', '='],
   [['इक्वल्स'], 'op', '='], [['इक्वल'], 'op', '='], [['greater', 'than'], 'op', '>'], [['less', 'than'], 'op', '<'],
   [['ग्रेटर', 'दैन'], 'op', '>'], [['लेस', 'दैन'], 'op', '<'],
+  [['is', 'less', 'than'], 'op', '<'], [['is', 'greater', 'than'], 'op', '>'],
+  [['less', 'than', 'or', 'equal', 'to'], 'op', '≤'], [['less', 'than', 'or', 'equal'], 'op', '≤'],
+  [['is', 'less', 'than', 'or', 'equal', 'to'], 'op', '≤'], [['greater', 'than', 'or', 'equal', 'to'], 'op', '≥'],
+  [['greater', 'than', 'or', 'equal'], 'op', '≥'], [['is', 'greater', 'than', 'or', 'equal', 'to'], 'op', '≥'],
+  [['लेस', 'दैन', 'ऑर', 'इक्वल', 'टू'], 'op', '≤'], [['ग्रेटर', 'दैन', 'ऑर', 'इक्वल', 'टू'], 'op', '≥'],
+  [['इज़', 'लेस', 'दैन'], 'op', '<'], [['इज', 'लेस', 'दैन'], 'op', '<'], [['इज़', 'ग्रेटर', 'दैन'], 'op', '>'],
+  [['इज', 'ग्रेटर', 'दैन'], 'op', '>'],
   // arithmetic
   [['प्लस', 'माइनस'], 'op', '±'], [['plus', 'minus'], 'op', '±'], [['plus', 'or', 'minus'], 'op', '±'],
   [['प्लस'], 'op', '+'], [['plus'], 'op', '+'], [['धन'], 'opweak', '+'], [['जोड़'], 'opweak', '+'],
@@ -101,6 +108,17 @@ for (const [w, v] of [['बर्ग', '²'], ['बर्ब', '²'], ['वर�
   PHRASES.push([['का', w], 'post', v]);
 }
 for (const w of ['बर्ग', 'बर्ब', 'वर्ब', 'स्क्वेयर']) PHRASES.push([['का', 'पूरा', w], 'whole', '2'], [['पूरा', w], 'whole', '2']);
+// Hindi says a comparison after its second side: "एक्स पाँच से कम है" is x < 5, "एक्स पाँच के बराबर है"
+// is x = 5 (relpost: resolve() checks both sides are maths, build() puts the sign between them).
+for (const [ws, v, ve] of [[['कम', 'छोटा', 'छोटी', 'छोटे'], '<', '≤'],
+  [['ज़्यादा', 'ज्यादा', 'अधिक', 'बड़ा', 'बड़ी', 'बड़े', 'बडा', 'बडी', 'बडे'], '>', '≥']]) {
+  for (const w of ws) {
+    PHRASES.push([['से', w], 'relpost', v], [['से', w, 'या', 'बराबर'], 'relpost', ve], [['से', w, 'या', 'उसके', 'बराबर'], 'relpost', ve]);
+  }
+}
+PHRASES.push([['के', 'बराबर'], 'relpost', '='], [['के', 'बराबर', 'नहीं'], 'relpost', '≠']);
+// Whisper writes ज़ / ड़ either as one character or with a separate nukta: compare both the same way
+for (const p of PHRASES) p[0] = p[0].map((w) => w.normalize('NFC'));
 for (const w of ['स्क्वायर', 'स्क्वेर']) {             // "स्क्वायर रूट ऑफ 144", "144 का स्क्वायर रूट"
   PHRASES.push([[w, 'रूट', 'ऑफ'], 'rootpre', '√'], [[w, 'रूट'], 'rootpre', '√'], [['का', w, 'रूट'], 'rootpost', '√']);
 }
@@ -130,7 +148,7 @@ const PUNCT = /[।॥,;:!?"'“”‘’]/g;
 function rawTokens(text) {
   let s = String(text || '').replace(PUNCT, ' ');
   s = s.replace(/(\d)\.(?!\d)/g, '$1 ').replace(/(^|[^\d])\.(?!\d)/g, '$1 ');          // a full stop is not a decimal point
-  s = s.replace(/([+\-−×÷=*/()<>±√%°])/g, ' $1 ');
+  s = s.replace(/([+\-−×÷=*/()<>≤≥±√%°])/g, ' $1 ');
   s = s.replace(/(^|\s)एका(?=\s|$)/g, '$1ए का');                                        // "एका वर्ग" = "ए का वर्ग"
   const out = [];
   for (const w of s.split(/\s+/).filter(Boolean)) {
@@ -151,16 +169,17 @@ const isEnglishWord = (w) => EN_WORDS.has(w) || EN_NUM.has(w);
 // pow rootpre rootpost rootany lp rp dot sym unit fn
 function typed(words) {
   const out = [];
+  const nw = words.map((w) => w.normalize('NFC'));
   let i = 0;
   while (i < words.length) {
     const w = words[i];
     // numbers: digits, or a run of number words ("एक सौ अस्सी", "one hundred and forty four")
     const n = numberAt(words, i);
     if (n) { out.push({ k: 'num', v: n.v, src: words.slice(i, i + n.len).join(' ') }); i += n.len; continue; }
-    const cands = BY_FIRST.get(w) || [];
-    const hit = cands.find((p) => p[0].every((x, j) => words[i + j] === x));
-    if (hit) { out.push({ k: hit[1], v: hit[2], src: hit[0].join(' ') }); i += hit[0].length; continue; }
-    if ('+−-×÷=<>±*/'.includes(w) && w.length === 1) {
+    const cands = BY_FIRST.get(nw[i]) || [];
+    const hit = cands.find((p) => p[0].every((x, j) => nw[i + j] === x));
+    if (hit) { out.push({ k: hit[1], v: hit[2], src: words.slice(i, i + hit[0].length).join(' ') }); i += hit[0].length; continue; }
+    if ('+−-×÷=<>≤≥±*/'.includes(w) && w.length === 1) {
       const v = { '-': '−', '*': '×' }[w] || w;
       out.push(v === '/' ? { k: 'frac', src: w } : { k: 'op', v, src: w }); i++; continue;
     }
@@ -221,11 +240,11 @@ function numberAt(words, i) {
   return null;
 }
 
-const MATHY = new Set(['num', 'var', 'op', 'frac', 'post', 'whole', 'pow', 'rootpre', 'rootpost', 'lp', 'rp', 'dot', 'sym', 'unit', 'fn']);
+const MATHY = new Set(['num', 'var', 'op', 'frac', 'post', 'whole', 'pow', 'rootpre', 'rootpost', 'lp', 'rp', 'dot', 'sym', 'unit', 'fn', 'relpost']);
 
 // A relation word ("बराबर", "equal") is "=" only with maths beside it. In a sentence it stays a
 // word: "दोनों कोण बराबर हैं" (the two angles are equal), "a square has four equal sides".
-const REL = new Set(['=', '≠', '<', '>']);
+const REL = new Set(['=', '≠', '<', '>', '≤', '≥']);
 const isDigits = (t) => t && t.k === 'num' && /^\d/.test(t.src);
 const isNumWord = (t) => t && t.k === 'num' && !/^\d/.test(t.src);
 function relationInSentence(toks, i) {
@@ -238,9 +257,20 @@ function relationInSentence(toks, i) {
 }
 
 // Letters and weak words count as maths only next to other maths.
+// "एक्स पाँच से कम है": a comparison said after its second side is maths only when both sides
+// are maths (letter, number, bracket ...) and not "मेरी उम्र दस से कम है" / "पाँच मिनट से कम" /
+// "दस से कम संख्याएँ"; two number words alone ("दो पाँच से कम") and "से कम नहीं" stay words.
+const SIDE = new Set(['letter', 'var', 'sym', 'rp', 'post', 'whole', 'unit', 'rootpost', 'num']);
+function relpostIsMaths(toks, i) {
+  const a = toks[i - 2], b = toks[i - 1], next = toks[i + 1];
+  if (!a || !b || !SIDE.has(a.k) || !SIDE.has(b.k) || (isNumWord(a) && isNumWord(b))) return false;
+  return !(toks[i].v !== '≠' && next && next.src === 'नहीं');
+}
+
 function resolve(toks) {
   for (let i = 0; i < toks.length; i++) {
     if (toks[i].k === 'op' && REL.has(toks[i].v) && relationInSentence(toks, i)) toks[i].k = 'word';
+    if (toks[i].k === 'relpost' && !relpostIsMaths(toks, i)) toks[i].k = 'word';
   }
   const strong = (t) => t && MATHY.has(t.k);
   for (let pass = 0; pass < 3; pass++) {
@@ -298,17 +328,36 @@ function build(toks) {
     items.push({ k: 'term', s, join: joinable });
   }
 
-  for (const t of toks) {
+  // "एक्स वाई से कम" is x < y, not "xy": the term just before a relpost starts its own side
+  // (a number in front of it still joins: "एक्स दो वाई से कम" is x < 2y)
+  const ownSide = new Set();
+  toks.forEach((t, r) => {
+    if (t.k !== 'relpost') return;
+    let b = r - 1;
+    while (b > 0 && ['post', 'unit'].includes(toks[b].k)) b--;
+    if (['var', 'sym'].includes(toks[b]?.k) && !(toks[b - 1]?.k === 'num' && SIDE.has(toks[b - 2]?.k))) ownSide.add(b);
+  });
+
+  for (let ti = 0; ti < toks.length; ti++) {
+    const t = toks[ti];
     switch (t.k) {
       case 'num': addTerm(t.v); break;
-      case 'var': addTerm(t.v); break;
-      case 'sym': addTerm(t.v); break;
+      case 'var': addTerm(t.v, !ownSide.has(ti)); break;
+      case 'sym': addTerm(t.v, !ownSide.has(ti)); break;
+      case 'relpost': {
+        // "x 5" + "से कम" -> "x < 5": the sign goes between the last two terms
+        const n = items.length;
+        if (n >= 2 && items[n - 1].k === 'term' && items[n - 2].k === 'term') items.splice(n - 1, 0, { k: 'op', s: t.v });
+        else items.push({ k: 'word', s: t.src });
+        pendPow = pendFrac = pendDot = false;
+        break;
+      }
       case 'post': { const l = lastTerm(); if (l) l.s += t.v; else items.push({ k: 'word', s: t.src }); break; }
       case 'unit': { const l = lastTerm(); if (l) { l.s += t.v; l.join = false; } else items.push({ k: 'word', s: t.src }); break; }
       case 'whole': {
         // back to the start of this side: the last '=' / word / open bracket
         let j = items.length - 1;
-        while (j >= 0 && !(items[j].k === 'word' || items[j].k === 'open' || (items[j].k === 'op' && ['=', '≠', '<', '>'].includes(items[j].s)))) j--;
+        while (j >= 0 && !(items[j].k === 'word' || items[j].k === 'open' || (items[j].k === 'op' && REL.has(items[j].s)))) j--;
         const span = items.splice(j + 1);
         if (!span.length) { items.push({ k: 'word', s: t.src }); break; }
         const inner = render(span);
@@ -383,29 +432,40 @@ export function toNotation(text) {
 
 /** True when the notation differs from plain words (something was converted). */
 export function hasMath(notation) {
-  return /[=+−×÷±√∛²³°%π/()<>≠θαβ⁰¹⁴⁵⁶⁷⁸⁹ⁿˣʸ^]|\d[a-z]|(^|\s)[a-z]($|\s)/.test(notation || '');
+  return /[=+−×÷±√∛²³°%π/()<>≤≥≠θαβ⁰¹⁴⁵⁶⁷⁸⁹ⁿˣʸ^]|\d[a-z]|(^|\s)[a-z]($|\s)/.test(notation || '');
 }
 
 // ---- notation -> words (Kalam's read-back) -----------------------------------------------
 
 const SPEAK = {
   hi: { '+': 'प्लस', '−': 'माइनस', '×': 'गुणा', '÷': 'भाग', '=': 'बराबर', '≠': 'बराबर नहीं', '±': 'प्लस माइनस',
-    '<': 'से कम', '>': 'से ज़्यादा', '/': 'बटा', '°': 'डिग्री', '%': 'प्रतिशत', π: 'पाई', θ: 'थीटा', α: 'अल्फा', β: 'बीटा',
+    '<': 'से कम', '>': 'से ज़्यादा', '≤': 'से कम या बराबर', '≥': 'से ज़्यादा या बराबर',
+    '/': 'बटा', '°': 'डिग्री', '%': 'प्रतिशत', π: 'पाई', θ: 'थीटा', α: 'अल्फा', β: 'बीटा',
     '(': 'कोष्ठक', ')': 'कोष्ठक बंद', sq: 'का वर्ग', cube: 'का घन', pow: 'की घात', wsq: 'का पूरा वर्ग', wcube: 'का पूरा घन',
     root: 'का वर्गमूल', croot: 'का घनमूल', sin: 'साइन', cos: 'कॉस', tan: 'टैन', dot: 'दशमलव', neg: 'माइनस' },
   en: { '+': 'plus', '−': 'minus', '×': 'times', '÷': 'divided by', '=': 'equals', '≠': 'is not equal to', '±': 'plus or minus',
-    '<': 'is less than', '>': 'is greater than', '/': 'by', '°': 'degrees', '%': 'percent', π: 'pi', θ: 'theta', α: 'alpha', β: 'beta',
+    '<': 'is less than', '>': 'is greater than', '≤': 'is less than or equal to', '≥': 'is greater than or equal to',
+    '/': 'by', '°': 'degrees', '%': 'percent', π: 'pi', θ: 'theta', α: 'alpha', β: 'beta',
     '(': 'bracket', ')': 'close bracket', sq: 'squared', cube: 'cubed', pow: 'to the power', wsq: 'whole squared', wcube: 'whole cubed',
     root: 'square root of', croot: 'cube root of', sin: 'sine', cos: 'cos', tan: 'tan', dot: 'point', neg: 'minus' },
 };
+const BINARY = new Set(['+', '−', '-', '±', '×', '÷']);
+const HI_AFTER = new Set(['<', '>', '≤', '≥']);       // Hindi says these after the second side
+const STARTS = new Set(['+', '−', '-', '±', '×', '÷', '=', '≠', '<', '>', '≤', '≥', '(', '/', '√', '∛']);
 
-/** Notation -> words Kalam says ("x² + 2x = 8" -> "एक्स का वर्ग प्लस 2 एक्स बराबर 8"). */
+/** Notation -> words Kalam says ("x² + 2x = 8" -> "एक्स का वर्ग प्लस 2 एक्स, बराबर 8").
+ * Pauses (commas) mark where a part ends, so similar lines sound different: "1/x + 2" is
+ * "1 बटा एक्स, प्लस 2" and "1/(x + 2)" is "1 बटा कोष्ठक एक्स प्लस 2 कोष्ठक बंद"; a pause comes
+ * after a fraction, a bracket, a root or a power (before the next + − × ÷ or =) and before an
+ * "=" that ends a longer side. A power of more than one part is said in brackets ("xⁿ⁺¹": "एक्स की
+ * घात कोष्ठक एन प्लस 1 कोष्ठक बंद", as she would say it). Hindi says < > ≤ ≥ after the second
+ * side: "x < 5" is "एक्स, 5 से कम". */
 export function mathSpeech(notation, lang = 'hi') {
   const W = SPEAK[lang] || SPEAK.hi;
   const L = (c) => (lang === 'hi' ? LETTER_NAME_HI[c] || c : c);
   const s = String(notation || '');
   // tokens: numbers, latin words (sin/cos/tan), single latin letters, superscript runs, symbols, other words
-  const re = /(\d+(?:\.\d+)?)|(sin|cos|tan)(?![a-z])|([a-z]+)|([⁰¹²³⁴⁵⁶⁷⁸⁹ⁿˣʸᵐᵃᵇᵏ⁻⁺]+)|(\^\([^)]*\))|([+\-−×÷=≠±<>/°%πθαβ()√∛])|([^\s\da-z⁰¹²³⁴⁵⁶⁷⁸⁹ⁿˣʸᵐᵃᵇᵏ⁻⁺^+\-−×÷=≠±<>/°%πθαβ()√∛]+)/g;
+  const re = /(\d+(?:\.\d+)?)|(sin|cos|tan)(?![a-z])|([a-z]+)|([⁰¹²³⁴⁵⁶⁷⁸⁹ⁿˣʸᵐᵃᵇᵏ⁻⁺]+)|(\^\([^)]*\))|([+\-−×÷=≠±<>≤≥/°%πθαβ()√∛])|([^\s\da-z⁰¹²³⁴⁵⁶⁷⁸⁹ⁿˣʸᵐᵃᵇᵏ⁻⁺^+\-−×÷=≠±<>≤≥/°%πθαβ()√∛]+)/g;
   const toks = [];
   let m;
   while ((m = re.exec(s))) toks.push(m);
@@ -414,49 +474,76 @@ export function mathSpeech(notation, lang = 'hi') {
   toks.forEach((t, i) => { if (t[6] === '(') stack.push(i); else if (t[6] === ')' && stack.length) pair.set(stack.pop(), i); });
   const closeOf = new Map([...pair].map(([a, b]) => [b, a]));
   const supAfter = (i) => toks[i + 1] && (toks[i + 1][4] || toks[i + 1][5]);
+  // the last token of the term starting at i: a bracket, or "4ac" / "x²" written together
+  const termEnd = (i) => {
+    let at = i;
+    if (toks[at]?.[6] === '(' && pair.has(at)) { at = pair.get(at); return supAfter(at) ? at + 1 : at; }
+    while (toks[at + 1] && toks[at + 1].index === toks[at].index + toks[at][0].length && !toks[at + 1][6]) at++;
+    return at;
+  };
   const out = [];
+  const pause = () => { if (out.length && out[out.length - 1] !== ',') out.push(','); };
   const rootStack = [];                 // roots waiting for their term (Hindi says the root after it)
+  const endsAt = new Set();             // where a fraction's bottom (or an English root's term) ends
+  let ended = false;                    // a fraction, bracket, root or power just ended
+  let sideOps = 0;                      // + − × ÷ on this side of the relation
+  let afterRel = null;                  // Hindi "से कम", waiting for the second side
+  const flushRel = () => { if (afterRel) { out.push(afterRel); afterRel = null; } };
   const powWords = (raw) => {
     const v = raw.startsWith('^') ? raw.slice(2, -1) : [...raw].map((c) => UNSUP[c] ?? c).join('');
     if (v === '2') return [W.sq];
     if (v === '3') return [W.cube];
-    return [W.pow, ...[...v].map((c) => (/[a-z]/.test(c) ? L(c) : c === '−' ? W.neg : c))];
+    const parts = (v.match(/\d+(?:\.\d+)?|[a-z]|[^\s]/g) || []).map((c, k) => (/[a-z]/.test(c) ? L(c)
+      : /^[−-]$/.test(c) ? (k === 0 ? W.neg : W['−']) : W[c] ?? c));
+    const several = /[+−\-×÷/]/.test(v.replace(/^[−-]/, ''));
+    return several ? [W.pow, W['('], ...parts, W[')']] : [W.pow, ...parts];
   };
   for (let i = 0; i < toks.length; i++) {
     const t = toks[i];
+    const c = t[6];
+    const prev = toks[i - 1];
+    const unary = (c === '−' || c === '-') && (!prev || STARTS.has(prev[6]) || prev[7]);
+    const binary = c && BINARY.has(c) && !unary;
+    const rel = c && REL.has(c);
+    if (afterRel && (rel || t[7] || (t[3] && (t[3].length > 3 || EN_WORDS.has(t[3]))))) flushRel();
+    if ((binary || rel) && (ended || (rel && sideOps > 0))) pause();
+    ended = false;
+    if (binary) sideOps++;
+    if (rel || t[7]) sideOps = 0;
+
     if (t[1]) out.push(t[1].replace('.', ` ${W.dot} `));
     else if (t[2]) out.push(W[t[2]]);
     else if (t[3]) out.push(...(t[3].length > 3 || EN_WORDS.has(t[3]) ? [t[3]] : [...t[3]].map(L)));
     else if (t[4] || t[5]) {
       const raw = t[4] || t[5];
-      const prev = toks[i - 1];
       const whole = prev && prev[6] === ')' && closeOf.has(i - 1) && !(toks[closeOf.get(i - 1) - 1]?.[6] === '√');
       if (whole && (raw === '²' || raw === '³')) out.push(raw === '²' ? W.wsq : W.wcube);
       else out.push(...powWords(raw));
-    } else if (t[6]) {
-      const c = t[6];
+      ended = whole || !['²', '³'].includes(raw);
+    } else if (c) {
       if (c === '√' || c === '∛') {
-        if (lang === 'hi') {
-          let at = i + 1;
-          if (toks[at]?.[6] === '(') at = pair.get(at);
-          else while (toks[at + 1] && toks[at + 1].index === toks[at].index + toks[at][0].length && !toks[at + 1][6]) at++;   // "4ac" is one term
-          rootStack.push({ word: c === '√' ? W.root : W.croot, at });
-        }
-        else out.push(c === '√' ? W.root : W.croot);
+        const at = termEnd(i + 1);
+        if (lang === 'hi') rootStack.push({ word: c === '√' ? W.root : W.croot, at });
+        else { out.push(c === '√' ? W.root : W.croot); endsAt.add(at); }
         continue;
       }
       if (c === '(' && pair.has(i) && supAfter(pair.get(i)) && ['²', '³'].includes(toks[pair.get(i) + 1][0])) continue;
-      if (c === ')' && closeOf.has(i) && supAfter(i) && ['²', '³'].includes(toks[i + 1][0])) { out.push(','); continue; }
-      if (c === '−' && (i === 0 || toks[i - 1][6] && !')'.includes(toks[i - 1][6]) || /^\s*$/.test(s.slice(toks[i - 1]?.index ?? 0, t.index).replace(toks[i - 1]?.[0] ?? '', '')) && toks[i - 1]?.[6] === '=')) out.push(W.neg);
-      else out.push(W[c] ?? c);
+      if (c === ')' && closeOf.has(i) && supAfter(i) && ['²', '³'].includes(toks[i + 1][0])) { pause(); continue; }
+      if (lang === 'hi' && HI_AFTER.has(c)) { pause(); afterRel = W[c]; continue; }
+      if (c === '/') endsAt.add(termEnd(i + 1));
+      out.push(unary ? W.neg : W[c] ?? c);
+      if (c === ')') ended = true;
     } else if (t[7]) out.push(t[7]);
+    if (endsAt.has(i)) ended = true;
     // a Hindi root goes after its term (and after the term's own power)
-    while (rootStack.length && rootStack[rootStack.length - 1].at <= i && !(toks[i + 1] && (toks[i + 1][4] || toks[i + 1][5]) && rootStack[rootStack.length - 1].at === i)) {
+    while (rootStack.length && rootStack[rootStack.length - 1].at <= i && !(supAfter(i) && rootStack[rootStack.length - 1].at === i)) {
       out.push(rootStack.pop().word);
+      ended = true;
     }
   }
   while (rootStack.length) out.push(rootStack.pop().word);
-  return out.join(' ').replace(/\s+,/g, ',').replace(/\s+/g, ' ').trim();
+  flushRel();
+  return out.join(' ').replace(/\s+,/g, ',').replace(/,+/g, ',').replace(/\s+/g, ' ').replace(/^,\s*|,\s*$/g, '').trim();
 }
 
 /** Text for reading a maths question aloud (symbols said as words; plain words untouched). */

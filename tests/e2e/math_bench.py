@@ -48,6 +48,13 @@ CASES = [
     ("x squared plus two x equals eight", "en", "x² + 2x = 8"),
     ("the square root of one hundred and forty four is twelve", "en", "√144 is 12"),
     ("a plus b whole squared equals a squared plus two a b plus b squared", "en", "(a + b)² = a² + 2ab + b²"),
+    # 2026-12-07: "all N" words stay words (the ear wrote "तीनों कोणों" as "3 कोणों"), and comparisons
+    ("दोनों कोणों का योग नब्बे डिग्री है", "hi", "दोनों कोणों का योग 90° है"),
+    ("चारों भुजाओं की लंबाई बराबर होती है", "hi", "चारों भुजाओं की लंबाई बराबर होती है"),
+    ("तीनों भुजाओं का योग बारह सेंटीमीटर है", "hi", "तीनों भुजाओं का योग 12 सेंटीमीटर है"),
+    ("एक्स पाँच से कम है", "hi", "x < 5 है"),
+    ("दो एक्स प्लस तीन, नौ से बड़ा या बराबर है", "hi", "2x + 3 ≥ 9 है"),
+    ("x is less than or equal to seven", "en", "x ≤ 7"),
 ]
 
 HI_NUM = {"शून्य": 0, "एक": 1, "दो": 2, "तीन": 3, "चार": 4, "पाँच": 5, "पांच": 5, "छह": 6, "सात": 7, "आठ": 8, "नौ": 9,

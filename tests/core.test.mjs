@@ -2098,20 +2098,20 @@ test('maths paper: the answer is written as notation and read back in words', ()
   let fx = h.say('एक्स का वर्ग प्लस 2 एक्स बराबर 8');
   assert.equal(h.s.pending.math, 'x² + 2x = 8');
   assert.equal(h.s.pending.text, 'एक्स का वर्ग प्लस 2 एक्स बराबर 8', 'her exact words are kept');
-  assert.match(spoken(fx), /मैंने लिखा: एक्स का वर्ग प्लस 2 एक्स बराबर 8। सही है\?/);
+  assert.match(spoken(fx), /मैंने लिखा: एक्स का वर्ग प्लस 2 एक्स, बराबर 8। सही है\?/);
   h.say('सही है');
   const l = h.s.lines[0];
   assert.equal(l.math, 'x² + 2x = 8');
   assert.equal(l.text, 'एक्स का वर्ग प्लस 2 एक्स बराबर 8');
   assert.equal(h.logs('line_saved')[0].math, 'x² + 2x = 8', 'the notation is in the session log');
   fx = h.say('कलम, पढ़ के सुनाओ');
-  assert.match(spoken(fx), /एक्स का वर्ग प्लस 2 एक्स बराबर 8/, 'read-back of the answer says the notation in words');
+  assert.match(spoken(fx), /एक्स का वर्ग प्लस 2 एक्स, बराबर 8/, 'read-back of the answer says the notation in words');
 });
 
 test('maths paper: questions are read aloud in words, plain answers stay plain', () => {
   const h = boot({ questions: ['हल कीजिए: x² + 2x = 8', '(a + b)² का विस्तार लिखिए।'], math: true });
   let fx = h.say('कलम, सवाल दोबारा');
-  assert.match(spoken(fx), /हल कीजिए: एक्स का वर्ग प्लस 2 एक्स बराबर 8/);
+  assert.match(spoken(fx), /हल कीजिए: एक्स का वर्ग प्लस 2 एक्स, बराबर 8/);
   assert.doesNotMatch(spoken(fx), /x²/);
   h.say('दोनों तरफ़ से आठ घटाते हैं');
   assert.equal(h.s.pending.math, undefined, 'a sentence with no maths is not converted');

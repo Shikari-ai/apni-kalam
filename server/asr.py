@@ -1485,6 +1485,55 @@ def paperwords_on() -> bool:
     return os.environ.get("ASR_PAPER_WORDS", "on").strip().lower() not in ("off", "0", "no", "false")
 
 
+# "तीनों कोणों" (all three angles) written "3 कोणों": shown digits, the maths ear writes the
+# "all N" words as digits too (2 of 3 browser-mic clips of "तीनों कोणों का योग 180 डिग्री होता है",
+# 2 Dec), and a read-back of "3" ("तीन") sounds almost like what she said. Teaching the maths prompt
+# the "all" words cost other maths lines (bench 24/31 against 27/31, 7 Dec), so instead: only when
+# a digit 2-10 stands before a plain word, Koyal hears the line too, and where Koyal wrote that
+# number's "all" word before the same word, the "all" word goes back.
+ALL_N = {2: ("दोनों", "दोनो"), 3: ("तीनों", "तीनो"), 4: ("चारों", "चारो"), 5: ("पाँचों", "पांचों", "पाँचो", "पांचो"),
+         6: ("छहों", "छहो", "छओं"), 7: ("सातों", "सातो"), 8: ("आठों", "आठो"), 10: ("दसों", "दसो")}
+# words a digit stands before in maths itself: letters, operators, units ("3 एक्स", "5 बराबर")
+MATHS_WORDS = {
+    "एक्स", "ऐक्स", "वाई", "बाई", "य", "ज़ेड", "जेड", "ए", "ऐ", "बी", "सी", "डी", "एफ", "एच", "एल", "एम", "एन", "पी",
+    "क्यू", "आर", "एस", "टी", "वी", "प्लस", "माइनस", "गुणा", "गुणे", "भाग", "बटा", "बता", "बाय", "बराबर", "इक्वल",
+    "इक्वल्स", "का", "की", "के", "डिग्री", "प्रतिशत", "घात", "वर्ग", "घन", "स्क्वेयर", "स्क्वायर", "क्यूब", "कोष्ठक",
+    "दशमलव", "पाई", "थीटा", "से", "या", "और", "है", "हैं", "होता", "होती", "होते", "सेंटीमीटर", "मीटर", "रुपये",
+}
+
+
+def all_n_words(text: str, speech) -> dict:
+    """{"text", "swaps", "index"} like paperwords.fix: each "3 कोणों" Koyal heard as "तीनों कोणों"
+    gets its "all" word back. Nothing is asked of Koyal when no digit 2-10 stands before a plain word."""
+    toks = hinglish._split(text)
+    words = [w for _, w, _ in toks]
+    swaps, index = [], []
+    # the same word without its nasal mark ("तीनो भुजाओं", bench 7 Dec): its usual spelling
+    for i, w in enumerate(words):
+        for forms in ALL_N.values():
+            if w in forms[1:]:
+                swaps.append((w, forms[0], "all_n")); index.append(i); words[i] = forms[0]
+    spots = [i for i in range(len(words) - 1)
+             if words[i].isdigit() and int(words[i]) in ALL_N and hinglish.is_deva(words[i + 1])
+             and words[i + 1] not in MATHS_WORDS and len(hinglish.sound_key(words[i + 1])) >= 2]
+    heard: list[str] = []
+    if spots and _state.koyal:
+        try:
+            heard = [w for _, w, _ in hinglish._split(koyal_ear.hear(speech)["text"])]
+        except Exception as exc:      # noqa: BLE001  (no second opinion: her line stays as written)
+            log.warning("all-N check: Koyal failed: %s", exc)
+    for i in spots if heard else []:
+        forms = ALL_N[int(words[i])]
+        if any(heard[k] in forms and hinglish.similarity(heard[k + 1], words[i + 1]) >= 0.75
+               for k in range(len(heard) - 1)):
+            swaps.append((words[i], forms[0], "all_n"))
+            index.append(i)
+            words[i] = forms[0]
+    if not swaps:
+        return {"text": text, "swaps": [], "index": []}
+    return {"text": " ".join(pre + w + post for (pre, _, post), w in zip(toks, words)), "swaps": swaps, "index": index}
+
+
 def koyal_may_be_command(text: str) -> bool:
     from . import lexicon
     words = [w for w in (re.sub(r"[^\wऀ-ॿ]", "", t) for t in str(text or "").split()) if w]
@@ -1917,4 +1966,11 @@ def transcribe(data: bytes, lang: str = "hi", mode: str = "answer",
             log.info("STT paper words: %r", out["paper_words"])
             words = paperwords.respell_words(words, text, pw)
             text = pw["text"]
+    if maths_decode and lang == "hi" and text:
+        an = all_n_words(text, speech)        # "3 कोणों" -> "तीनों कोणों" when Koyal heard "तीनों"
+        if an["swaps"]:
+            out["all_n"] = [[a, b] for a, b, _ in an["swaps"]]
+            log.info("STT all-N words: %r", out["all_n"])
+            words = paperwords.respell_words(words, text, an)
+            text = an["text"]
     return done(text=text, words=words, **stats)

@@ -254,6 +254,7 @@ Space):
 | एक्स, वाई, ए, बी, सी … (or x, y, a, b) | x, y, a, b, c |
 | प्लस · माइनस · गुणा / times · भाग / divided by | + · − · × · ÷ |
 | बराबर / इक्वल्स / equals · बराबर नहीं | = · ≠ |
+| *"एक्स पाँच से कम है"* · *"… से बड़ा / से ज़्यादा"* · *"… से कम / बड़ा या बराबर"* · *"… के बराबर"* (or less than, greater than or equal to) | x < 5 · x > 5 · ≤ / ≥ · x = 5 |
 | बटा / बाय / by / over (*"दो बटा तीन"*, *"ए बाय बी"*) | 2/3 · a/b |
 | का वर्ग / स्क्वायर / square / squared · का घन / क्यूब / cubed · की घात / to the power | x² · x³ · xⁿ |
 | … का पूरा वर्ग / whole squared (*"ए प्लस बी का पूरा वर्ग"*) | (a + b)² |
@@ -405,7 +406,12 @@ turbo on a CPU.
   sin/cos/tan. A letter counts as a variable only next to other maths, so ordinary Hindi words
   are never touched.
 - **The read-back is made from what will be written**, turned back into words: "x² + 2x = 8" is
-  read *"एक्स का वर्ग प्लस 2 एक्स बराबर 8"*. If the conversion is wrong, she hears it and says *"galat"*.
+  read *"एक्स का वर्ग प्लस 2 एक्स, बराबर 8"*. If the conversion is wrong, she hears it and says *"galat"*.
+  It pauses where a fraction, bracket, root or power ends, so similar lines sound different: "1/x + 2"
+  is *"1 बटा एक्स, प्लस 2"*, "1/(x + 2)" is *"1 बटा कोष्ठक एक्स प्लस 2 कोष्ठक बंद"*, "xⁿ⁺¹" is *"एक्स की
+  घात कोष्ठक एन प्लस 1 कोष्ठक बंद"*; "x < 5" is read the Hindi way, *"एक्स, 5 से कम"*.
+- "All N" words stay words: when the maths ear writes "3 कोणों" and the Hindi ear heard *"तीनों
+  कोणों"*, the answer book says *"तीनों कोणों"*.
 - Questions with symbols are read aloud in words too: *"हल कीजिए: एक्स का वर्ग प्लस 2 एक्स बराबर 8"*.
 - The answer book prints the notation, and under it her words as she said them.
 
