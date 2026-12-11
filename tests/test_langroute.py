@@ -67,6 +67,60 @@ def test_language_id_only_picks_the_lane_language():
     assert langroute.needs_lid(langroute.decide(leaving)) and not langroute.needs_lid(langroute.decide(staying))
 
 
+def test_english_question_is_spotted_from_the_hint():
+    q = "How does Apni Kalam help a blind student in an exam? Answer in four sentences."
+    assert langroute.english_question(q)
+    assert not langroute.english_question("अपनी कलम क्या है? चार वाक्यों में बताइए।")
+    assert not langroute.english_question("भाप, आलिंद, निलय। मानव हृदय में कितने कक्ष होते हैं? DNA")
+    assert langroute.english_question("photosynthesis, chlorophyll। What is photosynthesis? Explain.")
+    assert not langroute.english_question("")
+    assert not langroute.english_question(None)
+    assert not langroute.english_question("x² + 2x = 8")          # too few letters to tell
+    assert not langroute.english_question("What is DNA?")         # under the 12-letter floor: stays Hindi-paper default
+    # Hinglish questions are not English: at least 3 Latin letters for every Devanagari one
+    assert not langroute.english_question("Photosynthesis के लिए पौधों को किन चीज़ों की ज़रूरत होती है?")
+    assert not langroute.english_question("Newton का third law of motion अपने शब्दों में समझाइए।")
+
+
+def test_english_question_reads_the_question_not_the_key_words():
+    # the app sends the paper's key words, "। ", then the question (web/app.js questionHint)
+    hi_kw = "अपनी कलम, दृष्टिहीन, परीक्षा, उत्तर पुस्तिका, ब्रेल, लेखक, सहायक, समय"
+    en_q = "How does Apni Kalam help a blind student in an exam? Answer in four sentences."
+    assert langroute.english_question(f"{hi_kw}। {en_q}")                       # Hindi key words don't hide it
+    en_kw = "DNA, RNA, chromosome, gene, nucleus, mitochondria"
+    assert not langroute.english_question(f"{en_kw}। DNA क्या है?")              # English key words don't fake it
+    assert not langroute.english_question(f"{en_kw}। जल चक्र में वाष्पीकरण का क्या महत्व है?")
+    assert langroute.english_question(f"{en_kw}। {en_q}")
+    # a Hindi question with its own "। " and no key words stays Hindi
+    assert not langroute.english_question("प्रकाश संश्लेषण क्या है। इसके दो उदाहरण दीजिए।")
+
+
+def test_english_question_skips_the_hinglish_shortcut():
+    # 11 Dec rehearsal, demo paper Q2 (English): Koyal's Devanagari of an English answer, 18 of 44 words
+    # English-looking and 7 Hindi grammar words ("अपनी कलम" x3, and "he/or/has" heard as ही/और/है)
+    s = {**sig(44, eng=18, oov=11), "hi_grammar": 7}
+    kept = langroute.decide(s, None, "english")
+    assert kept["lane"] == "koyal" and kept["why"] == "hinglish_kept"          # a Hindi question: as before
+    first = langroute.decide(s, None, "english", english_question=True)
+    assert first["lane"] == "koyal" and langroute.needs_lid(first)              # an English question: ask
+    r = langroute.decide(s, lid(0.999, 0.001), "english", english_question=True)
+    assert r["lane"] == "whisper" and r["lang"] == "en" and r["en_question"]    # heard as English: leaves
+    r = langroute.decide(s, lid(0.02, 0.9, 0.08), "english", english_question=True)
+    assert r["lane"] == "koyal" and r["why"] == "hinglish_kept"                 # heard as Hindi: still stays
+    # not sure enough: "शिखर और आराम Motors." (p_en 0.66) and "Page तीन... Mr. Vikram Raizada और परिवार।"
+    # (0.57) came out in Roman letters at the 0.50 line (11 Dec, 403 clips); the override needs 0.80
+    short = {**sig(4, eng=1, oov=0), "hi_grammar": 1}
+    for p in (0.664, 0.568):
+        r = langroute.decide(short, lid(p, 1 - p), "english", english_question=True)
+        assert r["lane"] == "koyal" and r["why"] == "hinglish_kept", p
+    assert langroute.decide(short, lid(0.95, 0.05), "english", english_question=True)["lane"] == "whisper"
+    # the bar is only for answers the Hinglish shortcut would keep: other flagged answers keep the 0.50 line
+    plain = {**sig(10, eng=4), "hi_grammar": 1}
+    assert langroute.decide(plain, lid(0.6, 0.4), "english", english_question=True)["lane"] == "whisper"
+    assert langroute.decide(plain, lid(0.6, 0.4), "english")["lane"] == "whisper"
+    assert langroute.decide(sig(12), None, "english", english_question=True)["lane"] == "koyal"   # Hindi text
+
+
 def test_english_mode_lets_only_english_answers_leave():
     leaving = sig(6, eng=4)
     first = langroute.decide(leaving, None, "english")           # text says "may leave": ask the language ID

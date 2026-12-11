@@ -19,6 +19,7 @@ import io
 import json
 import logging
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -123,8 +124,16 @@ def status() -> dict:
 
 # ---- splitting -----------------------------------------------------------------
 
+DANDA = "।॥"          # Devanagari full stops: punctuation, not letters
+SPLIT_VERSION = 2     # in the TTS cache key (speak): 2 = the danda is punctuation (11 Dec)
+
+
 def script_of(ch: str) -> str | None:
-    """'hi' for Devanagari, 'en' for other letters, None for digits/space/punctuation."""
+    """'hi' for Devanagari, 'en' for other letters, None for digits/space/punctuation (the danda too:
+    after an English word it is that sentence's full stop; on its own at the start of a Hindi chunk the
+    Hindi voice reads it out as "पूर्णविराम", 11 Dec: "...perfectionally। सही है?")."""
+    if ch in DANDA:
+        return None
     cp = ord(ch)
     if 0x0900 <= cp <= 0x097F or 0xA8E0 <= cp <= 0xA8FF or 0x1CD0 <= cp <= 0x1CFF:
         return "hi"
@@ -153,7 +162,20 @@ def split_runs(text: str, default: str = "hi") -> list[tuple[str, str]]:
             lead = ""
     if not runs:
         runs = [[default, lead]]
-    return [(lang, chunk.strip()) for lang, chunk in runs if chunk.strip()]
+    out = [(lang, _tidy(lang, chunk)) for lang, chunk in runs]
+    return [(lang, chunk) for lang, chunk in out if chunk]
+
+
+_LEAD_STOPS = re.compile(r"^[\s।॥.,;:!?]+")
+
+
+def _tidy(lang: str, chunk: str) -> str:
+    """A chunk never starts with a stop (a voice reads a lone stop out loud), and an English chunk
+    ends its sentences with "." rather than a danda ("perfectionally।" -> "perfectionally.")."""
+    if lang == "en":
+        chunk = re.sub(r"\s*[।॥]+", ".", chunk)
+        chunk = re.sub(r"([.?!])\.+", r"\1", chunk)
+    return _LEAD_STOPS.sub("", chunk).strip()
 
 
 # ---- synthesis -----------------------------------------------------------------
@@ -276,7 +298,8 @@ def speak(text: str, lang: str = "auto", rate: float = 1.0) -> tuple[bytes, str]
     engine = engines.pop() if len(engines) == 1 else "mixed"
     # The voices in use are part of the key: adding Piper later must not replay old espeak audio.
     voices = "|".join(f"{x}={voice_label(x)}" for x in langs)
-    key = hashlib.sha1(f"{text}\x00{lang}\x00{rate:.2f}\x00{voices}".encode("utf-8")).hexdigest()
+    # SPLIT_VERSION: how text is cut between the voices; a change must not replay audio cut the old way
+    key = hashlib.sha1(f"{text}\x00{lang}\x00{rate:.2f}\x00{voices}\x00{SPLIT_VERSION}".encode("utf-8")).hexdigest()
     path = cache_dir() / f"{key}.wav"
     if path.is_file():
         return path.read_bytes(), engine

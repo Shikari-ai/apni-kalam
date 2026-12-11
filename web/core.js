@@ -61,7 +61,8 @@ export const DEFAULTS = Object.freeze({
   extra: 0,
   practice: true, // false skips the practice round
   math: false, // a maths paper: answers become notation (web/math.js), read back in words
-  unsureThreshold: 0.6, // word probability below this gets "shayad"
+  unsureThreshold: 0.6, // word probability below this is unsure: underlined on the sheet
+  speakUnsure: false, // true: also say "shayad"/"maybe" before unsure words in the read-back (off since 11 Dec)
   replySilenceMs: 8000, // CONFIRMING: this much silence counts as an unclear reply
   actionSilenceMs: 16000, // CONFIRM_ACTION: this much silence = "kuch nahi badla"
   pauseMs: 1500, // LISTENING: a pause this long can carry a time warning
@@ -233,14 +234,16 @@ export function createMachine(config = {}) {
     const v = PRACTICE_SEND.has(key) && keyMode() ? { ...(vars || {}), send: t('practice_send', S.lang) } : vars;
     return { key, vars: v, text: t(key, S.lang, v) };
   };
-  const marker = () => t('shayad', S.lang);
+  // Unsure words are only underlined (user, 11 Dec); the spoken "shayad" comes back with speakUnsure.
+  const marker = () => (cfg.speakUnsure ? t('shayad', S.lang) : '');
   const examT = () => (S.timer.startedAt != null && S.lastNow != null ? round1(Math.max(0, S.lastNow - S.timer.startedAt) / 1000) : 0);
   const linesOf = (q) => S.lines.filter((l) => l.q === q);
 
   function spokenOf(l) {
-    if (l.math) return `${l.all_unsure || l.unsure?.length ? `${marker()} ` : ''}${mathSpeech(l.math, S.lang)}`;   // what is written, in words
+    const m = marker();
+    if (l.math) return `${m && (l.all_unsure || l.unsure?.length) ? `${m} ` : ''}${mathSpeech(l.math, S.lang)}`;   // what is written, in words
     // A line written "marked unsure" as a whole gets one marker in front.
-    if (l.all_unsure) return `${marker()} ${l.text}`;
+    if (l.all_unsure) return m ? `${m} ${l.text}` : l.text;
     return spokenWithMarks(l.text, l.words, l.unsure, marker());
   }
 

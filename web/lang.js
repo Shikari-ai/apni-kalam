@@ -1080,7 +1080,7 @@ export function spokenWithMarks(text, words, unsureIdx, marker = LINES.hi.shayad
   const out = [];
   parts.forEach((w, i) => {
     if (!w) return;
-    if (unsure.has(i) && !unsure.has(i - 1)) out.push(marker);
+    if (marker && unsure.has(i) && !unsure.has(i - 1)) out.push(marker);
     out.push(w);
   });
   return out.join(' ');

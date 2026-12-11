@@ -269,8 +269,17 @@ export function stopHealthPolling() {
 
 // ---------------------------------------------------------------- pure text helpers
 
-const DEVANAGARI = /[ऀ-ॿ꣠-ꣿ]/;
+// Devanagari LETTERS: the danda (। ॥) is punctuation, so "perfectionally।" stays English (11 Dec: a
+// chunk starting with "।" was read out as "पूर्णविराम" by the Hindi voice).
+const DEVANAGARI = /[ऀ-ॣ०-ॿ꣠-ꣿ]/;
 const LATIN = /[A-Za-z]/;
+const LEAD_STOPS = /^[\s।॥.,;:!?]+/u;
+/** A run never starts with a stop; an English run ends its sentences with "." rather than a danda. */
+function tidyRun(lang, text) {
+  let t = text;
+  if (lang === 'en') t = t.replace(/\s*[।॥]+/gu, '.').replace(/([.?!])\.+/g, '$1');
+  return t.replace(LEAD_STOPS, '').trim();
+}
 
 /**
  * Split mixed text into script runs: Devanagari -> 'hi', Latin -> 'en'. Digits and punctuation
@@ -294,7 +303,7 @@ export function splitRuns(text, fallback = 'hi') {
     runs.push(cur);
   }
   if (!runs.length && prefix.trim()) runs.push({ lang: fallback, text: prefix });
-  return runs.map((r) => ({ lang: r.lang, text: r.text.trim() })).filter((r) => r.text);
+  return runs.map((r) => ({ lang: r.lang, text: tidyRun(r.lang, r.text) })).filter((r) => r.text);
 }
 
 /** Split text into sentence-sized parts (browser voices cut off very long utterances). */

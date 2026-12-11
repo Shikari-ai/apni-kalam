@@ -923,6 +923,17 @@ test('splitRuns sends Devanagari to Hindi and Latin to English', () => {
   assert.deepEqual(splitRuns(''), []);
 });
 
+test('splitRuns: the danda is punctuation, never a Hindi chunk of its own (11 Dec "पूर्णविराम")', () => {
+  assert.deepEqual(splitRuns('मैंने लिखा: Apni Kalam will write it far more perfectionally। सही है?'), [
+    { lang: 'hi', text: 'मैंने लिखा:' },
+    { lang: 'en', text: 'Apni Kalam will write it far more perfectionally.' },
+    { lang: 'hi', text: 'सही है?' },
+  ]);
+  assert.deepEqual(splitRuns('I wrote: It works. । Is it right?'), [{ lang: 'en', text: 'I wrote: It works. Is it right?' }]);
+  assert.deepEqual(splitRuns('सही है। अगला सवाल।'), [{ lang: 'hi', text: 'सही है। अगला सवाल।' }]);
+  assert.deepEqual(splitRuns('। सही है?'), [{ lang: 'hi', text: 'सही है?' }]);
+});
+
 test('splitSentences keeps parts short for browser voices', () => {
   assert.deepEqual(splitSentences('एक। दो? Three.'), ['एक।', 'दो?', 'Three.']);
   const long = Array.from({ length: 60 }, (_, i) => 'word' + i).join(' ');

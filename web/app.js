@@ -2553,7 +2553,7 @@ function renderSheet(sh) {
   html += `<div class="howto">
       <p class="promise">Every line below was read back to the candidate and written <b>only after the candidate said “<span lang="hi">सही है</span>”</b>. The candidate’s exact words: nothing added, nothing corrected.</p>
       <p class="legend">
-        <span><span class="k"><u class="unsure">word</u></span><span>the ear was unsure of this word; it was read back with “shayad”</span></span>
+        <span><span class="k"><u class="unsure">word</u></span><span>the ear was unsure of this word</span></span>
         <span><span class="k q">?</span><span>in the margin marks a line with unsure words</span></span>
         <span><span class="k mono">[03:58]</span><span>minutes and seconds from the start of the exam</span></span>
       </p></div>`;

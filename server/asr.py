@@ -1575,7 +1575,8 @@ def _route_answer(speech: np.ndarray, koyal_text: str, hint: str | None = None, 
     quickest Whisper model loaded: turbo on a GPU, small on a CPU; if it fails, the lane writes Hindi."""
     t0 = time.perf_counter()
     sig = langroute.text_signal(koyal_text, hint)
-    r = langroute.decide(sig, ear=ear)
+    eq = langroute.english_question(hint)          # an English question: Hindi-looking words don't keep it on Koyal
+    r = langroute.decide(sig, ear=ear, english_question=eq)
     if langroute.needs_lid(r) and koyal_may_be_command(koyal_text):
         # "कलम, कितना टाइम बचा" has an English word, but it is a command: it stays on Koyal and
         # the command double-check hears it (2 Dec GPU exams: the English lane wrote "Column, how
@@ -1586,7 +1587,7 @@ def _route_answer(speech: np.ndarray, koyal_text: str, hint: str | None = None, 
         try:
             with _run_lock:
                 lid = langroute.detect(lm, speech)
-            r = langroute.decide(sig, lid, ear=ear)
+            r = langroute.decide(sig, lid, ear=ear, english_question=eq)
         except Exception as exc:          # optional: the lane then decodes in the paper's language
             log.warning("STT route: language ID failed (%s)", exc)
     r.pop("check_lid", None)

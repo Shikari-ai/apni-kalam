@@ -74,8 +74,8 @@ the coding tool was dictated with Wispr Flow (see [BUILD_LOG.md](BUILD_LOG.md)).
   before the fix), 14 of 15 on a CPU. Hindi, Hinglish and noise clips unchanged; 7 of 7 Hindi-paper exams passed.
 - **Koyal downloads by itself** (4 Dec): the build fetches Koyal's files from a public Cloudflare R2 link (a 566 MB
   zip in two parts, every file checked by SHA-256). Before this, a fresh clone fell back to Whisper for Hindi.
-- **"शायद" marks and the timing guard on Koyal's answers too** (4 Dec): Koyal now gives every word a confidence
-  and its times, as Whisper does. Its unsure words are read back with *"शायद"* and underlined on the sheet,
+- **Unsure-word marks and the timing guard on Koyal's answers too** (4 Dec): Koyal now gives every word a confidence
+  and its times, as Whisper does. Its unsure words are underlined on the sheet,
   and a word that starts after her voice stopped is dropped. On 418 FLEURS + 259 interview clips through the app:
   0.32 / 0.78 marks per sentence, 58% / 63% of them on a really wrong word, and not one text changed
   (same 6.6% and 22.1% as before).
@@ -367,8 +367,8 @@ turbo on a CPU.
 
 **c. A misheard word never goes in silently.**
 - Every sentence is **read back before it is saved**. Nothing is written until she says *"sahi hai"*.
-- A word the model is unsure of (confidence below 0.6) is read back with *"शायद"* in front and
-  printed underlined, with a **?** in the margin. Every ear: since 4 Dec Koyal gives each word a
+- A word the model is unsure of (confidence below 0.6) is printed underlined, with a **?** in the
+  margin. Every ear: since 4 Dec Koyal gives each word a
   confidence too. It is set by the word's least sure piece and scaled so that Koyal's own 0.5 sits on
   the 0.6 line (`server/koyal_sherpa.py`). Through the app it marks 0.32 words per sentence on 418 FLEURS
   clips and 0.78 on 259 interview clips. 58% and 63% of the marked words are really wrong, against 7%

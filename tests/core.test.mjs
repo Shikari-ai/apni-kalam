@@ -330,7 +330,7 @@ test('FULL EXAM: practice, 2 questions, galat, sahi hai, hatao with confirm, war
   // Question 1: an answer with one unsure word, read back with "shayad".
   fx = h.say('Photosynthesis mein paudhe dhoop se khana banate hain', [3]);
   assert.equal(h.s.name, STATES.CONFIRMING);
-  assert.equal(spoken(fx), 'मैंने लिखा: Photosynthesis mein paudhe शायद dhoop se khana banate hain। सही है?');
+  assert.equal(spoken(fx), 'मैंने लिखा: Photosynthesis mein paudhe dhoop se khana banate hain। सही है?');   // unsure: underlined only
   assert.deepEqual(listens(fx), ['reply']);
   assert.equal(h.s.lines.length, 0, 'nothing is saved before sahi hai');
   assert.equal(h.s.pending.text, 'Photosynthesis mein paudhe dhoop se khana banate hain');
@@ -437,8 +437,25 @@ test('saved line keeps the words and unsure indices for the sheet', () => {
   for (const k of ['q', 'text', 'words', 'unsure', 'clip_id', 'reply_clip_id', 't']) assert.ok(k in saved, k);
 });
 
+test('unsure words are underlined, not spoken (default since 11 Dec)', () => {
+  let h = boot();
+  let fx = h.send({ type: 'utterance', text: 'a b c', words: words('a b c'), unsure: [2], clipId: 'x' });
+  assert.equal(spoken(fx), 'मैंने लिखा: a b c। सही है?');
+  assert.doesNotMatch(spoken(fx), /शायद/);
+  assert.deepEqual(h.s.pending.unsure, [2]);
+  h.say('sahi hai');
+  assert.deepEqual(h.s.lines.at(-1).unsure, [2], 'still underlined on the sheet');
+  fx = h.say('Kalam, padh ke sunao');
+  assert.doesNotMatch(spoken(fx), /शायद/);
+  h = exam({ lang: 'en', minutes: 30 });
+  h.send({ type: 'start' }); h.step({ type: 'tts_done' }); h.send({ type: 'calibrated' });
+  h.say('Asha'); h.say('yes'); h.say('Kalam, help');
+  fx = h.say('Plants need sunlight', [2]);
+  assert.equal(spoken(fx), 'I wrote: Plants need sunlight. Is it right?');
+});
+
 test('unsure indices passed in the utterance are used as given', () => {
-  const h = boot();
+  const h = boot({ speakUnsure: true });
   const fx = h.send({ type: 'utterance', text: 'a b c', words: words('a b c'), unsure: [2], clipId: 'x' });
   assert.match(spoken(fx), /a b शायद c/);
   assert.deepEqual(h.s.pending.unsure, [2]);
@@ -760,7 +777,7 @@ test('resolveCommand rule 7: a misheard bare "agla sawal" moves on only when sho
 });
 
 test('where, read back with shayad, help, repeat', () => {
-  const h = boot();
+  const h = boot({ speakUnsure: true });
   h.say('Paudhe oxygen chhodte hain', [1]); h.say('sahi hai');
   h.say('Raat mein nahi'); h.say('sahi hai');
   let fx = h.say('Kalam, kahan hoon');
@@ -813,7 +830,7 @@ test('speech rate and language switch', () => {
 });
 
 test('English exam: English lines, "maybe" marker, yes/no/wrong replies', () => {
-  const h = exam({ lang: 'en', minutes: 30 });
+  const h = exam({ lang: 'en', minutes: 30, speakUnsure: true });
   h.send({ type: 'start' }); h.step({ type: 'tts_done' });
   let fx = h.send({ type: 'calibrated' });
   assert.match(spoken(fx), /^First, a short practice/);
@@ -1529,7 +1546,7 @@ test('review: only this question, "shayad" before unsure words, progress counts 
   h.say('Kalam, sawaal ek');
   fx = h.send({ type: 'key_double' });
   assert.deepEqual(keys(fx), ['review_lines', 'review_progress', 'time_left_extra', 'review_go_on']);
-  assert.match(spoken(fx), /^सवाल 1, अब तक आपने लिखा: Paudhe शायद hare hote hain\. 3 में से 3 सवालों के जवाब लिखे।/);
+  assert.match(spoken(fx), /^सवाल 1, अब तक आपने लिखा: Paudhe hare hote hain\. 3 में से 3 सवालों के जवाब लिखे।/);
   assert.ok(!spoken(fx).includes('H2O'), 'other questions are not read');
 });
 
@@ -1563,7 +1580,7 @@ test('double tap while confirming repeats the read-back; the line stays pending,
   assert.equal(h.s.pending.tries, 1);
   const fx = h.send({ type: 'key_double' });
   assert.deepEqual(keys(fx), ['readback']);
-  assert.equal(spoken(fx), 'मैंने लिखा: Paudhe शायद hare hote hain। सही है?');
+  assert.equal(spoken(fx), 'मैंने लिखा: Paudhe hare hote hain। सही है?');
   assert.deepEqual(listens(fx), ['reply']);
   assert.equal(h.s.name, STATES.CONFIRMING);
   assert.equal(h.s.pending.tries, 1);

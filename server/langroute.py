@@ -64,6 +64,15 @@ ENG_MIXED = float(os.environ.get("LANGROUTE_ENG_MIXED", "0.10"))    # ...or this
 OOV_MIXED = float(os.environ.get("LANGROUTE_OOV", "0.10"))          # ...with this much unknown to the dictionary
 LID_EN = float(os.environ.get("LANGROUTE_LID_EN", "0.50"))          # p(en) share: the lane writes English
 HI_GRAMMAR = float(os.environ.get("LANGROUTE_HI_GRAMMAR", "0.15"))  # Hindi grammar words: Hinglish, stays (english mode)
+# A question written in English (Latin letters, the hint the app sends): its answer may hold Hindi-looking
+# words without being Hinglish ("Apni Kalam"; Koyal hears English "he", "or", "has" as ही, और, है), so the
+# Hinglish shortcut is skipped and the language ID decides (11 Dec rehearsal: an English answer to the demo
+# paper's English question had 7 such words in 44 and stayed on Koyal, written in Devanagari).
+EN_QUESTION_MIN_LATIN = 12
+# ...and such an answer (Hindi grammar 15%+) leaves only when the language ID is this sure it is English: 403 clips
+# under an English question, 11 Dec: the 42 the old rule kept scored p(en) <= 0.66 (two short, name-heavy Hinglish
+# lines at 0.57 and 0.66 came out in Roman letters at the 0.50 line), every English answer 0.999+ (the rehearsal's too)
+LID_EN_QUESTION = float(os.environ.get("LANGROUTE_LID_EN_QUESTION", "0.80"))
 # A Whisper Hindi ear (Koyal not installed): this many words and not one Hindi grammar word -> ask the language ID
 NOGRAM_MIN_WORDS = int(os.environ.get("LANGROUTE_NOGRAM_WORDS", "3"))
 # ...and when that Whisper ear already wrote this share of the words in Latin letters, it is English already
@@ -290,7 +299,22 @@ def english_confidence(words: list[dict], hint: str | None = None) -> tuple[floa
     return eng_p, odd_p
 
 
-def decide(sig: dict, lid: dict | None = None, how: str | None = None, ear: str = "koyal") -> dict:
+def english_question(hint: str | None) -> bool:
+    """Is the question she is answering written in English? `hint` = what the app sends with an
+    answer (web/app.js questionHint: the paper's key words, "। ", then the question). Only the question
+    counts: the key words are the whole paper's, so Hindi ones would hide an English question and English
+    ones would make a Hindi question look English (key words never hold "।": papers.clean_keywords splits
+    on it). English = 12+ Latin letters, at least 3 for every Devanagari letter."""
+    if not hint:
+        return False
+    q = hint.split("। ", 1)[-1]
+    latin = len(re.findall(r"[A-Za-z]", q))
+    deva = len(re.findall(r"[ऀ-ॿ]", q))
+    return latin >= EN_QUESTION_MIN_LATIN and latin >= 3 * deva
+
+
+def decide(sig: dict, lid: dict | None = None, how: str | None = None, ear: str = "koyal",
+           english_question: bool = False) -> dict:
     """{lane: 'koyal'|'whisper', why, lang, eng, oov, n, p_en?, check_lid?}. Pure: no model, no clock.
 
     sig = text_signal(the Hindi ear's text). lid = detect(...) or None. how = 'hinglish' | 'english'
@@ -298,7 +322,9 @@ def decide(sig: dict, lid: dict | None = None, how: str | None = None, ear: str 
     language ID is asked (check_lid) and only picks the lane's language ('en' when Whisper hears
     English, else 'hi') -- or, with how='english', lets only English answers leave.
     ear = 'koyal' (default) or 'whisper': a Whisper model forced to Hindi is the Hindi ear (Koyal not
-    installed). lane 'koyal' then means "the Hindi ear's text stands"."""
+    installed). lane 'koyal' then means "the Hindi ear's text stands".
+    english_question = the question is written in English (english_question()): Hindi grammar words do
+    not keep the answer on Koyal; the language ID decides, and Hinglish it hears as Hindi still stays."""
     how = how or mode()
     n = sig["n"]
     base = {"eng": sig["eng"], "oov": sig["oov"], "n": n, "lang": "hi"}
@@ -324,17 +350,24 @@ def decide(sig: dict, lid: dict | None = None, how: str | None = None, ear: str 
     else:
         return {"lane": "koyal", "why": "hindi", **base}
     # Hindi grammar: Hinglish, not an English sentence. The default (english) mode keeps it on Koyal
-    # without asking the language ID, which heard such answers as English (real interviews, 3 Dec).
+    # without asking the language ID, which heard such answers as English (real interviews, 3 Dec) --
+    # except under a question written in English, where an English answer has Hindi-looking words too
+    # ("अपनी कलम", and "he/or/has" heard as ही/और/है): there the language ID decides (Hinglish it hears
+    # as Hindi still stays, only a sure English verdict (LID_EN_QUESTION) lets it leave, and asr.py's
+    # lane_translated guard still rejects a translating lane).
     hi_share = sig.get("hi_grammar", 0) / n
     base["hi_grammar"] = sig.get("hi_grammar", 0)
-    if how == "english" and hi_share >= HI_GRAMMAR:
+    if english_question:
+        base["en_question"] = True
+    hinglish = how == "english" and hi_share >= HI_GRAMMAR      # the Hinglish shortcut would keep it
+    if hinglish and not english_question:
         return {"lane": "koyal", "why": "hinglish_kept", **base}
     base["check_lid"] = True
     english = False
     if lid is not None:
         p_en = en_share(lid)
         base["p_en"] = round(p_en, 3)
-        english = p_en >= LID_EN
+        english = p_en >= (LID_EN_QUESTION if hinglish else LID_EN)
         if english:
             base["lang"] = "en"
     if (how == "english" or why == "no_hindi_grammar") and not english:

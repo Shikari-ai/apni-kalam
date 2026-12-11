@@ -217,6 +217,20 @@ def test_split_runs_mixed_scripts():
         ("en", "Photosynthesis"), ("hi", "में पौधे"), ("en", "sunlight"), ("hi", "से खाना बनाते हैं।")]
 
 
+def test_split_runs_danda_is_punctuation():
+    """11 Dec: an English answer on a Hindi paper is read back as "मैंने लिखा: ...perfectionally। सही है?";
+    the "।" opened a Hindi chunk and the Hindi voice read it out as "पूर्णविराम". It is punctuation: it
+    stays with the English sentence (as "."), and no chunk starts with a stop."""
+    assert tts.split_runs("मैंने लिखा: Apni Kalam will write it far more perfectionally। सही है?") == [
+        ("hi", "मैंने लिखा:"), ("en", "Apni Kalam will write it far more perfectionally."), ("hi", "सही है?")]
+    assert tts.split_runs("I wrote: It works.। Is it right?") == [("en", "I wrote: It works. Is it right?")]
+    assert tts.split_runs("सही है। अगला सवाल।") == [("hi", "सही है। अगला सवाल।")]       # Hindi: unchanged
+    assert tts.split_runs("। सही है?") == [("hi", "सही है?")]
+    assert tts.split_runs("पौधे sunlight से खाना बनाते हैं।") == [
+        ("hi", "पौधे"), ("en", "sunlight"), ("hi", "से खाना बनाते हैं।")]
+    assert tts.split_runs("।") == []
+
+
 def test_split_runs_neutral_characters():
     # Digits and punctuation stay with the run before them; leading ones join the first run.
     assert tts.split_runs("सवाल 1, तीन में से: DNA क्या है?") == [
@@ -1035,6 +1049,60 @@ def test_hinglish_with_hindi_grammar_stays_on_koyal(client, monkeypatch):
     assert body["route"]["lane"] == "koyal" and body["route"]["why"] == "hinglish_kept"
     assert body["route"]["hi_grammar"] >= 5
     assert fake.langs == []                               # nothing decoded it again
+
+
+# 11 Dec rehearsal, demo paper Q2 (an English question on a Hindi paper): Koyal's Devanagari of an English
+# answer, with "अपनी कलम" x3 and "he/or/has" heard as ही/और/है (7 Hindi grammar words of 44).
+KOYAL_REHEARSAL_Q2 = ("अपनी कलम लेट स्टूडेंट स्पीक हिज़ क्वेश्चन आंसर्स एंड अपनी कलम रिव्यूज़ इट टू द स्टूडेंट एंड "
+                      "स्टूडेंट कैन हियर हिज़ आंसर, व्हाट्स अपनी कलम है रोड एंड ही कैन फिक्स इट इफ़ देयर इज़ सम "
+                      "प्रॉब्लम और ही कैन गो टू नेक्स्ट क्वेश्चन।")
+WHISPER_REHEARSAL_Q2 = ("Apni Kalam let student speak his answers and Apni Kalam reviews it to the student and "
+                        "student can hear his answer what Apni Kalam has wrote and he can fix it if there is some "
+                        "problem or he can go to next question.")
+EN_QUESTION = "How does Apni Kalam help a blind student in an exam? Answer in four sentences."
+HI_KEYWORDS = "अपनी कलम, दृष्टिहीन, परीक्षा, उत्तर पुस्तिका"     # the paper's key words, sent in front (app.js questionHint)
+
+
+def test_english_question_lets_an_english_answer_with_hindi_looking_words_leave(client, monkeypatch):
+    """An English question (behind Hindi key words, as the app sends it): Hindi-looking words do not keep
+    the answer on Koyal; the language ID hears English and the lane's English text is saved. The same
+    answer under a Hindi question stays on Koyal as before (hinglish_kept, no language ID, no decode)."""
+    monkeypatch.delenv("ASR_LANG_ROUTER", raising=False)
+    monkeypatch.setenv("ASR_PAPER_WORDS", "off")
+    fake = _koyal_says(monkeypatch, KOYAL_REHEARSAL_Q2)
+    fake.language, fake.says = "en", WHISPER_REHEARSAL_Q2
+    asked = []
+    monkeypatch.setattr(asr.langroute, "detect",
+                        lambda model, speech, window="full": asked.append(1) or dict(LID_ENGLISH))
+    body = client.post("/api/stt", params={"lang": "hi", "mode": "answer", "prompt": f"{HI_KEYWORDS}। {EN_QUESTION}"},
+                       content=wav_bytes(_long_answer())).json()
+    assert body["text"] == WHISPER_REHEARSAL_Q2, body
+    r = body["route"]
+    assert r["lane"] == "whisper" and r["lang"] == "en" and r["en_question"] is True
+    assert r["hi_grammar"] >= 5 and asked == [1] and fake.langs == [None]
+
+    body = client.post("/api/stt", params={"lang": "hi", "mode": "answer",
+                                           "prompt": f"{HI_KEYWORDS}। अपनी कलम क्या है? चार वाक्यों में बताइए।"},
+                       content=wav_bytes(_long_answer())).json()
+    assert body["text"] == KOYAL_REHEARSAL_Q2, body
+    r = body["route"]
+    assert r["lane"] == "koyal" and r["why"] == "hinglish_kept" and "en_question" not in r
+    assert asked == [1] and fake.langs == [None]          # no language ID, no second decode
+
+
+def test_english_question_still_never_keeps_a_translation(client, monkeypatch):
+    """Hinglish answered to an English question, heard as English by the language ID, and the lane
+    translates it: the translation guard still keeps Koyal's text."""
+    monkeypatch.delenv("ASR_LANG_ROUTER", raising=False)
+    monkeypatch.setenv("ASR_PAPER_WORDS", "off")
+    fake = _koyal_says(monkeypatch, KOYAL_HINGLISH_TALK)
+    fake.language, fake.says = "en", "My mom was telling me to go to school and she had informed me."
+    monkeypatch.setattr(asr.langroute, "detect", lambda model, speech, window="full": dict(LID_ENGLISH))
+    body = client.post("/api/stt", params={"lang": "hi", "mode": "answer", "prompt": EN_QUESTION},
+                       content=wav_bytes(_long_answer())).json()
+    assert body["text"] == KOYAL_HINGLISH_TALK, body
+    r = body["route"]
+    assert r["en_question"] is True and r["lane"] == "koyal" and r["why"].endswith("+lane_translated")
 
 
 def test_lane_never_keeps_a_translation(client, monkeypatch):
