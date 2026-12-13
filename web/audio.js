@@ -49,6 +49,19 @@ export const VAD_DEFAULTS = Object.freeze({
   louderAfterMs: 3000,
   louderWindowMs: 2000,
   louderMarginDb: 2,
+  // Her voice, not the room. 13 Dec venue: people talking near the laptop kept her practice turn
+  // open for 30 s twice, so Kalam seemed slow. Her mouth is much nearer the mic than anyone else,
+  // so her voice arrives louder. Her level = the loud 20 % of her voiced frames. Within her
+  // utterance, sound more than nearKeepDb below it does not keep it going (it ends ~endMs after
+  // she stops); once learned, sound more than nearStartDb below it does not start one. Waiting
+  // with nothing started for nearRelaxMs, the start line eases back to the room line over the
+  // next nearRelaxMs (she moved back, or speaks softer). Off here; the app turns it on.
+  nearTalker: false,
+  nearKeepDb: 15,
+  nearStartDb: 12,
+  nearMinVoicedMs: 400,
+  nearMaxRiseDb: 2,
+  nearRelaxMs: 15000,
 });
 
 // ---------------------------------------------------------------- small pure helpers
@@ -431,10 +444,23 @@ export function createVad(options = {}) {
   let noisy = false;
   let noisyRunMs = 0;
   let lastDb = -140;
+  let voiceDb = null; // her speaking level (nearTalker), learned from her utterances
+  let idleMs = 0; // armed, un-gated, and nothing started for this long
 
   function thresholds() {
-    const start = Math.max(floorDb + o.startMarginDb, o.minStartDb);
-    const keep = Math.max(floorDb + o.keepMarginDb, o.minStartDb - (o.startMarginDb - o.keepMarginDb));
+    let start = Math.max(floorDb + o.startMarginDb, o.minStartDb);
+    let keep = Math.max(floorDb + o.keepMarginDb, o.minStartDb - (o.startMarginDb - o.keepMarginDb));
+    if (o.nearTalker) {
+      // The keep line only from this utterance's own level (her soft first and last sounds stay);
+      // a yes / no reply starts on the room line (a short "haan" must never be a blip).
+      const ref = utt ? utt.ref : null;
+      if (ref != null) keep = Math.max(keep, ref - o.nearKeepDb);
+      if (voiceDb != null && !(armed && armed.mode === 'reply')) {
+        const near = voiceDb - o.nearStartDb;
+        const ease = Math.min(1, Math.max(0, (idleMs - o.nearRelaxMs) / o.nearRelaxMs));
+        if (near > start) start = near - (near - start) * ease;
+      }
+    }
     return { start, keep };
   }
 
@@ -461,9 +487,12 @@ export function createVad(options = {}) {
       quietMs: 0,
       peakDb: -140,
       forced,
+      levels: [], // nearTalker: levels of its voiced frames
+      ref: null, // nearTalker: her level in this utterance, once there is enough of it
     };
     preroll = [];
     prerollSamples = 0;
+    idleMs = 0;
     resetSilence(0);
   }
 
@@ -471,6 +500,11 @@ export function createVad(options = {}) {
     utt.frames.push(frame);
     utt.samples += frame.length;
     if (db > utt.peakDb) utt.peakDb = db;
+    if (o.nearTalker && db >= floorDb + o.startMarginDb) {
+      utt.levels.push(db);
+      if (utt.levels.length > 1500) utt.levels.shift();
+      if (utt.levels.length % 10 === 0 && utt.levels.length * o.frameMs >= o.nearMinVoicedMs) utt.ref = percentile(utt.levels, 80);
+    }
     if (db >= keep || utt.forced) {
       utt.voicedEnd = utt.samples;
       utt.quietMs = 0;
@@ -498,6 +532,7 @@ export function createVad(options = {}) {
       samples.set(n === f.length ? f : f.subarray(0, n), off);
       off += n;
     }
+    learnVoice(u, reason);
     const mode = armed.mode;
     armed = null; // one utterance per listen()
     events.push({
@@ -505,6 +540,17 @@ export function createVad(options = {}) {
       ms: msOf(keepSamples), speechMs, totalMs: msOf(u.samples), prerollMs: msOf(u.startAt),
       floorDb, peakDb: u.peakDb,
     });
+  }
+
+  // nearTalker: her level from each finished utterance (not one the room held open to maxMs). It
+  // rises at most nearMaxRiseDb at a time and falls halfway, so one loud moment (a laugh, someone
+  // leaning in) cannot lock her softer voice out (review, 13 Dec: it only ever went up before).
+  function learnVoice(u, reason) {
+    if (!o.nearTalker || reason === 'max' || reason === 'gated') return;
+    if (u.levels.length * o.frameMs < o.nearMinVoicedMs) return;
+    const p = percentile(u.levels, 80);
+    if (voiceDb == null) voiceDb = p;
+    else voiceDb = p > voiceDb ? Math.min(p, voiceDb + o.nearMaxRiseDb) : (voiceDb + p) / 2;
   }
 
   function trackNoisy(fms, events) {
@@ -595,6 +641,7 @@ export function createVad(options = {}) {
     } else {
       pushPreroll(frame);
       if (armed) {
+        idleMs += fms;
         silenceMs += fms;
         if (silenceMs >= nextSilenceAt) {
           events.push({ type: 'silence', ms: Math.round(silenceMs) });
@@ -646,6 +693,12 @@ export function createVad(options = {}) {
   return {
     push, arm, disarm, calibrate, startNow, endNow, thresholds,
     setFloor(db) { floorDb = clampFloor(db); },
+    /** Forget her voice level (another mic: her level there is different). */
+    resetVoice() { voiceDb = null; idleMs = 0; },
+    /** Her voice only (nearTalker) on or off. */
+    setNearTalker(on) { o.nearTalker = !!on; if (!on) voiceDb = null; },
+    get nearTalker() { return o.nearTalker; },
+    get voiceDb() { return voiceDb; },
     get floorDb() { return floorDb; },
     get armed() { return !!armed; },
     get mode() { return armed ? armed.mode : null; },
@@ -699,8 +752,19 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
  * pauseTurn({at}) / sendTurn({at}) first cut the sentence back to that mark, sendTurn({end:'speech',
  * tailMs}) cuts it at her last speech + tailMs (the auto-send). The clip then says cutMs.
  */
+// 13 Dec, a Bluetooth headset (soundcore Q20i): Windows could not open its call link, so its mic
+// never started (Chrome: mic_error; a native recorder hung) and the exam stalled on it. Now a mic
+// that does not start, or not within MIC_OPEN_MS, is skipped for the session and the laptop's own
+// mic is used. The time limit only applies once mic permission is granted (not while the browser
+// waits for her to press Allow).
+const MIC_OPEN_MS = 8000;
+const LAPTOP_MIC = /array|internal|built-?in|integrated|realtek|laptop/i;
+const NOT_A_MIC = /noise[- ]?cancel|asus utility|virtual(?! surround)|broadcast|krisp|voicemeeter|vb-audio|cable (?:in|out)|steam streaming|stereo mix/i;
+
 export function createAudio(options = {}) {
   const opts = { tailMs: 300, levelEveryMs: 40, tickEveryMs: 700, volume: 1, ...options };
+  const micOpenMs = options.micOpenMs ?? MIC_OPEN_MS;
+  const failedInputs = new Set(); // mics that did not start this session (see MIC_OPEN_MS)
   const vad = createVad(options.vad || {});
   // The chosen microphone and speaker (MediaDeviceInfo.deviceId; '' = the system default).
   // A headset mic sits at her mouth and Kalam's voice in her ears cannot echo back into it.
@@ -944,10 +1008,52 @@ export function createAudio(options = {}) {
     return ctx ? applyOutput() : typeof (globalThis.AudioContext && globalThis.AudioContext.prototype.setSinkId) === 'function';
   }
 
-  /** Use this microphone from now on ('' = system default); an open mic is switched at once. */
-  async function setInput(id) {
+  // getUserMedia with a time limit (0 = none). A stream that comes after it is stopped at once.
+  function askWithin(md, constraints, ms) {
+    const p = md.getUserMedia(constraints);
+    if (!ms) return p;
+    return new Promise((resolve, reject) => {
+      let late = false;
+      const t = setTimeout(() => {
+        late = true;
+        const e = new Error(`The microphone did not start within ${Math.round(ms / 1000)} s`);
+        e.name = 'TimeoutError';
+        reject(e);
+      }, ms);
+      p.then((s) => {
+        clearTimeout(t);
+        if (!late) resolve(s);
+        else { try { s.getTracks().forEach((x) => x.stop()); } catch { /* gone */ } }
+      }, (e) => { clearTimeout(t); if (!late) reject(e); });
+    });
+  }
+
+  async function micGranted() {
+    try {
+      const p = globalThis.navigator && globalThis.navigator.permissions;
+      return !!(p && p.query) && (await p.query({ name: 'microphone' })).state === 'granted';
+    } catch { return false; }
+  }
+
+  // Other mics to try, the laptop's own first; never a virtual one or one that did not start.
+  async function fallbackMics(md, skip) {
+    let list = [];
+    try { list = (await md.enumerateDevices()).filter((d) => d.kind === 'audioinput'); } catch { return []; }
+    const ok = list.filter((d) => d.deviceId && d.deviceId !== 'default' && d.deviceId !== 'communications'
+      && !skip.has(d.deviceId) && !failedInputs.has(d.deviceId) && !NOT_A_MIC.test(d.label || ''));
+    const laptop = ok.filter((d) => LAPTOP_MIC.test(d.label || ''));
+    return [...laptop, ...ok.filter((d) => !laptop.includes(d))].map((d) => d.deviceId);
+  }
+
+  /** Try the mics that did not start again (the headset was switched off and on). */
+  function retryInputs() { failedInputs.clear(); }
+
+  /** Use this microphone from now on ('' = system default); an open mic is switched at once.
+   *  force: open it again even if it is the current choice, and try it even if it failed before. */
+  async function setInput(id, force = false) {
     const next = id || '';
-    if (next === inputId && mic) return mic.info;
+    if (force) failedInputs.delete(next);
+    if (next === inputId && mic && !force) return mic.info;
     inputId = next;
     if (!mic && !micPromise) return null;
     try { await micPromise; } catch { /* reopened below */ }
@@ -1064,13 +1170,41 @@ export function createAudio(options = {}) {
           'No microphone access here (needs https or localhost)');
       }
       const base = { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 };
-      const ask = (id) => md.getUserMedia({ audio: id ? { ...base, deviceId: { exact: id } } : base });
+      const within = (await micGranted()) ? micOpenMs : 0;
+      const ask = (id) => askWithin(md, { audio: id ? { ...base, deviceId: { exact: id } } : base }, within);
+      const denied = (e) => e.name === 'NotAllowedError' || e.name === 'SecurityError';
+      const missing = (e) => e.name === 'NotFoundError' || e.name === 'OverconstrainedError';
       try {
-        try { s = await ask(inputId); } catch (e) {
-          // The chosen mic is gone (headset unplugged, Bluetooth off): the system default instead.
-          if (!inputId || !(e.name === 'NotFoundError' || e.name === 'OverconstrainedError')) throw e;
-          emit('device', { kind: 'input', fallback: true, wanted: inputId, message: e.message || String(e) });
-          s = await ask('');
+        const skip = !!inputId && failedInputs.has(inputId); // it did not start earlier: not again
+        let first = null;
+        if (!skip) {
+          try { s = await ask(inputId); } catch (e) {
+            if (denied(e)) throw e;
+            first = e;
+            if (inputId && !missing(e)) failedInputs.add(inputId);
+          }
+        }
+        if (!s) {
+          // The chosen mic is gone (headset unplugged, Bluetooth off): the system default first.
+          // It is there but did not start: the laptop's own mic first (the default may be it).
+          const gone = !!first && missing(first);
+          const tried = new Set(skip ? [] : [inputId]);
+          const others = await fallbackMics(md, tried);
+          const order = (gone ? ['', ...others] : [...others, '']).filter((id) => !tried.has(id));
+          // Chrome opens one mic at a time: after one that hung, the next ask waits in line behind
+          // it. So these get longer, and running out of time does not mark them as broken.
+          const hung = !!first && first.name === 'TimeoutError';
+          for (const id of order) {
+            try { s = hung ? await askWithin(md, { audio: id ? { ...base, deviceId: { exact: id } } : base }, within * 3) : await ask(id); } catch (e) {
+              if (denied(e)) throw e;
+              if (id && !missing(e) && e.name !== 'TimeoutError') failedInputs.add(id);
+              continue;
+            }
+            emit('device', { kind: 'input', fallback: true, reason: gone ? 'missing' : 'failed', wanted: inputId,
+              message: first ? (first.message || String(first)) : 'it did not start earlier in this session' });
+            break;
+          }
+          if (!s) throw first || codeError('mic_error', 'No microphone would start');
         }
       } catch (e) {
         const code = e.name === 'NotAllowedError' || e.name === 'SecurityError' ? 'mic_denied'
@@ -1128,6 +1262,7 @@ export function createAudio(options = {}) {
       });
     }
     mic = { stream: s, source, node, sink, cap, kind, ownStream: !stream, info };
+    vad.resetVoice();
     startWatchdog();
     emit('device', { kind: 'input', label: info.label, deviceId: info.deviceId, groupId: info.groupId });
     return info;
@@ -1614,14 +1749,14 @@ export function createAudio(options = {}) {
     init, unlock, calibrate, listen, mute, startNow, endNow, feed,
     pauseTurn, resumeTurn, sendTurn, dropSegment, discardTurn, holdTone, markTurn,
     startCommand, endCommand, cancelCommand,
-    playWav, beep, startTicking, stopTicking, stopPlayback, hold, enqueue, setVolume, close, setInput, setOutput,
+    playWav, beep, startTicking, stopTicking, stopPlayback, hold, enqueue, setVolume, close, setInput, setOutput, retryInputs,
     on, encodeWav,
     vad,
     get state() {
       return {
         micReady: !!mic, micKind: mic ? mic.kind : null, context: ctx ? ctx.state : 'none',
         micLabel: mic ? mic.info.label : '', micDeviceId: mic ? mic.info.deviceId : '', micGroupId: mic ? mic.info.groupId : '',
-        inputId, outputId,
+        inputId, outputId, failedInputs: [...failedInputs],
         armed: vad.armed, mode: vad.mode, speaking: vad.speaking, gated: isGated(), playing: !!current,
         queued: queue.length, floorDb: vad.floorDb, noisy: vad.noisy, micOpen, commanding: !!cmdRec,
         // key mode: the open sentence, or null

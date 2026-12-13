@@ -107,9 +107,19 @@ const sttIsBrowser = () => mods.engines?.engineInfo?.stt?.kind === 'browser';
 
 function normalizeStt(r) {
   r = r || {};
+  let text = typeof r.text === 'string' ? r.text : '';
+  let words = Array.isArray(r.words) ? r.words : [];
+  let heardAll = null;
+  // "Kalam, <command>", then the room talking in the same clip: her command is the part before the
+  // pause (lang.js commandHead); the rest was never hers.
+  try {
+    const h = text && mods.lang?.commandHead ? mods.lang.commandHead(text, words) : null;
+    if (h) { heardAll = text; text = h.text; words = h.words; }
+  } catch { /* as heard */ }
   return {
-    text: typeof r.text === 'string' ? r.text : '',
-    words: Array.isArray(r.words) ? r.words : [],
+    text,
+    words,
+    ...(heardAll ? { heard_all: heardAll } : {}),
     lang: r.lang, duration: r.duration, ms: r.ms,
     dropped: !!r.dropped, drop_reason: r.drop_reason ?? null,
     no_speech_prob: r.no_speech_prob, avg_logprob: r.avg_logprob,
@@ -249,6 +259,10 @@ async function toWav(p) {
 const lvl = { db: -100, floor: null, noisy: false };
 let micOpen = false;      // audio.js says the mic is armed and not gated (shown as LISTENING)
 
+// Setup "Kalam listens to: Her voice only" (the default): voices quieter than hers do not keep or
+// start her turn (audio.js nearTalker).
+const focusVoiceOn = () => prefs.get('setup', null)?.focusVoice !== false;
+
 // The playback side only (no mic permission): enough for "Test voice" and the exam's voice.
 function audioObj() {
   if (audio) return audio;
@@ -261,12 +275,16 @@ function audioObj() {
     onNoisy: (noisy) => { lvl.noisy = !!noisy; meterSoon(); },
     onError: (err) => onAudioError(err),
     volume: VOLUMES[volIdx],          // the level chosen with the up / down arrows on this laptop
+    vad: { nearTalker: focusVoiceOn() },   // her voice only (setup: Noisy room)
   });
   audio.on?.('mic', (open) => { micOpen = !!open; renderSoon(); });
   audio.on?.('device', (d) => {   // the chosen mic / speaker was missing: the default is used
     if (d?.kind === 'audio') return onAudioDevice(d);
+    if (d?.kind === 'input') syncSpeaker();   // a headset's voice follows its mic (liveSpk)
     if (!d?.fallback) return;
-    const what = d.kind === 'input' ? 'The chosen microphone is not connected: Kalam uses the system default.' : 'The chosen speaker is not available: Kalam’s voice plays on the system default.';
+    const what = d.kind !== 'input' ? 'The chosen speaker is not available: Kalam’s voice plays on the system default.'
+      : d.reason === 'failed' ? 'The headset microphone did not start, so Kalam listens through the laptop microphone; its voice stays in the headphones.'
+      : 'The chosen microphone is not connected: Kalam uses the system default.';
     if (exam) { flashFoot(what); logEvent('device_fallback', { kind: d.kind }); } else renderDevices(what, 'warn');
   });
   audio.on?.('segment', (clip) => onSegmentClip(clip));   // key mode: maybe "Kalam, ruko / likho"
@@ -288,6 +306,7 @@ async function ensureMic() {
   await a.unlock?.();
   const info = await a.init();
   if (!devs.labels) { await listDevices(); renderDevices(); }   // names appear after the first permission
+  syncSpeaker();
   return Object.assign(a, { lastMic: info });
 }
 
@@ -298,12 +317,23 @@ async function ensureMic() {
 // The invigilator can pick any device; the choice is kept per browser (student mode uses it too).
 // ---------------------------------------------------------------------------------------------
 const HEADSET = /head ?set|head ?phone|ear ?phone|earbud|ear ?buds?|airpod|buds|bluetooth|hands-?free|\bbt\b|wireless|boat|jbl|sony|wh-|wf-|realme|oneplus|noise|skullcandy|sennheiser|logitech|hyperx|jabra|plantronics|poly\b|usb audio|usb headset|wired/i;
-const BUILT_IN = /array|realtek|internal|built-?in|integrated|laptop|webcam|camera|stereo mix/i;
+// Not a headset: the laptop's own devices, and virtual ones (ASUS / NVIDIA / Krisp noise cancelling,
+// VB-Cable, Voicemeeter, Steam) that only pass the sound on to the laptop's speaker and mic.
+const BUILT_IN = /array|realtek|internal|built-?in|integrated|laptop|webcam|camera|stereo mix|noise[- ]?cancel|asus utility|virtual(?! surround)|broadcast|krisp|voicemeeter|vb-audio|cable (?:in|out)|steam streaming/i;
+// A Bluetooth headset has two speakers: "Headset … (Hands-Free)" (call mode) and "Headphones …"
+// (music mode). While its mic is open Windows keeps it in call mode and the music one goes silent,
+// so Kalam's voice goes to the call-mode speaker of the same headset.
+const CALL_MODE = /^head ?set\b|hands-?free/i;
 const devs = { inputs: [], outputs: [], known: new Set(), labels: false };
 const devPref = () => prefs.get('devices') || { mic: 'auto', spk: 'auto' };
 const isHeadset = (d) => !!d && HEADSET.test(d.label || '') && !BUILT_IN.test(d.label || '');
 const realDevs = (list) => list.filter((d) => d.deviceId && d.deviceId !== 'default' && d.deviceId !== 'communications');
 const shortLabel = (l) => String(l || '').replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)\s*$/i, '').trim();
+// The headset's own name: "Headset (soundcore Q20i Hands-Free) (Bluetooth)" -> "soundcore q20i".
+const devName = (l) => ((shortLabel(l).replace(/\s*\(bluetooth\)\s*$/i, '').match(/\(([^()]+)\)\s*$/) || [])[1] || '').replace(/\s*(?:hands-?free(?:\s+ag audio)?|stereo)\s*$/i, '').trim().toLowerCase();
+// Is this headset's mic the one open right now (then the headset is in call mode)?
+const callModeOn = (name) => !!name && !!audio?.state?.micReady && devName(audio.state.micLabel) === name;
+const micIsOpen = (d) => !!d && !!audio?.state?.micReady && (audio.state.micDeviceId === d.deviceId || callModeOn(devName(d.label)));
 
 async function listDevices() {
   const md = navigator.mediaDevices;
@@ -328,11 +358,34 @@ function chosenMic() {
 function chosenSpk() {
   const pref = devPref();
   if (pref.spk && pref.spk !== 'auto') {
-    return devs.outputs.find((d) => d.deviceId === pref.spk) || devs.outputs.find((d) => d.label && d.label === pref.spkLabel) || null;
+    return liveSpk(devs.outputs.find((d) => d.deviceId === pref.spk) || devs.outputs.find((d) => d.label && d.label === pref.spkLabel) || null);
   }
-  const mic = chosenMic();                                      // the same headset's earpiece
-  const pair = mic && realDevs(devs.outputs).find((d) => d.groupId && d.groupId === mic.groupId);
-  return pair || realDevs(devs.outputs).find(isHeadset) || null;
+  return headsetSpk(chosenMic());                               // the same headset's earpiece
+}
+// The speaker of the chosen headset mic (same device or same name), else any headset, in the mode
+// that plays now (liveSpk). No headset: null, i.e. the system default.
+function headsetSpk(mic) {
+  const outs = realDevs(devs.outputs).filter((d) => !BUILT_IN.test(d.label || ''));
+  const name = mic ? devName(mic.label) : '';
+  const same = outs.filter((d) => (mic?.groupId && d.groupId === mic.groupId) || (name && devName(d.label) === name));
+  return liveSpk((same.length ? same : outs.filter(isHeadset))[0] || null);
+}
+// A Bluetooth headset plays in one mode at a time: call mode ("Headset … Hands-Free") while its mic
+// is open, music mode ("Headphones …") otherwise; the other one is silent. So Kalam's voice goes to
+// the mode in use, whichever of the two was chosen.
+function liveSpk(d) {
+  const name = d ? devName(d.label) : '';
+  if (!name) return d || null;
+  const call = callModeOn(name);
+  if (CALL_MODE.test(d.label || '') === call) return d;
+  return realDevs(devs.outputs).find((o) => devName(o.label) === name && CALL_MODE.test(o.label || '') === call) || d;
+}
+// The mic opened or changed: point Kalam's voice at the matching speaker (liveSpk).
+function syncSpeaker() {
+  const a = audio;
+  if (!a?.setOutput) return;
+  const id = chosenSpk()?.deviceId || '';
+  if (id !== (a.state?.outputId || '')) a.setOutput(id).catch?.(() => {});
 }
 
 function renderDevices(msg, tone = '') {
@@ -348,7 +401,7 @@ function renderDevices(msg, tone = '') {
   };
   const am = autoMic();
   fill(mic, devs.inputs, pref.mic || 'auto', am ? `Automatic: ${shortLabel(am.label)} (headset)` : `Automatic: ${sysName(devs.inputs) || 'system default'}`);
-  const as = (() => { const m = chosenMic(); return m && realDevs(devs.outputs).find((d) => d.groupId === m.groupId); })() || realDevs(devs.outputs).find(isHeadset);
+  const as = headsetSpk(chosenMic());
   fill(spk, devs.outputs, pref.spk || 'auto', as ? `Automatic: ${shortLabel(as.label)}` : `Automatic: ${sysName(devs.outputs) || 'system default'}`);
   spk.disabled = !('setSinkId' in AudioContext.prototype) || !devs.outputs.length;
   const hint = $('dev-hint'), m = $('dev-msg');
@@ -357,6 +410,9 @@ function renderDevices(msg, tone = '') {
   if (!devs.labels) {
     m.textContent = 'Press Test mic once to see the names of the microphones and headphones on this laptop.';
     hint.dataset.tone = '';
+  } else if (isHeadset(cm) && audio?.state?.micReady && !micIsOpen(cm)) {
+    m.textContent = `The headset microphone did not start, so Kalam listens through ${shortLabel(audio.state.micLabel) || 'the laptop microphone'}; its voice stays in the headphones. To try the headset mic again, switch the headphones off and on.`;
+    hint.dataset.tone = 'warn';
   } else if (isHeadset(cm)) {
     m.textContent = `Using the headset: ${shortLabel(cm.label)}. Close to her mouth, and no echo of Kalam’s voice.`;
     hint.dataset.tone = 'ok';
@@ -366,13 +422,15 @@ function renderDevices(msg, tone = '') {
   }
 }
 
-// Point audio.js at the chosen devices (switches an open mic at once).
-async function applyDevices() {
+// Point audio.js at the chosen devices (switches an open mic at once). force: open the mic again,
+// even one that did not start before (she chose it again, or the headset came back).
+async function applyDevices(force = false) {
   const a = audioObj();
   if (!a?.setInput) return;
   const mic = chosenMic(), spk = chosenSpk();
   try { await a.setOutput(spk?.deviceId || ''); } catch { /* default speaker */ }
-  try { await a.setInput(mic?.deviceId || ''); } catch (e) { console.warn('[kalam] mic switch', e); }
+  try { await a.setInput(mic?.deviceId || '', force); } catch (e) { console.warn('[kalam] mic switch', e); }
+  syncSpeaker();
 }
 
 async function onDeviceChoice(kind) {
@@ -383,11 +441,12 @@ async function onDeviceChoice(kind) {
   pref[kind + 'Label'] = d?.label || '';
   prefs.set('devices', pref);
   if (kind === 'mic') { checks.mic = false; checks.micFail = ''; renderChecks(); renderPills(); }
-  await applyDevices();
+  await applyDevices(kind === 'mic');
   renderDevices();
 }
 
 // Plugged in or out (also mid-exam): refresh the lists; "Automatic" follows a new headset.
+let headsetRetryAt = 0;
 async function onDevicesChanged() {
   const before = new Set(devs.inputs.map((d) => d.deviceId));
   const had = chosenMic();
@@ -400,8 +459,12 @@ async function onDevicesChanged() {
   else if (had && !devs.inputs.some((d) => d.deviceId === had.deviceId)) { msg = `${shortLabel(had.label) || 'The chosen microphone'} was unplugged. Kalam uses ${now ? shortLabel(now.label) : 'the laptop microphone'} now.`; tone = 'warn'; }
   renderDevices(msg, tone);
   if (changed && !exam) { checks.mic = false; renderChecks(); renderPills(); }
+  // A headset came back (switched off and on): its mic gets another try.
+  const back = added.some(isHeadset) && Date.now() - headsetRetryAt > 15000;
+  if (back) { headsetRetryAt = Date.now(); audio?.retryInputs?.(); }
   // Mid-exam: the paused exam (mic lost) reopens a mic on Resume; switch only between turns.
-  if (changed && (!exam || stateName() === 'PAUSED')) await applyDevices();
+  if ((changed || (back && !exam && audio?.state?.micReady && !micIsOpen(now))) && (!exam || stateName() === 'PAUSED')) await applyDevices(back);
+  else syncSpeaker();
   if (exam && stateName() === 'PAUSED' && pauseInfo.reason === 'mic' && now) flashFoot(`Microphone found: ${shortLabel(now.label)}. Press Resume.`);
 }
 
@@ -450,6 +513,7 @@ function onAudioDevice(d) {
 function onAudioError(err) {
   const code = err?.code || '';
   console.warn('[kalam] audio:', code, err?.message);
+  if (['mic_lost', 'mic_denied', 'mic_missing', 'mic_error'].includes(code)) syncSpeaker();
   if (code === 'audio_locked') { note('warn', 'Sound is blocked by the browser: click anywhere on the page once.'); return; }
   if (['mic_lost', 'mic_denied', 'mic_missing', 'mic_error'].includes(code) && exam && !finished && !noMic) {
     // "Mic nahi mil raha, invigilator ko bulaiye": stop the clock until someone fixes it.
@@ -907,6 +971,7 @@ function readSetup() {
     autoSendMs: Number.isFinite(autoS) && $('auto-send').value !== '' ? Math.max(0, Math.round(autoS * 1000)) : AUTO_SEND_DEFAULT_S * 1000,
     theme: ['yellow', 'white', 'light'].includes($('theme')?.value) ? $('theme').value : 'yellow',
     textSize: ['36', '48', '64'].includes($('text-size')?.value) ? $('text-size').value : '36',
+    focusVoice: $('focus-voice')?.value !== 'off',
   };
 }
 
@@ -915,7 +980,8 @@ function readSetup() {
 function savePrefs() {
   const s = readSetup();
   prefs.set('setup', { minutes: s.minutes, extra: s.extra, lang: s.lang, turnMode: s.turnMode, holdMs: s.holdMs, autoSendMs: s.autoSendMs,
-    theme: s.theme, textSize: s.textSize });
+    theme: s.theme, textSize: s.textSize, focusVoice: s.focusVoice });
+  audio?.vad?.setNearTalker?.(s.focusVoice);
   renderScreenPreview();
   if (s.paper) prefs.set('paper', s.paper.id);
   syncTurnFields();
@@ -934,6 +1000,7 @@ function restorePrefs() {
   if (['yellow', 'white', 'light'].includes(s.theme)) $('theme').value = s.theme;
   if (['36', '48', '64'].includes(s.textSize)) $('text-size').value = s.textSize;
   if (s.holdMs) $('hold').value = (s.holdMs / 1000).toFixed(1);
+  if ($('focus-voice')) $('focus-voice').value = s.focusVoice === false ? 'off' : 'on';
   setAutoSend(s.autoSendMs);
   syncTurnFields();
 }
@@ -1072,7 +1139,9 @@ async function testVoice() {
   btn.disabled = true;
   $('voice-ask').hidden = true;
   msg.textContent = 'Playing Kalam’s voice…';
-  try { await audioObj()?.unlock?.(); } catch { /* the browser voice still works */ }
+  const va = audioObj();
+  syncSpeaker();   // the speaker the exam will use (a headset's music mode until its mic opens)
+  try { await va?.unlock?.(); } catch { /* the browser voice still works */ }
   const lang = $('lang').value === 'en' ? 'en' : 'hi';
   const text = lang === 'en'
     ? 'Hello. I am your pen. I will write exactly what you say.'
@@ -1232,7 +1301,9 @@ async function runCalibration() {
   renderSoon();
   let r = null;
   try {
-    if (audio && !QUIET && !noMic) r = await audio.calibrate(CALIBRATE_MS);
+    // Her voice level is learned in this exam (her practice name), never from the setup mic test
+    // or the last student (review, 13 Dec).
+    if (audio && !QUIET && !noMic) { audio.vad?.resetVoice?.(); r = await audio.calibrate(CALIBRATE_MS); }
     else await sleep(QUIET ? 50 : CALIBRATE_MS);
   } catch (e) { console.warn('[kalam] calibrate failed', e); }
   if (typeof r?.floorDb === 'number') lvl.floor = r.floorDb;
@@ -1466,7 +1537,8 @@ async function processWav(wav, mode, clip = null) {
   });
   transcribing = false;
   view.heard = text || (res.dropped ? `(not written: ${res.drop_reason || 'no speech'})` : '');
-  feed({ type: 'utterance', text, words: res.words, unsure, clipId, guess, fix, fixTried, now: vnow() });
+  feed({ type: 'utterance', text, words: res.words, unsure, clipId, guess, fix, fixTried, now: vnow(),
+    dropReason: res.dropped ? res.drop_reason : null, speechMs: clip?.speechMs ?? null });
   renderSoon();
 }
 
@@ -1675,7 +1747,7 @@ async function onStart(ev, opts = {}) {
 // (resumeStudent: opts.resume is resumeFromLog's plan, on the same session).
 async function launchExam(cfg, id, opts = {}) {
   exam = { ...cfg, student: cfg.student || 'Student', id: id || 'local-' + Date.now().toString(36), local: !id, fromCode: !!opts.fromCode };
-  if (!noMic) logEvent('devices', { mic: audio?.state?.micLabel || '', headset: isHeadset(chosenMic()), speaker: chosenSpk()?.label || 'system default' });
+  if (!noMic) logEvent('devices', { mic: audio?.state?.micLabel || '', headset: isHeadset(chosenMic()), speaker: chosenSpk()?.label || 'system default', focus_voice: !!audio?.vad?.nearTalker });
   if (id) prefs.set('lastSession', id);
   machine = mods.core.createMachine({
     lang: cfg.lang, questions: cfg.paper.questions.slice(), marks: (cfg.paper.marks || []).slice(), minutes: cfg.minutes, extra: cfg.extra, student: exam.student,
@@ -1772,6 +1844,11 @@ function wordsHTML(line) {
   const set = new Set(Array.isArray(line.unsure) ? line.unsure : []);
   if (!all && !set.size) return esc(text);
   const toks = text.trim().split(/\s+/);
+  if (all) return toks.map((w) => `<u class="unsure">${esc(w)}</u>`).join(' ');
+  // Unsure words underlined in the text as written ("1,500" stays one word: the ear's list is "1" + ",500")
+  let tIdx = null;
+  try { tIdx = mods.lang?.unsureTextIdx ? mods.lang.unsureTextIdx(text, line.words, [...set]) : null; } catch { tIdx = null; }
+  if (tIdx) return toks.map((w, k) => (tIdx.has(k) ? `<u class="unsure">${esc(w)}</u>` : esc(w))).join(' ');
   const words = Array.isArray(line.words) ? line.words.map((w) => String(w?.w ?? w?.word ?? '').trim()) : [];
   const parts = words.length && words.length !== toks.length ? words : toks;
   return parts.map((w, i) => (!w ? '' : all || set.has(i) ? `<u class="unsure">${esc(w)}</u>` : esc(w))).filter(Boolean).join(' ');
@@ -2925,7 +3002,7 @@ function wireUi() {
   $('setup-form').addEventListener('submit', onStart);
   $('setup-form').addEventListener('keydown', onSetupKey);   // Enter never starts the exam
   $('paper').addEventListener('change', () => onPaperChange(true));
-  for (const id of ['student', 'roll', 'minutes', 'extra', 'lang', 'turn-mode', 'hold', 'auto-send', 'theme', 'text-size']) $(id).addEventListener('change', savePrefs);
+  for (const id of ['student', 'roll', 'minutes', 'extra', 'lang', 'turn-mode', 'hold', 'auto-send', 'theme', 'text-size', 'focus-voice']) $(id)?.addEventListener('change', savePrefs);
   for (const id of ['student', 'roll', 'minutes', 'extra', 'hold']) $(id).addEventListener('input', onSetupInput);   // live summary
   for (const r of document.querySelectorAll('input[name="turn-choice"]')) {
     r.addEventListener('change', () => { $('turn-mode').value = r.value; $('turn-mode').dispatchEvent(new Event('change')); });

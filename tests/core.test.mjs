@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { createMachine, STATES, resumeFromLog } from '../web/core.js';
 import {
   LINES, t, fmtTime, normalize, tokens, editDistance, isWakeWord,
-  parseReply, parseCommand, markUnsure, spokenWithMarks, TURN_COMMANDS, commandFromAlt, commandOverGlitch, resolveCommand, digitsOfPress, mayBeFix, swapWord } from '../web/lang.js';
+  parseReply, parseCommand, markUnsure, spokenWithMarks, TURN_COMMANDS, commandFromAlt, commandOverGlitch, resolveCommand, digitsOfPress, mayBeFix, swapWord, unsureTextIdx, commandHead } from '../web/lang.js';
 
 const Q = ['Photosynthesis kya hai?', 'पानी का फ़ॉर्मूला क्या है?', 'Name two gases.'];
 const DEVANAGARI = /[ऀ-ॿ]/;
@@ -2418,4 +2418,92 @@ test('mayBeFix: a correction, not a reply', () => {
   for (const t of ['गलत नहीं है', 'सही नहीं है', 'नहीं, गलत है', 'नहीं', 'गलत है', 'सही है', 'ये सही नहीं']) assert.ok(!mayBeFix(t), t);
   assert.equal(swapWord('भाव,', 'भाप'), 'भाप,');
   assert.equal(swapWord('"भाव"।', 'भाप'), '"भाप"।');
+});
+
+test('key mode practice: her name is sent ~3 s after she stops, not after the 15 s auto-send', () => {
+  const h = exam({ turnMode: 'key' });
+  h.send({ type: 'start' });
+  h.step({ type: 'tts_done' });
+  h.send({ type: 'calibrated', floorDb: -52 });
+  assert.equal(h.s.name, STATES.PRACTICE);
+  assert.equal(h.s.practice.step, 'name');
+  assert.deepEqual(keys(h.step(quietFor(2500, 1200))), [], 'not yet: a pause inside a name ("mera naam ... Priya")');
+  const fx = h.step(quietFor(3100, 1200));
+  assert.deepEqual(keys(fx), ['auto_sending']);
+  assert.deepEqual(captures(h.step({ type: 'tts_done' })), [{ type: 'capture', op: 'send', end: 'speech' }]);
+});
+
+// 13 Dec venue cases ---------------------------------------------------------------------------
+const W = (list) => list.map(([w, s, e, p = 0.9]) => ({ w, start: s, end: e, p }));
+
+test('read-back: "1,500" stays one word although the ear lists "1" + ",500" (13 Dec English paper)', () => {
+  const text = '1,500 multiplied by 6 is equal to 9,000.';
+  const words = ['1', ',500', 'multiplied', 'by', '6', 'is', 'equal', 'to', '9', ',000.'].map((w) => ({ w, p: 0.9 }));
+  assert.equal(spokenWithMarks(text, words, [0], 'maybe'), 'maybe 1,500 multiplied by 6 is equal to 9,000.');
+  assert.equal(spokenWithMarks(text, words, [8, 9], 'maybe'), '1,500 multiplied by 6 is equal to maybe 9,000.');
+  assert.deepEqual([...unsureTextIdx(text, words, [0, 6])], [0, 5]);
+  assert.equal(spokenWithMarks('Plants are green', [{ w: 'Plants' }, { w: 'are' }, { w: 'green' }], [1], 'maybe'), 'Plants maybe are green');
+  assert.equal(spokenWithMarks('ab cd', [{ w: 'xx' }, { w: 'yy' }], [1], 'maybe'), 'xx maybe yy', 'a list that does not line up: as before');
+});
+
+test('a command, then the room talking: the command is kept, the rest is dropped (13 Dec venue)', () => {
+  const en = W([['Kalam,', 0, 0.4], ['next', 0.7, 0.95], ['question.', 0.95, 1.4],
+    ['I', 2.1, 2.2], ['was', 2.2, 2.4], ['telling', 2.4, 2.7], ['him', 2.7, 2.9], ['that', 2.9, 3.0], ['the', 3.0, 3.1], ['app', 3.1, 3.4], ['is', 3.4, 3.5], ['good', 3.5, 3.8]]);
+  const enText = 'Kalam, next question. I was telling him that the app is good';
+  assert.equal(parseCommand(enText).cmd, 'unknown', 'the whole clip is no command');
+  const h = commandHead(enText, en);
+  assert.equal(h.text, 'Kalam, next question.');
+  assert.equal(h.cmd.cmd, 'next');
+  assert.equal(h.words.length, 3);
+
+  const hi = W([['कलम,', 0, 0.4], ['अगला', 0.5, 0.8], ['सवाल।', 0.8, 1.2], ['और', 1.9, 2.0], ['फिर', 2.0, 2.2], ['हम', 2.2, 2.3],
+    ['खाना', 2.3, 2.6], ['खाने', 2.6, 2.9], ['चलेंगे', 2.9, 3.2], ['बाहर', 3.2, 3.5]]);
+  assert.equal(commandHead('कलम, अगला सवाल। और फिर हम खाना खाने चलेंगे बाहर', hi).cmd.cmd, 'next');
+
+  // no pause (talking over her): the first few words after Kalam
+  const over = W([['Kalam,', 0, 0.4], ['how', 0.5, 0.6], ['much', 0.6, 0.8], ['time', 0.8, 1.0], ['left', 1.0, 1.2],
+    ['yes', 1.2, 1.3], ['so', 1.3, 1.4], ['we', 1.4, 1.5], ['go', 1.5, 1.6], ['there', 1.6, 1.8]]);
+  assert.equal(commandHead('Kalam, how much time left yes so we go there', over).cmd.cmd, 'time');
+
+  // stays as before
+  assert.equal(commandHead('Kalam, delete line 2', W([['Kalam,', 0, 0.3], ['delete', 0.4, 0.7], ['line', 0.7, 0.9], ['2', 0.9, 1.1]])), null, 'already a command');
+  const col = 'Column mein agla step hai jo ki filtration ke baad aata hai';
+  assert.equal(commandHead(col, W(col.split(' ').map((w, i) => [w, i * 0.3, i * 0.3 + 0.25]))), null, 'an answer starting like Kalam');
+  const ask = 'Kalam, 25 का स्क्वायर रूट क्या है और कैसे निकालते हैं';
+  assert.equal(commandHead(ask, W(ask.split(' ').map((w, i) => [w, i * 0.3, i * 0.3 + 0.25]))), null, 'a question to Kalam, no command in it');
+  assert.equal(commandHead(enText, []), null, 'no word times: as before');
+});
+
+test('a yes / no, then the room talking: still her reply (13 Dec venue)', () => {
+  const yes = W([['Yes.', 0, 0.4], ['I', 1.2, 1.3], ['told', 1.3, 1.5], ['you', 1.5, 1.6], ['about', 1.6, 1.9], ['the', 1.9, 2.0], ['paper', 2.0, 2.4]]);
+  assert.equal(parseReply('Yes. I told you about the paper'), 'long', 'text alone: too long');
+  assert.equal(parseReply('Yes. I told you about the paper', yes), 'yes');
+  const no = W([['गलत।', 0, 0.5], ['वो', 1.3, 1.4], ['बोल', 1.4, 1.6], ['रहा', 1.6, 1.8], ['था', 1.8, 2.0], ['कि', 2.0, 2.1]]);
+  assert.equal(parseReply('गलत। वो बोल रहा था कि', no), 'no');
+  const run = W([['Yes', 0, 0.3], ['and', 0.35, 0.5], ['then', 0.5, 0.7], ['the', 0.7, 0.8], ['plants', 0.8, 1.1], ['grow', 1.1, 1.4]]);
+  assert.equal(parseReply('Yes and then the plants grow', run), 'long', 'no pause: a new sentence, as before');
+});
+
+test('she reads the question out and the ear drops it as the question: Kalam says so (13 Dec venue)', () => {
+  const a = boot({ turnMode: 'auto' });
+  let fx = a.step({ type: 'utterance', text: '', words: [], clipId: '0013-answer', dropReason: 'prompt_echo', speechMs: 4200 });
+  assert.deepEqual(keys(fx), ['question_read']);
+  assert.equal(a.s.lines.length, 0, 'nothing written');
+  a.step({ type: 'tts_done' });
+  assert.equal(a.s.name, STATES.LISTENING);
+  // a short noise the ear turned into the question: still a silent restart
+  fx = a.step({ type: 'utterance', text: '', words: [], clipId: 'n', dropReason: 'prompt_echo', speechMs: 600 });
+  assert.deepEqual(keys(fx), []);
+  // no speech at all: silent, as before
+  fx = a.step({ type: 'utterance', text: '', words: [], clipId: 'm', dropReason: 'no_speech', speechMs: 9000 });
+  assert.deepEqual(keys(fx), []);
+  // key mode: a sent sentence that was only the question
+  const k = boot();
+  k.send({ type: 'key_hold' });
+  fx = k.step({ type: 'utterance', text: '', words: [], clipId: 'q', dropReason: 'prompt_echo', speechMs: 5000 });
+  assert.deepEqual(keys(fx), ['question_read']);
+  assert.ok(!beeps(fx).includes('error'));
+  k.step({ type: 'tts_done' });
+  assert.equal(k.s.name, STATES.LISTENING);
+  assert.equal(k.s.lines.length, 0);
 });

@@ -36,14 +36,15 @@ body:has(> #exam:not([hidden])) > #exam { flex: 1 1 auto; min-height: 0; height:
   column-gap: calc(var(--fs) * .38);
   min-height: calc(var(--fs) * 2.15);
   padding: calc(var(--fs) * .12) calc(var(--fs) * .55) calc(var(--fs) * .12) calc(var(--fs) * .14);
-  border-radius: calc(var(--fs) * .4);
+  border-radius: calc(var(--fs) * .55);
   border: max(4px, calc(var(--fs) * .1)) solid var(--st);
   color: var(--st);
   background: transparent;
+  box-shadow: 0 0 0 max(3px, calc(var(--fs) * .1)) color-mix(in srgb, var(--st) 22%, transparent);
 }
 .badge::before {   /* icon tile: shape is per state, so it reads without colour */
   content: ""; grid-row: 1 / span 2; width: calc(var(--fs) * 1.6); height: calc(var(--fs) * 1.6);
-  border-radius: calc(var(--fs) * .28);
+  border-radius: calc(var(--fs) * .34);
   background-color: var(--st);
   -webkit-mask-image: var(--b-ico), linear-gradient(#000 0 0); mask-image: var(--b-ico), linear-gradient(#000 0 0);
   -webkit-mask-size: 66%, 100%; mask-size: 66%, 100%;
@@ -57,11 +58,13 @@ body:has(> #exam:not([hidden])) > #exam { flex: 1 1 auto; min-height: 0; height:
 /* per-state shape + pattern (solid = her turn, outline = Kalam's turn, dashed = her think-pause) */
 .badge[data-state="LISTENING"], .badge[data-state="PRACTICE"], .badge[data-state="COMMAND"] { background: var(--st); color: var(--st-ink); }
 .badge[data-state="LISTENING"]::before, .badge[data-state="PRACTICE"]::before, .badge[data-state="COMMAND"]::before { background-color: var(--st-ink); }
+.badge[data-state="LISTENING"], .badge[data-state="PRACTICE"], .badge[data-state="CONFIRMING"], .badge[data-state="CONFIRM_ACTION"] {
+  box-shadow: 0 0 0 max(3px, calc(var(--fs) * .1)) color-mix(in srgb, var(--st) 22%, transparent), inset 0 2px 0 rgba(255, 255, 255, .3);
+}
 .badge[data-state="COMMAND"] { border-style: double; border-width: 4px; }   /* Ctrl held: a command, not her answer */
 .badge[data-state="CONFIRMING"], .badge[data-state="CONFIRM_ACTION"] {
   color: var(--st-ink);
   background: var(--st);
-  box-shadow: inset 0 0 0 0 transparent;
 }
 .badge[data-state="CONFIRMING"]::before, .badge[data-state="CONFIRM_ACTION"]::before {
   background: repeating-linear-gradient(-45deg, var(--st-ink) 0 7px, transparent 7px 14px);
@@ -84,16 +87,24 @@ body:has(> #exam:not([hidden])) > #exam { flex: 1 1 auto; min-height: 0; height:
 /* question rail */
 .progress { display: grid; justify-items: center; gap: 4px; min-width: 0; }
 .qrail { display: flex; gap: calc(var(--fs) * .45); align-items: flex-start; }
-.qrail li { display: grid; justify-items: center; gap: 2px; }
+.qrail li { position: relative; isolation: isolate; display: grid; justify-items: center; gap: 2px; }
+.qrail li + li::before, .qrail li:not(:last-child)::after {   /* stepper line, drawn under the dots */
+  content: ""; position: absolute; z-index: -1; top: calc(var(--fs) * .625 - 1.5px); height: 3px; background: var(--x-rule); border-radius: 2px;
+}
+.qrail li + li::before { left: calc(var(--fs) * -.45); right: 50%; }
+.qrail li:not(:last-child)::after { left: 50%; right: 0; }
+.qrail li[data-q="done"]:not(:last-child)::after, .qrail li[data-q="done"] + li::before { background: var(--x-fg); }
 .qrail .n {
   width: calc(var(--fs) * 1.25); height: calc(var(--fs) * 1.25); border-radius: 50%;
   display: grid; place-items: center; font-size: calc(var(--fs) * .62); font-weight: 800; line-height: 1;
   border: 3px dashed var(--x-muted); color: var(--x-muted); font-variant-numeric: tabular-nums;
+  background: var(--x-bg);
 }
 .qrail li[data-q="done"] .n { background: var(--x-fg); border: 3px solid var(--x-fg); color: var(--x-bg); }
 .qrail li[data-q="done"] .n::after { content: ""; width: 60%; height: 60%; background: var(--x-bg); -webkit-mask: var(--ico-tick) center / contain no-repeat; mask: var(--ico-tick) center / contain no-repeat; }
 .qrail li[data-q="done"] .n b { display: none; }
-.qrail li[data-q="now"] .n { border: max(5px, calc(var(--fs) * .14)) solid var(--x-strong); color: var(--x-strong); }
+.qrail li[data-q="now"] .n { border: max(5px, calc(var(--fs) * .14)) solid var(--x-strong); color: var(--x-strong);
+  box-shadow: 0 0 0 max(4px, calc(var(--fs) * .12)) color-mix(in srgb, var(--x-strong) 24%, transparent); }
 .qrail .m { font-size: max(16px, calc(var(--fs) * .4)); color: var(--x-muted); font-weight: 600; line-height: 1.3; white-space: nowrap; }
 .qrail li[data-q="now"] .m { color: var(--x-strong); font-weight: 750; }
 .rail-note { font-size: max(17px, calc(var(--fs) * .44)); color: var(--x-muted); font-weight: 600; line-height: 1.3; white-space: nowrap; }
@@ -128,7 +139,7 @@ body:has(> #exam:not([hidden])) > #exam { flex: 1 1 auto; min-height: 0; height:
 .noise::before { content: ""; width: 1.2em; height: 1.2em; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.3' stroke-linecap='round'%3E%3Crect x='9' y='2.8' width='6' height='11.4' rx='3'/%3E%3Cpath d='M5.4 11a6.6 6.6 0 0 0 13.2 0M12 17.6V21M2 6l2 1M2 12h2.2M22 6l-2 1M22 12h-2.2'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.3' stroke-linecap='round'%3E%3Crect x='9' y='2.8' width='6' height='11.4' rx='3'/%3E%3Cpath d='M5.4 11a6.6 6.6 0 0 0 13.2 0M12 17.6V21M2 6l2 1M2 12h2.2M22 6l-2 1M22 12h-2.2'/%3E%3C/svg%3E") center / contain no-repeat; }
 
 /* the state rule: a full-width band that carries the state's colour + pattern for a 2 m glance */
-.state-rule { height: max(10px, calc(var(--fs) * .28)); background: var(--st); }
+.state-rule { height: max(10px, calc(var(--fs) * .28)); background: var(--st); margin: 0 calc(var(--fs) * .7); border-radius: 999px; }
 .exam:has(#badge[data-state="CONFIRMING"]) .state-rule,
 .exam:has(#badge[data-state="CONFIRM_ACTION"]) .state-rule { background: repeating-linear-gradient(-45deg, var(--st) 0 16px, transparent 16px 30px); }
 .exam:has(#badge[data-state="THINKING"]) .state-rule { background: repeating-linear-gradient(90deg, var(--st) 0 36px, transparent 36px 52px); }
@@ -144,15 +155,15 @@ body:has(> #exam:not([hidden])) > #exam { flex: 1 1 auto; min-height: 0; height:
 }
 .reading > * { flex: none; }
 .reading::before { content: ""; display: block; height: calc(var(--fs) * .1); flex: none; }
-.question { box-shadow: 0 calc(var(--fs) * -.6) 0 calc(var(--fs) * .1) var(--x-bg); }
+.question { box-shadow: 0 calc(var(--fs) * -.6) 0 calc(var(--fs) * .1) var(--x-bg), inset 0 1px 0 rgba(255, 255, 255, .07); }
 /* older lines scroll up under the card: fade them out instead of a hard cut through the letters */
 .question::after { content: ""; position: absolute; left: -3px; right: -3px; top: calc(100% + 3px); height: calc(var(--fs) * .55); background: linear-gradient(var(--x-bg), transparent); pointer-events: none; }
 .question {
   position: sticky; top: 0; z-index: 2;
-  border: 3px solid var(--x-card-line); border-radius: calc(var(--fs) * .4);
-  background: var(--x-card); padding: calc(var(--fs) * .35) calc(var(--fs) * .55) calc(var(--fs) * .4);
+  border: 3px solid var(--x-card-line); border-radius: calc(var(--fs) * .5);
+  background: var(--x-card); padding: calc(var(--fs) * .38) calc(var(--fs) * .6) calc(var(--fs) * .45);
 }
-.qnum { font-size: max(20px, calc(var(--fs) * .56)); font-weight: 800; color: var(--x-muted); line-height: 1.4; letter-spacing: .01em; }
+.qnum { font-size: max(20px, calc(var(--fs) * .56)); font-weight: 800; color: var(--x-muted); line-height: 1.4; letter-spacing: .02em; font-variant-numeric: tabular-nums; }
 .qtext { font-size: 1em; font-weight: 650; line-height: 1.6; color: var(--x-fg); margin: 0; }
 /* once she has answer lines, the question folds to two lines so the answer stays in view */
 .reading:has(#saved li) .qtext { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
@@ -170,8 +181,9 @@ u.unsure { text-decoration: underline; text-decoration-color: var(--x-unsure); t
 .now:not(:has(> :not([hidden]))) { display: none; }
 .pending {
   margin: 0; padding: calc(var(--fs) * .3) calc(var(--fs) * .5) calc(var(--fs) * .35);
-  border: max(3px, calc(var(--fs) * .09)) dashed var(--x-pend); border-radius: calc(var(--fs) * .4);
+  border: max(3px, calc(var(--fs) * .09)) dashed var(--x-pend); border-radius: calc(var(--fs) * .5);
   background: var(--x-pend-bg); color: var(--x-pend);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06);
   font-size: 1.08em; line-height: 1.55; font-weight: 500;
 }
 .exam .tag { all: unset; }
@@ -194,7 +206,7 @@ u.unsure { text-decoration: underline; text-decoration-color: var(--x-unsure); t
   padding: calc(var(--fs) * .25) calc(var(--fs) * .1);
   color: var(--x-fg);
 }
-.now-idle .ring { width: calc(var(--fs) * 1.7); height: calc(var(--fs) * 1.7); border-radius: 50%; display: grid; place-items: center;
+.now-idle .ring { position: relative; width: calc(var(--fs) * 1.7); height: calc(var(--fs) * 1.7); border-radius: 50%; display: grid; place-items: center;
   border: 3px solid var(--st); box-shadow: 0 0 0 calc(var(--fs) * .06 + var(--lvl, .3) * var(--fs) * .3) color-mix(in srgb, var(--st) 35%, transparent); }
 .now-idle .ring::after { content: ""; width: 58%; height: 58%; background: var(--st); -webkit-mask: var(--b-ico-n) center / contain no-repeat; mask: var(--b-ico-n) center / contain no-repeat; }
 .now-idle .say { font-size: .95em; font-weight: 700; line-height: 1.35; }
@@ -217,8 +229,9 @@ u.unsure { text-decoration: underline; text-decoration-color: var(--x-unsure); t
   margin: 0 calc(var(--fs) * .7) calc(var(--fs) * .3);
   display: grid; grid-template-columns: 1fr 1fr 1.25fr; gap: 0;
   padding: 0; overflow: hidden;
-  border: max(4px, calc(var(--fs) * .11)) solid var(--st); border-radius: calc(var(--fs) * .45);
+  border: max(4px, calc(var(--fs) * .11)) solid var(--st); border-radius: calc(var(--fs) * .6);
   background: var(--x-bg); color: var(--x-fg);
+  box-shadow: 0 0 0 max(3px, calc(var(--fs) * .1)) color-mix(in srgb, var(--st) 18%, transparent);
   font: inherit; cursor: pointer;
   touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
 }
@@ -236,7 +249,7 @@ u.unsure { text-decoration: underline; text-decoration-color: var(--x-unsure); t
 .turn-btn .cell[data-g="hold"] { --g-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 24' fill='black'%3E%3Crect x='1' y='5' width='34' height='14' rx='7'/%3E%3C/svg%3E"); }
 .turn-btn .v { font-size: calc(var(--fs) * .84); font-weight: 800; line-height: 1.3; }
 .turn-btn .v-en { font-size: var(--lab); font-weight: 750; letter-spacing: .05em; text-transform: uppercase; line-height: 1.3; color: var(--x-muted); }
-.turn-btn .cell[data-on] { background: var(--st); color: var(--st-ink); }
+.turn-btn .cell[data-on] { background: var(--st); color: var(--st-ink); box-shadow: inset 0 2px 0 rgba(255, 255, 255, .3); }
 .turn-btn .cell[data-on] .v-en { color: var(--st-ink); }
 .turn-btn .cell[data-off] { color: var(--x-muted); }
 .turn-btn .cell[data-off] .v { font-weight: 600; }
@@ -275,21 +288,23 @@ u.unsure { text-decoration: underline; text-decoration-color: var(--x-unsure); t
 .exam-foot .key-hint { color: var(--stf-muted); white-space: nowrap; }
 .exam-foot kbd { background: transparent; color: var(--stf-fg); border-color: var(--stf-line); }
 .exam-foot .spacer { flex: 1; }
-.pause-btn { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 16px; border-radius: 10px; border: 1.5px solid var(--stf-fg); background: transparent; color: var(--stf-fg); font: inherit; font-weight: 750; cursor: pointer; }
+.pause-btn { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border-radius: 12px; border: 1.5px solid var(--stf-fg); background: transparent; color: var(--stf-fg); font: inherit; font-weight: 750; cursor: pointer; }
 .pause-btn:hover { background: color-mix(in srgb, var(--stf-fg) 12%, transparent); }
 .pause-btn kbd { font-size: 12px; }
 @media (pointer: coarse) { .exam-foot .key-hint, .pause-btn kbd { display: none; } }
 
 /* ---------------------------------------------------------------- pause console (staff tokens) */
-.overlay { position: absolute; inset: 0; z-index: 50; display: grid; place-items: center; padding: 24px; background: rgba(4, 6, 18, .78); }
+.overlay { position: absolute; inset: 0; z-index: 50; display: grid; place-items: center; padding: 24px;
+  background: radial-gradient(ellipse 70% 55% at 50% 0%, rgba(245, 181, 63, .10), transparent 70%), rgba(4, 6, 18, .82); }
 .console {
   width: min(720px, 100%); max-height: calc(100% - 16px); overflow: auto;
-  background: var(--paper-card); color: var(--ink); border-radius: 18px; box-shadow: var(--shadow-3);
-  font-size: 16px; line-height: 1.5; border-top: 6px solid var(--marigold);
+  background: var(--paper-card); color: var(--ink); border-radius: 20px;
+  box-shadow: var(--shadow-3), inset 0 1px 0 rgba(255, 255, 255, .07);
+  font-size: 16px; line-height: 1.5; border: 1px solid var(--rule-strong);
 }
-.console[data-fault] { border-top-color: var(--bad); }
+.console[data-fault] { border: 2px solid var(--bad); }
 .c-head { display: grid; grid-template-columns: auto 1fr; gap: 2px 16px; align-items: center; padding: 22px 26px 16px; }
-.c-head .c-ico { grid-row: 1 / span 2; width: 52px; height: 52px; border-radius: 14px; display: grid; place-items: center; background: var(--marigold-tint); color: var(--saffron); }
+.c-head .c-ico { grid-row: 1 / span 2; width: 56px; height: 56px; border-radius: 16px; box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 35%, transparent); display: grid; place-items: center; background: var(--marigold-tint); color: var(--saffron); }
 .console[data-fault] .c-head .c-ico { background: var(--bad-tint); color: var(--bad); }
 .c-head .c-ico .ico { width: 28px; height: 28px; }
 .overlay-title { font-size: 28px; font-weight: 800; line-height: 1.25; margin: 0; }
@@ -446,3 +461,19 @@ u.unsure { text-decoration: underline; text-decoration-color: var(--x-unsure); t
 
 /* "Kalam, naya paragraph": the line that starts a new paragraph gets a gap above it */
 .saved li.para { margin-top: calc(var(--fs) * .7); }
+
+/* ---------------------------------------------------------------- motion (calm, and only when allowed) */
+@keyframes kalam-pulse { from { transform: scale(1); opacity: .6; } to { transform: scale(1.42); opacity: 0; } }
+@keyframes kalam-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: no-preference) {
+  .badge, .badge::before, .turn-btn, .turn-btn .cell, .state-rule, .now-idle .ring, .qrail .n {
+    transition: background-color .22s ease, color .22s ease, border-color .22s ease, box-shadow .22s ease;
+  }
+  .pause-btn { transition: background-color .18s ease, box-shadow .18s ease; }
+  /* her turn: one soft ring breathes out of the mic, nothing moves the text */
+  .exam:has(#badge[data-state="LISTENING"]) .now-idle .ring::before {
+    content: ""; position: absolute; inset: -3px; border-radius: 50%; border: 3px solid var(--st);
+    animation: kalam-pulse 2.4s cubic-bezier(.2, .6, .3, 1) infinite; pointer-events: none;
+  }
+  .pending:not([hidden]), .saying:not([hidden]) { animation: kalam-in .22s ease-out; }
+}

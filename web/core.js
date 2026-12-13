@@ -74,6 +74,7 @@ export const DEFAULTS = Object.freeze({
   remindMs: 8000, // key mode: this much quiet after she spoke (not paused) -> one "Hold Space to send"
   autoSendMs: 15000, // key mode: this much quiet after she spoke (not paused) -> sent for her; 0 = off
   guardSpeechMs: 600, // key mode: the sentence needs this much speech before the reminder / auto-send
+  practiceNameSendMs: 3000, // key mode, practice: her name is sent after this much quiet (a pause inside a name is shorter)
 });
 
 // The auto-send choices on the setup screen (seconds); anything else is clamped into 5-60 s.
@@ -561,6 +562,19 @@ export function createMachine(config = {}) {
   }
 
   // She sent, but nothing was heard: two low buzzes, then a fresh sentence.
+  // The ear dropped her clip as the question itself ('prompt_echo'): she read the question out (13 Dec
+  // venue: "How does Apni Kalam help a blind student..." twice, then silence, Kalam only ticked and
+  // listened again). Tell her, instead of a silent restart. Only with real speech in the clip: a
+  // prompt the ear invented out of a short noise is still dropped silently.
+  const QUESTION_READ_MIN_SPEECH_MS = 1500;
+  function readTheQuestion(u) {
+    return u.dropReason === 'prompt_echo' && (u.speechMs == null || u.speechMs >= QUESTION_READ_MIN_SPEECH_MS);
+  }
+  function questionRead(u) {
+    log('heard', { kind: 'question_read', q: S.q, clip_id: u.clipId });
+    return speak([line('question_read')], LISTENING);
+  }
+
   function emptySend() {
     S.turn = null;
     out({ type: 'beep', kind: 'error' });
@@ -1053,7 +1067,7 @@ export function createMachine(config = {}) {
       // Navigation, hatao, khatam: answer the waiting line first.
       return speak([line('confirm_first')], CONFIRMING);
     }
-    const r = parseReply(u.text);
+    const r = parseReply(u.text, u.words);
     log('heard', { kind: 'reply', q: p.q, text: u.text, reply: r, clip_id: u.clipId });
     applyReply(r, u);
   }
@@ -1123,7 +1137,7 @@ export function createMachine(config = {}) {
       if (INFO_CMDS.has(cmd.cmd)) return speak([...infoLines(cmd, true), actionLine()], CONFIRM_ACTION);
       return speak([line('confirm_action_first')], CONFIRM_ACTION);
     }
-    const r = parseReply(u.text);
+    const r = parseReply(u.text, u.words);
     log('heard', { kind: 'reply', q: S.q, text: u.text, reply: r, clip_id: u.clipId });
     if (r === 'yes' || r === 'no') return act(r, u);
     actionUnclear(r === 'long' ? 'confirm_action_first' : 'ask_reply');
@@ -1228,6 +1242,8 @@ export function createMachine(config = {}) {
       // app.js: "भाव नहीं भाप" during a read-back -> {i, from, to, p}; fixTried = asked, nothing found
       fix: ev.fix && Number.isInteger(ev.fix.i) && ev.fix.to ? ev.fix : null,
       fixTried: !!ev.fixTried,
+      dropReason: typeof ev.dropReason === 'string' ? ev.dropReason : null,
+      speechMs: Number.isFinite(ev.speechMs) ? ev.speechMs : null,
     };
     if (S.name === FINISHED) {
       if (u.text) log('heard', { kind: 'late', text: u.text, clip_id: u.clipId });
@@ -1243,6 +1259,7 @@ export function createMachine(config = {}) {
     S.silenceActed = false;
     if (S.name === LISTENING && keyMode() && S.turn) {
       if (!u.text) {
+        if (S.turn.sending && readTheQuestion(u)) { S.turn = null; return questionRead(u); }
         if (S.turn.sending) return emptySend(); // she sent, the ear heard nothing
         return out({ type: 'listen', mode: 'answer', end: 'key', keep: true, paused: S.turn.paused });
       }
@@ -1265,6 +1282,7 @@ export function createMachine(config = {}) {
       S.turn = null;
       return onPractice(u);
     }
+    if (!u.text && S.name === LISTENING && readTheQuestion(u)) return questionRead(u);
     if (!u.text) return out({ type: 'listen', mode: S.listenMode }); // dropped audio: silent restart
     if (S.name === PRACTICE) return onPractice(u);
     if (S.name === LISTENING) return onAnswer(u);
@@ -1306,6 +1324,10 @@ export function createMachine(config = {}) {
       const spoke = ev.speechMs != null ? Number(ev.speechMs) >= cfg.guardSpeechMs : ev.heard === true;
       if (!spoke) return;
       const quiet = Number(ev.quietMs ?? ms) || 0;
+      // Practice, her name: one short stretch, so it goes ~3 s after she stops instead of after the
+      // exam's auto-send time (13 Dec venue: people talking nearby never left 15 s of quiet, and the
+      // practice round seemed to hang).
+      if (S.name === PRACTICE && S.practice?.step === 'name' && S.autoSendMs > 0 && quiet >= cfg.practiceNameSendMs) return autoSend(quiet);
       if (S.autoSendMs > 0 && quiet >= S.autoSendMs) return autoSend(quiet);
       // One gentle reminder per sentence first.
       if (!T.reminded && quiet >= cfg.remindMs) {

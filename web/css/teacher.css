@@ -27,7 +27,8 @@ html { scroll-padding-bottom: calc(var(--bar-h) + 16px); scroll-padding-top: 16p
 .lib-empty { padding: var(--s-3) var(--s-5) 0; }
 .paper-item { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px 10px; padding: 14px var(--s-5); border-bottom: 1px solid var(--rule); }
 .paper-item[aria-current="true"] { background: color-mix(in srgb, var(--marigold-tint) 60%, var(--paper-card)); }
-.paper-item[aria-current="true"]::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 4px; border-radius: 0 4px 4px 0; background: var(--marigold); }
+/* the open paper says so in words ("Editing now"), not by a colour bar alone */
+.paper-item[aria-current="true"]::before { content: "Editing now"; display: flex; align-items: center; gap: 6px; font-size: var(--t-12); font-weight: 750; line-height: 1.4; letter-spacing: .09em; text-transform: uppercase; color: var(--saffron); }
 .pi-title { font-weight: 700; font-size: var(--t-14); line-height: 1.45; min-width: 0; overflow-wrap: anywhere; }
 .pi-meta { color: var(--ink-3); font-size: 12.5px; line-height: 1.5; display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: center; }
 .pi-meta .health { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; }
@@ -136,7 +137,7 @@ html { scroll-padding-bottom: calc(var(--bar-h) + 16px); scroll-padding-top: 16p
 .q-btns .icon[disabled] { color: var(--rule-strong); cursor: default; background: transparent; border-color: transparent; }
 .q-btns .listen { border-color: var(--rule-strong); color: var(--ink); min-width: 88px; }
 .q-btns .del:hover { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 40%, transparent); background: var(--bad-tint); }
-.q-row.playing { background: color-mix(in srgb, var(--marigold-tint) 70%, var(--paper-card)); box-shadow: inset 4px 0 0 var(--marigold); }
+.q-row.playing { background: color-mix(in srgb, var(--marigold-tint) 70%, var(--paper-card)); box-shadow: inset 0 0 0 2px var(--marigold); }
 .q-row.playing .listen { background: var(--ink); color: var(--ink-on); border-color: var(--ink); }
 .q-flag { grid-column: 2 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; border-radius: var(--r-2); background: var(--info-tint); color: var(--ink); font-size: var(--t-13); border: 1px solid color-mix(in srgb, var(--info) 25%, transparent); }
 .q-flag > .ico { color: var(--info); width: 18px; height: 18px; flex: none; }
@@ -208,7 +209,7 @@ html { scroll-padding-bottom: calc(var(--bar-h) + 16px); scroll-padding-top: 16p
   .appbar-in { padding: 10px var(--s-4) 0; gap: var(--s-3); min-height: 56px; flex-wrap: wrap; }
   .appbar .wordmark { font-size: 18px; }
   .appbar .wordmark .hi, .appbar .wordmark .bar { display: none; }
-  .appbar .tabs { order: 3; width: 100%; overflow-x: auto; margin: 0 calc(-1 * var(--s-4)); padding: 0 var(--s-2); min-height: 44px; border-top: 1px solid var(--rule); scrollbar-width: none; }
+  .appbar .tabs { order: 3; width: calc(100% + 2 * var(--s-4)); overflow-x: auto; margin: 0 calc(-1 * var(--s-4)); padding: 0 var(--s-2); min-height: 44px; border-top: 1px solid var(--rule); scrollbar-width: none; }
   .appbar .tab { font-size: 13.5px; padding: 0 10px; }
   .appbar .tab .hi { display: none; }
   .appbar-end { display: none; }
@@ -268,9 +269,228 @@ html { scroll-padding-bottom: calc(var(--bar-h) + 16px); scroll-padding-top: 16p
 .cc-code { margin: 0; font-size: 40px; font-weight: 800; letter-spacing: .12em; font-variant-numeric: tabular-nums; line-height: 1.1; color: #fff; }
 .cc-help { margin: 0; font-size: var(--t-14, 14.5px); line-height: 1.5; color: #E6E3F2; }
 .cc-help b { color: #fff; }
+/* Dark theme: --ink turns cream there, which put this white text on a cream card (13 Dec).
+   The card stays a dark panel in both themes, ringed in marigold so it still stands out. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .code-card { background: var(--paper-raise); box-shadow: inset 0 0 0 2px var(--marigold); }
+}
+:root[data-theme="dark"] .code-card { background: var(--paper-raise); box-shadow: inset 0 0 0 2px var(--marigold); }
 @media (max-width: 640px) { .code-card { grid-template-columns: 1fr; } .cc-code { font-size: 34px; } }
 
 /* "Maths paper" switch in Paper details */
 .math-check { display: flex; gap: 10px; align-items: flex-start; margin-top: var(--s-3); cursor: pointer; line-height: 1.4; }
 .math-check input { width: 18px; height: 18px; margin-top: 2px; accent-color: var(--marigold); flex: none; }
 .math-check .opt { display: block; font-weight: 500; color: var(--ink-3); font-size: var(--t-13); }
+
+/* =============================================================================================
+   Teacher studio skin ("Ink and Marigold, night edition"). Values only: every selector above
+   still works. Dark is what the demo laptop shows; light keeps the same structure on warm paper.
+   Text pairs (measured in the page): body >= 7:1, muted >= 4.5:1, field lines + focus >= 3:1.
+   ============================================================================================= */
+:root {
+  --tc-r: 20px;
+  --tc-hair: var(--rule);
+  --tc-card-bg: var(--paper-card);
+  --tc-card-line: var(--rule);
+  --tc-card-sheen: linear-gradient(180deg, rgba(255, 255, 255, .75), rgba(255, 255, 255, 0) 160px);
+  --tc-card-shadow: 0 1px 0 rgba(20, 28, 68, .04), 0 2px 6px -2px rgba(20, 28, 68, .08), 0 26px 52px -30px rgba(20, 28, 68, .30);
+  --tc-page-bg:
+    radial-gradient(1100px 560px at 92% -12%, rgba(242, 166, 12, .13), rgba(242, 166, 12, 0) 62%),
+    radial-gradient(1000px 700px at -12% 38%, rgba(43, 63, 160, .07), rgba(43, 63, 160, 0) 60%);
+  --tc-tile-bg: color-mix(in srgb, var(--paper-sunk) 30%, var(--paper-card));
+  --tc-tile-line: var(--rule);
+  --tc-tile-hover: var(--rule-strong);
+  --tc-cur-bg: color-mix(in srgb, var(--marigold-tint) 70%, var(--paper-card));
+  --tc-num-bg: color-mix(in srgb, var(--marigold-tint) 80%, var(--paper-card));
+  --tc-pri-bg: var(--ink); --tc-pri-bg-h: var(--ink-2); --tc-pri-fg: var(--ink-on); --tc-pri-line: var(--ink);
+  --tc-pri-rest: 0 1px 2px rgba(20, 28, 68, .18), 0 8px 18px -12px rgba(20, 28, 68, .55);
+  --tc-pri-glow: 0 0 0 4px rgba(242, 166, 12, .22), 0 12px 26px -12px rgba(20, 28, 68, .6);
+  --tc-code-bg: var(--ink); --tc-code-fg: #FFFFFF; --tc-code-help: #E6E3F2;
+  --tc-code-shadow: inset 0 0 0 2px var(--marigold), 0 22px 44px -24px rgba(20, 28, 68, .65);
+  --tc-code-wash: radial-gradient(90% 160% at 0% 0%, rgba(242, 166, 12, .26), rgba(242, 166, 12, 0) 58%);
+  --tc-bar-shadow: 0 -14px 30px -20px rgba(20, 28, 68, .35);
+  --tc-meter-bg: var(--paper-sunk);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --tc-hair: rgba(255, 255, 255, .08);
+    --tc-card-line: rgba(255, 255, 255, .08);
+    --tc-card-sheen: linear-gradient(180deg, rgba(255, 255, 255, .04), rgba(255, 255, 255, 0) 180px);
+    --tc-card-shadow: inset 0 1px 0 rgba(255, 255, 255, .06), 0 1px 2px rgba(0, 0, 0, .35), 0 30px 64px -32px rgba(0, 0, 0, .8);
+    --tc-page-bg:
+      radial-gradient(1100px 600px at 92% -14%, rgba(255, 193, 77, .085), rgba(255, 193, 77, 0) 62%),
+      radial-gradient(1000px 760px at -12% 42%, rgba(98, 116, 255, .11), rgba(98, 116, 255, 0) 60%);
+    --tc-tile-bg: rgba(255, 255, 255, .025);
+    --tc-tile-line: rgba(255, 255, 255, .07);
+    --tc-tile-hover: rgba(255, 255, 255, .18);
+    --tc-cur-bg: color-mix(in srgb, #F5B53F 9%, var(--paper-card));
+    --tc-num-bg: rgba(245, 181, 63, .12);
+    --tc-pri-bg: linear-gradient(180deg, #FFC94D, #F2A300); --tc-pri-bg-h: linear-gradient(180deg, #FFD46E, #F6AE14);
+    --tc-pri-fg: #141C44; --tc-pri-line: #F2A300;
+    --tc-pri-rest: inset 0 1px 0 rgba(255, 255, 255, .35), 0 8px 20px -12px rgba(242, 163, 0, .55);
+    --tc-pri-glow: inset 0 1px 0 rgba(255, 255, 255, .4), 0 0 0 4px rgba(255, 201, 77, .16), 0 12px 30px -10px rgba(242, 163, 0, .7);
+    --tc-code-bg: var(--paper-raise); --tc-code-fg: #FFFFFF; --tc-code-help: #E6E3F2;
+    --tc-code-shadow: inset 0 0 0 2px var(--marigold), 0 24px 50px -24px rgba(245, 181, 63, .34);
+    --tc-code-wash: radial-gradient(80% 170% at 0% 0%, rgba(245, 181, 63, .16), rgba(245, 181, 63, 0) 60%);
+    --tc-bar-shadow: 0 -16px 32px -18px rgba(0, 0, 0, .75);
+    --tc-meter-bg: rgba(255, 255, 255, .06);
+  }
+}
+:root[data-theme="dark"] {
+  --tc-hair: rgba(255, 255, 255, .08);
+  --tc-card-line: rgba(255, 255, 255, .08);
+  --tc-card-sheen: linear-gradient(180deg, rgba(255, 255, 255, .04), rgba(255, 255, 255, 0) 180px);
+  --tc-card-shadow: inset 0 1px 0 rgba(255, 255, 255, .06), 0 1px 2px rgba(0, 0, 0, .35), 0 30px 64px -32px rgba(0, 0, 0, .8);
+  --tc-page-bg:
+    radial-gradient(1100px 600px at 92% -14%, rgba(255, 193, 77, .085), rgba(255, 193, 77, 0) 62%),
+    radial-gradient(1000px 760px at -12% 42%, rgba(98, 116, 255, .11), rgba(98, 116, 255, 0) 60%);
+  --tc-tile-bg: rgba(255, 255, 255, .025);
+  --tc-tile-line: rgba(255, 255, 255, .07);
+  --tc-tile-hover: rgba(255, 255, 255, .18);
+  --tc-cur-bg: color-mix(in srgb, #F5B53F 9%, var(--paper-card));
+  --tc-num-bg: rgba(245, 181, 63, .12);
+  --tc-pri-bg: linear-gradient(180deg, #FFC94D, #F2A300); --tc-pri-bg-h: linear-gradient(180deg, #FFD46E, #F6AE14);
+  --tc-pri-fg: #141C44; --tc-pri-line: #F2A300;
+  --tc-pri-rest: inset 0 1px 0 rgba(255, 255, 255, .35), 0 8px 20px -12px rgba(242, 163, 0, .55);
+  --tc-pri-glow: inset 0 1px 0 rgba(255, 255, 255, .4), 0 0 0 4px rgba(255, 201, 77, .16), 0 12px 30px -10px rgba(242, 163, 0, .7);
+  --tc-code-bg: var(--paper-raise); --tc-code-fg: #FFFFFF; --tc-code-help: #E6E3F2;
+  --tc-code-shadow: inset 0 0 0 2px var(--marigold), 0 24px 50px -24px rgba(245, 181, 63, .34);
+  --tc-code-wash: radial-gradient(80% 170% at 0% 0%, rgba(245, 181, 63, .16), rgba(245, 181, 63, 0) 60%);
+  --tc-bar-shadow: 0 -16px 32px -18px rgba(0, 0, 0, .75);
+  --tc-meter-bg: rgba(255, 255, 255, .06);
+}
+
+/* page: deep night with a warm marigold glow high on the right, a cool one low on the left */
+body.teacher-page { background: var(--tc-page-bg), var(--paper); background-attachment: fixed; min-height: 100vh; }
+
+/* cards: layered surfaces, depth by elevation */
+.teacher-page .library, .teacher-page .editor {
+  background: var(--tc-card-sheen), var(--tc-card-bg);
+  border: 1px solid var(--tc-card-line);
+  border-radius: var(--tc-r);
+  box-shadow: var(--tc-card-shadow);
+}
+.teacher-page .savebar { border-radius: 0 0 calc(var(--tc-r) - 1px) calc(var(--tc-r) - 1px); }
+
+/* buttons: the primary action is marigold on the night theme, ink on paper */
+.teacher-page .btn { transition: background var(--dur-2) var(--ease), border-color var(--dur-2) var(--ease), box-shadow var(--dur-2) var(--ease), color var(--dur-2) var(--ease), transform var(--dur-1) var(--ease); }
+.teacher-page .btn-primary:not([disabled]):not([aria-disabled="true"]) {
+  --b-bg: var(--tc-pri-bg); --b-fg: var(--tc-pri-fg); --b-line: var(--tc-pri-line);
+  font-weight: 750; box-shadow: var(--tc-pri-rest);
+}
+.teacher-page .btn-primary:not([disabled]):not([aria-disabled="true"]):hover,
+.teacher-page .btn-primary:not([disabled]):not([aria-disabled="true"]):focus-visible { --b-bg: var(--tc-pri-bg-h); box-shadow: var(--tc-pri-glow); }
+.teacher-page .btn:not(.btn-primary):not(.btn-ghost):not(.danger):hover { --b-line: var(--ink-2); }
+.teacher-page .btn-primary .kbd-hint { opacity: .78; font-weight: 600; }
+
+/* ---------- library */
+.lib-head { padding: var(--s-6) var(--s-5) var(--s-4); }
+.lib-head h2 { font-size: var(--t-20); font-weight: 800; letter-spacing: -.015em; }
+.teacher-page .paper-list { border-top: 1px solid var(--tc-hair); padding: 10px; gap: 8px; }
+.teacher-page .paper-list:empty { padding: 0; }
+.teacher-page .paper-item {
+  padding: 14px 14px 12px; border: 1px solid var(--tc-tile-line); border-radius: 14px; background: var(--tc-tile-bg);
+  transition: border-color var(--dur-2) var(--ease), background var(--dur-2) var(--ease), box-shadow var(--dur-2) var(--ease);
+}
+.teacher-page .paper-item:hover { border-color: var(--tc-tile-hover); }
+.teacher-page .paper-item[aria-current="true"] {
+  background: var(--tc-cur-bg); border-color: var(--marigold);
+  box-shadow: inset 0 0 0 1px var(--marigold), 0 10px 26px -18px rgba(242, 166, 12, .55);
+}
+.teacher-page .paper-item[aria-current="true"]::before { margin-bottom: 2px; }
+.pi-title { font-size: var(--t-16); font-weight: 750; line-height: 1.45; letter-spacing: -.005em; }
+.pi-title:lang(hi), .pi-title :lang(hi) { line-height: 1.6; letter-spacing: 0; }
+.pi-meta { font-variant-numeric: tabular-nums; }
+.pi-actions { margin-top: 8px; }
+.teacher-page .lib-foot { border-top: 1px solid var(--tc-hair); }
+
+/* ---------- editor head */
+.teacher-page .ed-head { padding: var(--s-6) var(--s-8) var(--s-5); border-bottom: 1px solid var(--tc-hair); row-gap: var(--s-4); }
+.ed-name .eyebrow { color: var(--saffron); margin-bottom: 4px; }
+.ed-head h2 { font-size: clamp(26px, 1.25vw + 14px, 36px); font-weight: 800; line-height: 1.3; letter-spacing: -.02em; }
+.ed-head h2:lang(hi), .ed-head h2 :lang(hi) { line-height: 1.5; letter-spacing: 0; }
+.health-strip .chip { min-height: 34px; padding: 4px 14px 4px 10px; font-variant-numeric: tabular-nums; }
+
+/* the exam code: the one number the room needs; big, calm, ringed in marigold */
+.code-card {
+  grid-column: 1 / -1; position: relative; isolation: isolate;
+  gap: 8px 36px; margin-top: var(--s-2); padding: 22px 30px; border-radius: 18px;
+  background: var(--tc-code-wash), var(--tc-code-bg); color: var(--tc-code-fg);
+  box-shadow: var(--tc-code-shadow);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .code-card { background: var(--tc-code-wash), var(--tc-code-bg); box-shadow: var(--tc-code-shadow); }
+}
+:root[data-theme="dark"] .code-card { background: var(--tc-code-wash), var(--tc-code-bg); box-shadow: var(--tc-code-shadow); }
+.code-card .eyebrow { color: var(--marigold); font-size: var(--t-13); letter-spacing: .14em; }
+.cc-code { font-size: clamp(46px, 2.2vw + 22px, 60px); font-weight: 800; letter-spacing: .16em; line-height: 1.1; color: var(--tc-code-fg); white-space: nowrap; }
+.cc-help { color: var(--tc-code-help); font-size: var(--t-16); line-height: 1.6; max-width: 60ch; }
+.cc-help b { color: var(--tc-code-fg); }
+/* signature motion: when a code appears, one soft marigold ripple leaves the ring (twice, then still) */
+.code-card::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: -1; }
+@media (prefers-reduced-motion: no-preference) {
+  .code-card:not([hidden])::after { animation: tc-code-ring 1.5s cubic-bezier(.2, .6, .3, 1) .2s 2 both; }
+}
+@keyframes tc-code-ring {
+  0%   { box-shadow: 0 0 0 0 rgba(245, 181, 63, .55); }
+  100% { box-shadow: 0 0 0 16px rgba(245, 181, 63, 0); }
+}
+
+/* ---------- paste + details */
+.teacher-page .ed-sec { padding: var(--s-5) var(--s-8); border-bottom: 1px solid var(--tc-hair); }
+.paste { border-radius: 16px; }
+.paste > summary { padding: 12px 14px; border-radius: 16px; }
+.paste > summary .p-ico { width: 40px; height: 40px; border-radius: 12px; background: var(--tc-num-bg); border-color: color-mix(in srgb, var(--marigold) 45%, transparent); }
+.paste > summary .p-ico .ico { width: 20px; height: 20px; }
+.paste > summary .p-t { font-size: var(--t-16); font-weight: 750; }
+.paste textarea { border-radius: 12px; }
+.teacher-page .ed-details { border-bottom: 1px solid var(--tc-hair); }
+.teacher-page .ed-details > summary, .teacher-page .ed-details .d-body { padding-left: var(--s-8); padding-right: var(--s-8); }
+.ed-details .d-t { font-size: var(--t-16); font-weight: 800; }
+.ed-details .d-sum span + span::before { background: var(--marigold); opacity: .8; }
+
+/* ---------- question rows */
+.q-head { padding: var(--s-6) var(--s-8) 8px; }
+.qh-t { font-size: var(--t-20); font-weight: 800; letter-spacing: -.012em; }
+.teacher-page .q-cols, .teacher-page .q-row { padding-left: var(--s-8); padding-right: var(--s-8); }
+.teacher-page .q-row { border-top: 1px solid var(--tc-hair); transition: background var(--dur-2) var(--ease); }
+.teacher-page .q-row:last-child { border-bottom: 1px solid var(--tc-hair); }
+.q-num {
+  justify-self: start; align-self: start; margin-top: 7px; padding: 3px 8px; min-width: 40px; text-align: center;
+  border-radius: 9px; background: var(--tc-num-bg); line-height: 1.5;
+}
+.q-btns .listen { border-radius: var(--r-pill); padding: 0 14px; }
+.q-btns .listen:hover { border-color: var(--marigold); }
+.teacher-page .add-btn { margin-left: var(--s-8); margin-right: var(--s-8); width: calc(100% - 2 * var(--s-8)); border-radius: 14px; }
+.teacher-page .add-btn:hover { --b-line: var(--marigold); }
+.teacher-page .kbd-legend { padding-left: var(--s-8); padding-right: var(--s-8); }
+
+/* ---------- save bar: an opaque dock at the foot of the editor */
+.teacher-page .savebar { padding-left: var(--s-8); padding-right: var(--s-8); border-top: 1px solid var(--tc-card-line); box-shadow: var(--tc-bar-shadow); }
+.summary .s-line b { font-size: var(--t-18); font-weight: 800; }
+.mmeter { height: 8px; border-radius: var(--r-pill); background: var(--tc-meter-bg); }
+.mmeter i { border-radius: inherit; background-image: linear-gradient(90deg, rgba(255, 255, 255, 0), rgba(255, 255, 255, .28)); }
+.teacher-page .save-msg { border-left-color: var(--tc-hair); }
+
+/* the same gutters as before on the narrower widths (these come last so they win) */
+@media (max-width: 1180px) and (min-width: 861px) {
+  .teacher-page .ed-head, .teacher-page .ed-sec, .teacher-page .savebar, .teacher-page .q-cols, .teacher-page .q-row, .teacher-page .kbd-legend,
+  .teacher-page .ed-details > summary, .teacher-page .ed-details .d-body, .q-head { padding-left: var(--s-5); padding-right: var(--s-5); }
+  .teacher-page .add-btn { margin-left: var(--s-5); margin-right: var(--s-5); width: calc(100% - 2 * var(--s-5)); }
+  .code-card { padding: 18px 22px; gap: 8px 24px; }
+}
+@media (max-width: 860px) {
+  .teacher-page .ed-head { padding: var(--s-4); }
+  .teacher-page .ed-sec { padding: var(--s-4); }
+  .teacher-page .ed-details > summary { padding: 10px var(--s-4); }
+  .teacher-page .ed-details .d-body { padding: 4px var(--s-4) var(--s-4); }
+  .q-head { padding: var(--s-4) var(--s-4) 6px; }
+  .teacher-page .q-row { padding: 10px var(--s-4) 12px; }
+  .q-num { margin-top: 8px; padding-top: 3px; }
+  .teacher-page .add-btn { margin: 12px var(--s-4) var(--s-4); width: calc(100% - 2 * var(--s-4)); }
+  .teacher-page .savebar { padding: 0 var(--s-4) env(safe-area-inset-bottom); border-radius: 0; }
+  .ed-head h2 { font-size: 22px; }
+  .code-card { padding: 16px 18px; }
+}
+@media (max-width: 640px) { .cc-code { font-size: 40px; } }
+@media print { body.teacher-page { background: #fff; } .teacher-page .library, .teacher-page .editor, .code-card { box-shadow: none; } }

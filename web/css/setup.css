@@ -156,6 +156,201 @@
 .setup .recent li .btn { grid-row: 1 / span 2; grid-column: 2; }
 .setup .last-sheet { font-size: var(--t-13); color: var(--ink-3); padding: 0 var(--s-2); }
 
+/* =============================================================================================
+   "Ink and Marigold, night edition" (13 Dec): a control-room finish for the setup screen.
+   Placed before the tablet/phone queries so those still win on small screens.
+   Local --su-* tokens only; in the dark theme the staff surface tokens are re-tuned on .setup.
+   ============================================================================================= */
+.setup {
+  --su-glow-warm: rgba(242, 166, 12, .10);
+  --su-glow-cool: rgba(43, 63, 160, .07);
+  --su-line: #E3D9C6;
+  --su-hi: rgba(255, 255, 255, .9);                 /* top inner highlight on cards */
+  --su-card-top: #FFFEFA;
+  --su-field: #FFFFFF;
+  --su-sel: var(--ink);                             /* selected choice border + radio */
+  --su-sel-on: var(--ink-on);
+  --su-choice-on: #FDF4DE;
+  --su-ring: rgba(242, 166, 12, .22);               /* soft halo outside the real focus ring */
+  --su-tile-bg: #FCEFD0; --su-tile-fg: #9E4A00; --su-tile-line: rgba(158, 74, 0, .30);
+  --su-tab-on: #FCEFD0; --su-tab-line: rgba(158, 74, 0, .35);
+  --su-shadow: 0 1px 2px rgba(20, 28, 68, .06), 0 14px 32px -18px rgba(20, 28, 68, .26);
+  --su-shadow-lg: 0 1px 2px rgba(20, 28, 68, .08), 0 26px 56px -24px rgba(20, 28, 68, .38);
+  min-height: 100vh;
+  background:
+    radial-gradient(1100px 620px at 92% -10%, var(--su-glow-warm), transparent 68%),
+    radial-gradient(900px 600px at -8% 0%, var(--su-glow-cool), transparent 70%),
+    var(--paper);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .setup {
+    --paper: #0B1026; --paper-card: #161D42; --paper-raise: #1C2550; --paper-sunk: #10163A;
+    --rule: #283159; --rule-strong: #3A4578;
+    --su-glow-warm: rgba(255, 190, 70, .085);
+    --su-glow-cool: rgba(96, 116, 255, .11);
+    --su-line: rgba(255, 255, 255, .08);
+    --su-hi: rgba(255, 255, 255, .055);
+    --su-card-top: #1A2249;
+    --su-field: #0F1536;
+    --su-sel: #FFC94D; --su-sel-on: #141C44;
+    --su-choice-on: #231F33;
+    --su-ring: rgba(255, 201, 77, .20);
+    --su-tile-bg: rgba(255, 201, 77, .10); --su-tile-fg: #FFC94D; --su-tile-line: rgba(255, 201, 77, .34);
+    --su-tab-on: rgba(255, 201, 77, .12); --su-tab-line: rgba(255, 201, 77, .38);
+    --su-shadow: 0 1px 2px rgba(0, 0, 0, .35), 0 18px 40px -20px rgba(0, 0, 0, .75);
+    --su-shadow-lg: 0 1px 2px rgba(0, 0, 0, .4), 0 30px 64px -26px rgba(0, 0, 0, .9);
+  }
+}
+:root[data-theme="dark"] .setup {
+  --paper: #0B1026; --paper-card: #161D42; --paper-raise: #1C2550; --paper-sunk: #10163A;
+  --rule: #283159; --rule-strong: #3A4578;
+  --su-glow-warm: rgba(255, 190, 70, .085);
+  --su-glow-cool: rgba(96, 116, 255, .11);
+  --su-line: rgba(255, 255, 255, .08);
+  --su-hi: rgba(255, 255, 255, .055);
+  --su-card-top: #1A2249;
+  --su-field: #0F1536;
+  --su-sel: #FFC94D; --su-sel-on: #141C44;
+  --su-choice-on: #231F33;
+  --su-ring: rgba(255, 201, 77, .20);
+  --su-tile-bg: rgba(255, 201, 77, .10); --su-tile-fg: #FFC94D; --su-tile-line: rgba(255, 201, 77, .34);
+  --su-tab-on: rgba(255, 201, 77, .12); --su-tab-line: rgba(255, 201, 77, .38);
+  --su-shadow: 0 1px 2px rgba(0, 0, 0, .35), 0 18px 40px -20px rgba(0, 0, 0, .75);
+  --su-shadow-lg: 0 1px 2px rgba(0, 0, 0, .4), 0 30px 64px -26px rgba(0, 0, 0, .9);
+}
+
+/* app bar: sits on the page glow; the active page is a filled pill (shape + fill, not colour alone) */
+.setup .appbar { background: color-mix(in srgb, var(--paper-card) 62%, transparent); border-bottom: 1px solid var(--su-line); }
+.setup .appbar::after { content: none; }
+.setup .appbar .tabs { align-self: center; gap: 6px; }
+.setup .appbar .tab { min-height: 44px; padding: 0 16px; border-radius: 12px; border: 1px solid transparent;
+  transition: background-color var(--dur-2) var(--ease), border-color var(--dur-2) var(--ease), color var(--dur-2) var(--ease); }
+.setup .appbar .tab:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink); }
+.setup .appbar .tab[aria-current="page"] { background: var(--su-tab-on); border-color: var(--su-tab-line); color: var(--ink); font-weight: 700; }
+.setup .appbar .tab[aria-current="page"]::after { content: none; }
+.setup .appbar .tab:focus-visible { outline-offset: 2px; border-radius: 12px; }
+
+/* page head */
+.setup .page-head { padding: var(--s-8) 0 var(--s-6); }
+.setup .page-head h1 { font-size: clamp(32px, 1.5vw + 14px, 44px); font-weight: 800; letter-spacing: -.022em; line-height: 1.15; }
+.setup .page-head .lead { font-size: var(--t-18); line-height: 1.55; margin-top: 10px; }
+.setup .carry { border-color: var(--su-line); box-shadow: inset 0 1px 0 var(--su-hi), var(--su-shadow); padding: 4px 4px 4px 16px; }
+
+/* cards: layered surfaces, hairline edge, soft top highlight, depth by elevation */
+.setup .card {
+  border-color: var(--su-line); border-radius: 20px;
+  background: linear-gradient(180deg, var(--su-card-top), var(--paper-card) 180px) var(--paper-card);
+  box-shadow: inset 0 1px 0 var(--su-hi), var(--su-shadow);
+}
+.setup .steps { gap: var(--s-5); }
+.setup .step-card { padding: 28px; gap: var(--s-6); }
+
+/* step numbers: a marigold tile, same 30px numeral */
+.setup .step { align-items: center; column-gap: 18px; }
+.setup .step-n {
+  display: grid; place-items: center; width: 56px; height: 56px; min-width: 56px;
+  border-radius: 16px; font-weight: 750; font-stretch: 88%; line-height: 1; letter-spacing: -.01em;
+  color: var(--su-tile-fg); background: var(--su-tile-bg);
+  box-shadow: inset 0 0 0 1px var(--su-tile-line), inset 0 1px 0 var(--su-hi);
+}
+.setup .step-t { font-size: 22px; font-weight: 750; letter-spacing: -.012em; }
+.setup .step-card > .body { padding-left: calc(56px + 18px); }
+
+/* fields: an inset well, with a soft marigold halo outside the real focus ring */
+.setup .field input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), .setup .field select {
+  background-color: var(--su-field); border-radius: 12px; min-height: 50px; padding-top: 11px; padding-bottom: 11px; padding-left: 14px;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, .12);
+  transition: border-color var(--dur-2) var(--ease), box-shadow var(--dur-2) var(--ease), background-color var(--dur-2) var(--ease);
+}
+.setup .field input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):focus-visible, .setup .field select:focus-visible {
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, .12), 0 0 0 7px var(--su-ring);
+}
+.setup .field select { background-position: right 14px center; }
+.setup .req { height: 22px; padding: 0 8px; }
+
+/* 02 paper */
+.setup .paper-preview { border-color: var(--su-line); border-radius: 14px; }
+.setup .paper-preview li { border-top-color: var(--su-line); }
+.setup .total-line { border-color: var(--su-line); border-radius: 12px; padding: 12px 16px; }
+
+/* 03 choice cards: selected = marigold edge + halo + filled radio */
+.setup .choice { border-radius: 16px; padding: 18px; background: var(--su-field); box-shadow: inset 0 1px 0 var(--su-hi);
+  transition: border-color var(--dur-2) var(--ease), box-shadow var(--dur-2) var(--ease), background-color var(--dur-2) var(--ease); }
+.setup .choice:hover { border-color: var(--ink-2); }
+.setup .choice:has(input:checked) { border-color: var(--su-sel); padding: 17.5px; background: var(--su-choice-on); box-shadow: 0 0 0 5px var(--su-ring), var(--su-shadow); }
+.setup .choice:has(input:checked) .radio { border-color: var(--su-sel); background: var(--su-sel); }
+.setup .choice:has(input:checked) .radio::after { background: var(--su-sel-on); }
+.setup .choice .c-t { font-size: var(--t-18); }
+.setup .howto-keys { border-top: 1px solid var(--su-line); }
+.setup .howto-keys > summary { min-height: 44px; }
+
+/* 04 checks */
+.setup .devices { border-color: var(--su-line); border-radius: 14px; }
+.setup .checks { border-color: var(--su-line); border-radius: 14px; }
+.setup .check { border-top-color: var(--su-line); }
+.setup .check .n { width: 32px; height: 32px; background: var(--su-field); }
+.setup .check[data-done] .n { background: var(--ok); }
+.setup .check[data-warn] .n { background: var(--warn-tint); }
+.setup .btn-sm { min-height: 44px; border-radius: 10px; }
+
+/* options */
+.setup .options > summary { padding: 22px 28px; min-height: 64px; }
+.setup .options .o-body { border-top-color: var(--su-line); }
+.setup .options .row { display: grid; gap: var(--s-4); grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); align-items: start; }
+
+/* ready card: the status tints the head (icon + word carry the meaning) */
+.setup .ready { top: 16px; gap: var(--s-5); }
+.setup .ready-card { --tone: var(--warn); border-color: color-mix(in srgb, var(--tone) 34%, var(--su-line)); box-shadow: inset 0 1px 0 var(--su-hi), var(--su-shadow-lg); }
+.setup .ready-card[data-ready="ok"] { --tone: var(--ok); }
+.setup .ready-card[data-ready="bad"] { --tone: var(--bad); }
+.setup .ready-head { border-radius: 20px 20px 0 0; padding: 18px var(--s-6) 14px; border-bottom-color: var(--su-line);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--tone) 17%, var(--paper-card)), color-mix(in srgb, var(--tone) 5%, var(--paper-card))); }
+.setup .ready-head::before { content: none; }
+.setup .ready-head .big { font-size: 24px; font-weight: 800; margin-top: 4px; }
+.setup .ready-head .big .ico { width: 30px; height: 30px; }
+.setup .ready-body { padding: var(--s-3) var(--s-6) var(--s-5); }
+.setup .ready .pill { position: relative; border-bottom: 1px solid var(--su-line); padding: 7px 0; }
+.setup .ready .pill:last-child { border-bottom: 0; }
+.setup .ready .pill::before { content: ""; position: absolute; left: -5px; top: 3px; width: 30px; height: 30px; border-radius: 50%;
+  background: color-mix(in srgb, var(--pt, var(--ink-3)) 17%, transparent); pointer-events: none; }
+.setup .ready .pill .dot { position: relative; z-index: 1; margin-top: 1px; }
+.setup .ready .pill[data-tone="ok"] { --pt: var(--ok); }
+.setup .ready .pill[data-tone="wait"], .setup .ready .pill[data-tone="warn"] { --pt: var(--warn); }
+.setup .ready .pill[data-tone="bad"] { --pt: var(--bad); }
+.setup .sum-lines { border-color: var(--su-line); border-radius: 14px; padding: 12px 14px; }
+.setup .start-dock { padding: 10px 0 10px; }
+.setup .start-dock::before { content: ""; position: absolute; left: 0; right: 0; top: -14px; height: 14px; pointer-events: none;
+  background: linear-gradient(to top, var(--paper-card), color-mix(in srgb, var(--paper-card) 0%, transparent)); }
+
+/* the hero button: warm marigold, ink text (8:1 or better), lifts and glows on hover/focus */
+.setup .start-btn:not([disabled]) {
+  min-height: 68px; border-radius: 16px; font-size: 21px; font-weight: 800; letter-spacing: -.005em;
+  color: #141C44; border-color: #E59A00;
+  background: linear-gradient(180deg, #FFD066 0%, #F7B21F 55%, #F2A300 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5), 0 1px 2px rgba(0, 0, 0, .18), 0 14px 30px -12px rgba(242, 163, 0, .6);
+  transition: transform var(--dur-2) var(--ease), box-shadow var(--dur-2) var(--ease), filter var(--dur-2) var(--ease);
+}
+.setup .start-btn:not([disabled]):hover, .setup .start-btn:not([disabled]):focus-visible {
+  color: #141C44; filter: brightness(1.04);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .55), 0 0 0 6px rgba(255, 201, 77, .20), 0 20px 40px -12px rgba(242, 163, 0, .75);
+}
+.setup .start-btn:not([disabled]):active { transform: translateY(1px); filter: brightness(.98); }
+.setup .start-btn .ico { transition: transform var(--dur-2) var(--ease); }
+.setup .start-btn:not([disabled]):hover .ico { transform: translateX(4px); }
+.setup .start-btn[disabled] { min-height: 68px; border-radius: 16px; }
+@media (prefers-reduced-motion: no-preference) {
+  .setup .start-btn:not([disabled]):hover { transform: translateY(-1px); }
+  /* signature: once everything is ready, the Start button breathes a slow warm glow */
+  .setup .ready-card[data-ready="ok"] .start-btn:not([disabled]):not(:hover) { animation: su-breathe 3.2s ease-in-out infinite; }
+  @keyframes su-breathe {
+    0%, 100% { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5), 0 1px 2px rgba(0, 0, 0, .18), 0 14px 30px -12px rgba(242, 163, 0, .6); }
+    50%      { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5), 0 0 0 7px rgba(255, 201, 77, .16), 0 18px 44px -10px rgba(242, 163, 0, .85); }
+  }
+}
+.setup .sysdetails { border-top-color: var(--su-line); }
+
+.setup .recent li { border-top: 1px solid var(--su-line); }
+
 /* ---- tablet */
 @media (max-width: 1080px) {
   .setup .setup-grid { grid-template-columns: minmax(0, 1fr) 340px; }
@@ -234,3 +429,9 @@
 .dev-hint[data-tone="ok"] { color: var(--ok); } .dev-hint[data-tone="ok"] .ico { background: var(--ok); }
 .dev-hint[data-tone="warn"] { color: var(--warn); } .dev-hint[data-tone="warn"] .ico { background: var(--warn); }
 @media (max-width: 640px) { .devices { grid-template-columns: 1fr; } }
+
+/* phone: keep the fixed Start bar compact (the night-edition hero size is for laptops) */
+@media (max-width: 760px) {
+  .setup .start-btn:not([disabled]), .setup .start-btn[disabled] { min-height: 56px; font-size: 18px; }
+  .setup .start-dock::before { content: none; }
+}

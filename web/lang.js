@@ -87,6 +87,7 @@ export const LINES = Object.freeze({
     // Kalam does not know is said back, and nothing is written.
     unknown_command: 'मैंने सुना: कलम, {text}। यह कोई कमांड नहीं है, कुछ नहीं लिखा। आंसर "कलम" कहे बिना बोलिए। सारे कमांड: कलम, मदद।',
     nothing_changed: 'ठीक है, कुछ नहीं बदला।', // "Theek hai, kuch nahi badla."
+    question_read: 'यह तो सवाल था। अब अपना उत्तर बोलिए।', // "Yeh to sawaal tha. Ab apna uttar boliye."
 
     // Commands
     confirm_delete: 'आख़िरी लाइन: {line}। हटा दूँ?', // "Aakhri line: {line}. Hata doon?"
@@ -229,6 +230,7 @@ export const LINES = Object.freeze({
     offer_unsure: 'Speak slowly and close to the mic. Shall I write it marked as unsure?',
     unknown_command: 'I heard: Kalam, {text}. That is not a command, nothing was written. Say your answer without "Kalam". All commands: Kalam, help.',
     nothing_changed: 'Okay, nothing changed.',
+    question_read: 'That was the question. Now say your answer.',
 
     confirm_delete: 'Last line: {line}. Shall I remove it?',
     confirm_delete_n: 'Line {n}: {line}. Shall I remove it?',
@@ -488,7 +490,30 @@ function soundsLikeGalat(w) {
 const isNoWord = (w) => REJECT.has(w) || soundsLikeGalat(w);
 
 // 'yes' | 'no' | 'unclear' | 'long'
-export function parseReply(text) {
+export function parseReply(text, words) {
+  const r = parseReplyText(text);
+  if (r !== 'long') return r;
+  // 13 Dec venue: "Yes." and then the room talking in the same clip. Her reply is the words before
+  // the first pause (the ear's word times); a clear yes / no there is her answer.
+  const head = headBeforePause(words, 0, 3);
+  if (head) { const h = parseReplyText(head); if (h === 'yes' || h === 'no') return h; }
+  return r;
+}
+
+// The words before the first pause of at least HEAD_GAP_S after word `from` (at most `max` words
+// counted from there), or null: no word times, no such pause, or too many words before it.
+const HEAD_GAP_S = 0.5;
+function headBeforePause(words, from, max) {
+  if (!Array.isArray(words) || words.length < from + 2) return null;
+  const ws = words.map((w) => ({ w: String(w?.w ?? w?.word ?? '').trim(), s: Number(w?.start), e: Number(w?.end) }));
+  if (!ws.every((x) => Number.isFinite(x.s) && Number.isFinite(x.e))) return null;
+  for (let i = from; i < ws.length - 1 && i - from < max; i++) {
+    if (ws[i + 1].s - ws[i].e >= HEAD_GAP_S) return ws.slice(0, i + 1).map((x) => x.w).join(' ');
+  }
+  return null;
+}
+
+function parseReplyText(text) {
   // "गलत। गलत।" for a spoken "सही है" in 5 dB crowd noise (e2e d_, 30 Nov, twice): the ear repeating
   // its own reply prompt ("सही है। गलत है। ..."), not her answer. A rejection said as two or more
   // identical separate sentences is unclear, so Kalam asks again instead of throwing her line away.
@@ -803,6 +828,36 @@ function turnCommandOf(rest) {
   return found;
 }
 
+// "Kalam, <command>" and then the room talking in the same clip (13 Dec venue): too many words, so
+// not a command Kalam knew. Her command is the words before the first pause after the wake word
+// (the ear's word times); with no pause, the first few words. Only for the wake word itself (an
+// answer that merely starts like it, "Column mein ...", stays hers), and only when the whole clip
+// is not a command already. -> {text, words} of her command, or null.
+// Every spelling Kalam wakes on ("Kellum", "कोलम"), but not a real word an answer may start with.
+const REAL_WORD_WAKE = setOf(['column', 'calm', 'callum', 'कॉलम', 'कालम', 'कलाम']);
+const strictWake = (w) => !!w && isWakeWord(w) && !REAL_WORD_WAKE.has(w);
+const HEAD_NO_PAUSE_WORDS = 4;
+export function commandHead(text, words) {
+  const all = tokens(text);
+  if (all.length < 3) return null;
+  const lead = LEAD_FILLERS.has(all[0]) ? 1 : 0;
+  if (!strictWake(all[lead])) return null;
+  const full = parseCommand(text);
+  if (full && full.cmd !== 'unknown') return null;
+  if (!Array.isArray(words) || !words.length) return null;
+  const firstWord = words.findIndex((w) => tokens(String(w?.w ?? w?.word ?? '')).length);
+  if (firstWord < 0) return null;
+  const from = firstWord + lead + 1;   // the first word after the wake word: a pause right after "Kalam," is normal
+  const byPause = headBeforePause(words, from, MAX_COMMAND_WORDS);
+  const cand = byPause ?? words.slice(0, from + HEAD_NO_PAUSE_WORDS).map((w) => String(w?.w ?? w?.word ?? '').trim()).join(' ');
+  const c = parseCommand(cand);
+  if (!c || c.cmd === 'unknown') return null;
+  const n = tokens(cand).length;
+  let kept = 0, k = 0;
+  for (; k < words.length && kept < n; k++) kept += tokens(String(words[k]?.w ?? words[k]?.word ?? '')).length;
+  return { text: cand, words: words.slice(0, k), cmd: c };
+}
+
 // -> null (not a command: it is answer text)
 //  | {cmd, arg} with cmd one of: help, repeat, where, read, delete (arg 'last' or a line number n), para,
 //    next, prev, goto (arg n), repeat_question, time, finish, skip, slower,
@@ -1068,12 +1123,44 @@ export function markUnsure(text, words, threshold = 0.6, marker = LINES.hi.shaya
   return { spoken: spokenWithMarks(text, words, unsureIdx, marker), unsureIdx };
 }
 
+/** Unsure word indices -> indices of the text's own space-separated words, or null when the word
+ *  list does not line up with the text. The ear's word list can split one written word: "1,500" is
+ *  "1" + ",500", so joining the list with spaces read "1 ,500" (13 Dec). */
+export function unsureTextIdx(text, words, unsureIdx) {
+  const plain = String(text ?? '').trim();
+  const toks = [];
+  for (const m of plain.matchAll(/\S+/g)) toks.push([m.index, m.index + m[0].length]);
+  const unsure = new Set(unsureIdx || []);
+  if (!Array.isArray(words) || !words.length) return new Set([...unsure].filter((i) => i >= 0 && i < toks.length));
+  const out = new Set();
+  let pos = 0;
+  for (let i = 0; i < words.length; i++) {
+    const w = String(words[i]?.w ?? words[i]?.word ?? '').trim();
+    if (!w) continue;
+    const at = plain.indexOf(w, pos);
+    if (at < 0) return null;
+    pos = at + w.length;
+    if (unsure.has(i)) toks.forEach(([a, b], k) => { if (at < b && pos > a) out.add(k); });
+  }
+  return out;
+}
+
 // Read-back text for given unsure indices (also used for saved lines).
 // With no word list the indices refer to the space-separated words of text.
 export function spokenWithMarks(text, words, unsureIdx, marker = LINES.hi.shayad) {
   const unsure = new Set(unsureIdx || []);
   const plain = String(text ?? '').trim();
   if (!unsure.size) return plain;
+  const tIdx = unsureTextIdx(plain, words, unsureIdx);
+  if (tIdx) {   // the text as written ("1,500" stays one word), the marker before each unsure run
+    const out = [];
+    plain.split(/\s+/).forEach((w, k) => {
+      if (!w) return;
+      if (marker && tIdx.has(k) && !tIdx.has(k - 1)) out.push(marker);
+      out.push(w);
+    });
+    return out.join(' ');
+  }
   const parts = Array.isArray(words) && words.length
     ? words.map((w) => String(w?.w ?? w?.word ?? '').trim())
     : plain.split(/\s+/);

@@ -1232,3 +1232,165 @@ test('createAudio: opens the chosen mic, falls back to the default, switches, re
     if (oldNav) Object.defineProperty(globalThis, 'navigator', oldNav); else delete globalThis.navigator;
   }
 });
+
+// 13 Dec: a Bluetooth headset whose call link fails (soundcore Q20i on Windows) never starts its mic.
+test('createAudio: a mic that does not start falls back to the laptop mic and is not asked again', async () => {
+  class Track { constructor(id, label) { this.id = id; this.label = label; this.stopped = false; }
+    getSettings() { return { deviceId: this.id, groupId: 'g-' + this.id }; }
+    addEventListener() {} stop() { this.stopped = true; } }
+  const labels = { 'bt-1': 'Headset (soundcore Q20i) (Bluetooth)', 'asus-1': 'AI Noise-cancelling Input (ASUS Utility)', 'arr-1': 'Microphone Array (Realtek(R) Audio)', '': 'Default - Headset (soundcore Q20i)' };
+  const broken = new Set(['bt-1', '']);              // the default is the broken headset too
+  const asked = [];
+  const md = {
+    enumerateDevices: async () => [
+      { kind: 'audioinput', deviceId: 'default', label: 'Default - Headset (soundcore Q20i)' },
+      { kind: 'audioinput', deviceId: 'asus-1', label: labels['asus-1'] },
+      { kind: 'audioinput', deviceId: 'bt-1', label: labels['bt-1'] },
+      { kind: 'audioinput', deviceId: 'arr-1', label: labels['arr-1'] },
+      { kind: 'audiooutput', deviceId: 'hp-1', label: 'Headphones (soundcore Q20i) (Bluetooth)' }],
+    getUserMedia: async (c) => {
+      const id = c.audio.deviceId?.exact ?? '';
+      asked.push(id);
+      if (broken.has(id)) { const e = new Error('Could not start audio source'); e.name = 'NotReadableError'; throw e; }
+      const t = new Track(id, labels[id]);
+      return { getAudioTracks: () => [t], getTracks: () => [t] };
+    } };
+  const oldNav = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', { value: { mediaDevices: md }, configurable: true, writable: true });
+  class MicCtx extends FakeCtx {
+    constructor() { super(); this.audioWorklet = { addModule: async () => { throw new Error('no worklet in node'); } }; }
+    createMediaStreamSource() { return new FakeNode(); }
+    createScriptProcessor() { return new FakeNode(); }
+    async setSinkId() {}
+  }
+  const events = [];
+  try {
+    const audio = createAudio({ createContext: () => new MicCtx(), inputDeviceId: 'bt-1' });
+    audio.on('device', (d) => events.push(d));
+    const info = await audio.init();
+    assert.deepEqual(asked, ['bt-1', 'arr-1'], 'the headset, then the laptop mic (never the ASUS virtual one, not the broken default)');
+    assert.equal(info.label, 'Microphone Array (Realtek(R) Audio)');
+    const fb = events.find((d) => d.kind === 'input' && d.fallback);
+    assert.ok(fb, 'the fallback is reported');
+    assert.equal(fb.reason, 'failed');
+    assert.deepEqual(audio.state.failedInputs, ['bt-1']);
+
+    // the same choice again (the app re-applies devices): no new attempt, the laptop mic stays
+    asked.length = 0;
+    await audio.setInput('bt-1');
+    assert.deepEqual(asked, [], 'not asked again while the laptop mic is open');
+
+    // she picks it again by hand (force): it is tried once more, then the laptop mic again
+    await audio.setInput('bt-1', true);
+    assert.deepEqual(asked, ['bt-1', 'arr-1']);
+
+    // it works now (switched off and on): retryInputs + force opens the headset
+    broken.delete('bt-1');
+    audio.retryInputs();
+    asked.length = 0;
+    const back = await audio.setInput('bt-1', true);
+    assert.deepEqual(asked, ['bt-1']);
+    assert.equal(back.label, 'Headset (soundcore Q20i) (Bluetooth)');
+    audio.close();
+  } finally {
+    if (oldNav) Object.defineProperty(globalThis, 'navigator', oldNav); else delete globalThis.navigator;
+  }
+});
+
+test('createAudio: a mic that hangs is given up after micOpenMs (permission granted), and a late stream is stopped', async () => {
+  class Track { constructor(id) { this.id = id; this.label = id === 'arr-1' ? 'Microphone Array (Realtek(R) Audio)' : 'Headset (Buds)'; this.stopped = false; }
+    getSettings() { return { deviceId: this.id }; } addEventListener() {} stop() { this.stopped = true; } }
+  let release = null;
+  const late = new Track('bt-1');
+  const md = {
+    enumerateDevices: async () => [{ kind: 'audioinput', deviceId: 'bt-1', label: 'Headset (Buds)' }, { kind: 'audioinput', deviceId: 'arr-1', label: 'Microphone Array (Realtek(R) Audio)' }],
+    getUserMedia: (c) => {
+      const id = c.audio.deviceId?.exact ?? '';
+      if (id === 'bt-1') return new Promise((res) => { release = () => res({ getAudioTracks: () => [late], getTracks: () => [late] }); });
+      const t = new Track(id);
+      return Promise.resolve({ getAudioTracks: () => [t], getTracks: () => [t] });
+    } };
+  const oldNav = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', { value: { mediaDevices: md, permissions: { query: async () => ({ state: 'granted' }) } }, configurable: true, writable: true });
+  class MicCtx extends FakeCtx {
+    constructor() { super(); this.audioWorklet = { addModule: async () => { throw new Error('no worklet in node'); } }; }
+    createMediaStreamSource() { return new FakeNode(); }
+    createScriptProcessor() { return new FakeNode(); }
+  }
+  try {
+    const audio = createAudio({ createContext: () => new MicCtx(), inputDeviceId: 'bt-1', micOpenMs: 60 });
+    const t0 = Date.now();
+    const info = await audio.init();
+    assert.ok(Date.now() - t0 < 2000, 'it did not wait for the hung mic');
+    assert.equal(info.label, 'Microphone Array (Realtek(R) Audio)');
+    release();                                       // the headset answers after all: stopped, not used
+    await new Promise((r) => setTimeout(r, 0));
+    assert.ok(late.stopped, 'the late stream is stopped');
+    assert.equal(audio.state.micDeviceId, 'arr-1');
+    audio.close();
+  } finally {
+    if (oldNav) Object.defineProperty(globalThis, 'navigator', oldNav); else delete globalThis.navigator;
+  }
+});
+
+// 13 Dec venue: people talking near the laptop kept her turn open for 30 s. nearTalker: her voice
+// is much louder at the mic than voices farther away; those no longer keep or start her turn.
+function chatter(ms, db = -38, seed = 11) {   // other people talking: bursts with short gaps
+  const parts = [];
+  for (let t = 0, i = 0; t < ms; t += 320, i++) parts.push(noise(240, db, seed + i), noise(80, -58, seed + 100 + i));
+  return cat(...parts);
+}
+
+test('nearTalker: her turn ends ~1.5 s after she stops although people keep talking more quietly', () => {
+  const input = cat(noise(600, -60, 3), tone(1500, -20), chatter(6000));
+  const off = createVad({});
+  off.setFloor(-60); off.arm({ mode: 'answer' });
+  assert.equal(ofType(run(off, input), 'end').length, 0, 'without it the chatter keeps her turn open');
+
+  const on = createVad({ nearTalker: true });
+  on.setFloor(-60); on.arm({ mode: 'answer' });
+  const ends = ofType(run(on, input), 'end');
+  assert.equal(ends.length, 1);
+  assert.equal(ends[0].reason, 'silence');
+  near(ends[0].speechMs, 1500, 300, 'only her speech');
+  assert.ok(ends[0].totalMs < 1500 + 1500 + 700, `ended soon after her, total ${ends[0].totalMs}`);
+  near(on.voiceDb, -20, 2, 'her level is learned');
+});
+
+test('nearTalker: once learned, quieter voices do not start a turn; hers do, softer too; it eases back after a long wait', () => {
+  const vad = createVad({ nearTalker: true, nearRelaxMs: 2000 });
+  vad.setFloor(-60); vad.arm({ mode: 'answer' });
+  run(vad, cat(tone(1200, -20), noise(2000, -60, 5)));          // her name: learns ~-20 dB
+  near(vad.voiceDb, -20, 2, 'learned');
+
+  vad.arm({ mode: 'answer' });
+  let ev = run(vad, chatter(1800));                              // the room talks, < nearRelaxMs
+  assert.equal(ofType(ev, 'start').length, 0, 'the room does not start her turn');
+  ev = run(vad, cat(tone(800, -27), noise(1800, -60, 9)));        // her reply, 7 dB softer than before
+  assert.equal(ofType(ev, 'start').length, 1, 'her softer reply starts');
+  assert.equal(ofType(ev, 'end').length, 1);
+
+  vad.arm({ mode: 'answer' });                                   // a long wait: the line eases back
+  ev = run(vad, chatter(7000));
+  assert.ok(ofType(ev, 'start').length >= 1, 'after ~2 x nearRelaxMs of waiting, quieter sound starts a turn again');
+  vad.resetVoice();
+  assert.equal(vad.voiceDb, null, 'another mic: learned again');
+});
+
+test('nearTalker: a quiet voice in a quiet room works exactly as before', () => {
+  const input = cat(noise(600, -62, 4), tone(1000, -44), noise(2000, -62, 6));
+  const a = createVad({}), b = createVad({ nearTalker: true });
+  for (const v of [a, b]) { v.setFloor(-62); v.arm({ mode: 'answer' }); }
+  const ea = ofType(run(a, input), 'end'), eb = ofType(run(b, input), 'end');
+  assert.equal(ea.length, 1); assert.equal(eb.length, 1);
+  near(eb[0].speechMs, ea[0].speechMs, 40, 'same speech');
+  near(eb[0].totalMs, ea[0].totalMs, 40, 'same end');
+});
+
+test('nearTalker: a turn the room held open to maxMs teaches nothing', () => {
+  const vad = createVad({ nearTalker: true });
+  vad.setFloor(-60); vad.arm({ mode: 'answer', maxMs: 3000 });
+  const ends = ofType(run(vad, chatter(4000, -30)), 'end');
+  assert.equal(ends[0]?.reason, 'max');
+  assert.equal(vad.voiceDb, null);
+});

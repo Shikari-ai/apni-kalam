@@ -135,7 +135,7 @@ main:focus { outline: none; }
   .appbar-in { padding: 10px var(--s-4) 0; gap: var(--s-3); min-height: 56px; flex-wrap: wrap; }
   .appbar .wordmark { font-size: 18px; }
   .appbar .wordmark .hi, .appbar .wordmark .bar { display: none; }
-  .appbar .tabs { order: 3; width: 100%; overflow-x: auto; margin: 0 calc(-1 * var(--s-4)); padding: 0 var(--s-2); min-height: 44px; border-top: 1px solid var(--rule); scrollbar-width: none; }
+  .appbar .tabs { order: 3; width: calc(100% + 2 * var(--s-4)); overflow-x: auto; margin: 0 calc(-1 * var(--s-4)); padding: 0 var(--s-2); min-height: 44px; border-top: 1px solid var(--rule); scrollbar-width: none; }
   .appbar .tab { font-size: 13.5px; padding: 0 10px; }
   .appbar .tab .hi { display: none; }
   .appbar-end { display: none; }
@@ -183,4 +183,129 @@ main:focus { outline: none; }
 @media print {
   .appbar, .skip, .head-tools, .acts, .list-foot .btn { display: none !important; }
   body { background: #fff; }
+}
+
+/* =============================================================================================
+   "Ink and Marigold, night edition": page atmosphere, layered list card, scannable day groups.
+   Staff tokens only, so the light theme stays the same structure on warm paper.
+   ============================================================================================= */
+.sheets-page {
+  --hair: color-mix(in srgb, var(--ink) 10%, transparent);            /* 1px hairline on both themes */
+  --lift: inset 0 1px 0 rgba(255, 255, 255, .06);                      /* top inner highlight */
+  --glow-warm: color-mix(in srgb, var(--marigold) 9%, transparent);
+  --glow-cool: color-mix(in srgb, var(--info) 9%, transparent);
+  --gold-a: #FFC94D; --gold-b: #F2A300; --gold-ink: #141C44;           /* primary fill: 8:1 or more with gold-ink */
+  min-height: 100vh;
+  background-color: var(--paper);
+  background-image:
+    radial-gradient(900px 540px at 6% -10%, var(--glow-warm), transparent 70%),
+    radial-gradient(820px 620px at 100% 0%, var(--glow-cool), transparent 72%);
+  background-repeat: no-repeat;
+  background-attachment: fixed;
+}
+
+/* page head: a confident title */
+.sheets-page .page-head { padding: var(--s-10) 0 var(--s-6); }
+.sheets-page .page-head h1 { font-size: clamp(32px, 1.5vw + 18px, 46px); font-weight: 800; letter-spacing: -.022em; line-height: 1.12; }
+.sheets-page .page-head .lead { font-size: 17px; line-height: 1.6; margin-top: 10px; color: var(--ink-2); }
+
+/* search: tall, soft, with a marigold halo on focus (the 3px focus ring stays) */
+.sheets .head-tools .field.search input[type="search"] {
+  min-height: 52px; border-radius: 14px; background: var(--paper-raise); font-size: var(--t-16);
+  box-shadow: var(--lift), var(--shadow-1);
+  transition: border-color var(--dur-2) var(--ease), box-shadow var(--dur-2) var(--ease);
+}
+.sheets .head-tools .field.search input[type="search"]:focus-visible { box-shadow: var(--lift), 0 0 0 7px color-mix(in srgb, var(--marigold) 20%, transparent); }
+.sheets .head-tools .field.search input[type="search"]:disabled { background: var(--paper-sunk); box-shadow: none; }
+.search .ico { left: 15px; width: 19px; height: 19px; }
+.sheets .head-tools .field.search input[type="search"] { padding-left: 44px !important; }
+
+.status-line { font-size: var(--t-14); margin-bottom: var(--s-4); }
+
+/* numbers line up in columns */
+.w-time, .t-total, .t-split, .s-roll, .g-count, .a-main, .a-sub { font-variant-numeric: tabular-nums; }
+
+/* row actions: 44px targets; Open is the primary (marigold), Print stays outlined */
+.acts .btn { min-height: 44px; border-radius: 12px; font-size: var(--t-14); transition: background var(--dur-2) var(--ease), border-color var(--dur-2) var(--ease), box-shadow var(--dur-2) var(--ease), transform var(--dur-1) var(--ease); }
+.acts .btn-primary {
+  --b-bg: var(--gold-b); --b-fg: var(--gold-ink); --b-line: #E39A00;
+  background-image: linear-gradient(180deg, var(--gold-a), var(--gold-b));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), 0 6px 16px -10px rgba(242, 163, 0, .7);
+  font-weight: 750;
+}
+.acts .btn-primary:hover, .acts .btn-primary:focus-visible {
+  --b-bg: var(--gold-a); --b-fg: var(--gold-ink); --b-line: #E39A00;
+  background-image: linear-gradient(180deg, #FFD36B, #F5AD18);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4), 0 0 0 4px color-mix(in srgb, var(--gold-a) 22%, transparent), 0 10px 22px -10px rgba(242, 163, 0, .8);
+}
+.acts .btn:not(.btn-primary):hover { --b-bg: color-mix(in srgb, var(--ink) 7%, var(--paper-card)); border-color: var(--ink-2); }
+
+/* state + loading cards share the list card's surface */
+.state-card, .loading-card {
+  border-radius: 20px; border-color: var(--hair);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--paper-raise) 70%, var(--paper-card)), var(--paper-card) 180px);
+  background-color: var(--paper-card);
+  box-shadow: var(--lift), var(--shadow-2), 0 30px 60px -36px rgba(8, 12, 40, .45);
+}
+.state-card h2 { font-size: var(--t-24); letter-spacing: -.012em; }
+.state-ico { width: 72px; height: 72px; border-radius: 22px; box-shadow: 0 0 0 7px color-mix(in srgb, var(--marigold) 10%, transparent); }
+
+/* ---------- desktop / laptop table */
+@media (min-width: 761px) {
+  .list-card {
+    border-radius: 20px; border-color: var(--hair);
+    background: linear-gradient(180deg, color-mix(in srgb, var(--paper-raise) 70%, var(--paper-card)), var(--paper-card) 140px);
+    background-color: var(--paper-card);
+    box-shadow: var(--lift), var(--shadow-2), 0 34px 70px -38px rgba(8, 12, 40, .5);
+  }
+  .sheets-table { font-size: 15px; }
+  .sheets-table thead th { background: transparent; padding-top: 18px; padding-bottom: 12px; border-bottom: 1px solid var(--rule-strong); }
+
+  /* day group: a calm band, the relative day in marigold, the count as a pill */
+  .sheets-table .g-head th {
+    padding: 12px var(--s-6); font-size: var(--t-14); font-weight: 750; color: var(--ink);
+    background: color-mix(in srgb, var(--paper-sunk) 65%, var(--paper-card));
+    border-top: 1px solid var(--hair); border-bottom: 1px solid var(--hair);
+  }
+  .g-rel { color: var(--saffron); font-weight: 800; }
+  .g-count {
+    padding: 1px 11px; border-radius: var(--r-pill); font-size: var(--t-13); font-weight: 700; line-height: 1.6;
+    background: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--ink-2);
+  }
+
+  .sheets-table td { padding-top: 17px; padding-bottom: 17px; border-bottom-color: var(--hair); }
+  .sheets-table tbody tr:last-child td { border-bottom-color: var(--rule); }
+  .sheets-table tbody tr[data-id] { transition: background var(--dur-2) var(--ease); }
+  .sheets-table tbody tr[data-id]:hover { background: color-mix(in srgb, var(--marigold) 6%, var(--paper-card)); }
+  .sheets-table tbody tr[data-id]:focus-within { background: color-mix(in srgb, var(--marigold) 10%, var(--paper-card)); }
+
+  .s-name { font-size: 17px; font-weight: 750; letter-spacing: -.005em; }
+  .p-title { font-weight: 650; }
+  .w-time, .t-total, .a-main { font-weight: 700; color: var(--ink); }
+
+  .list-foot { border-top-color: var(--hair); padding: var(--s-5) var(--s-6) var(--s-6); }
+  .list-foot .hint { font-size: var(--t-14); }
+}
+
+/* ---------- phone cards get the same surface */
+@media (max-width: 760px) {
+  .sheets-table tbody tr[data-id] { border-radius: 18px; border-color: var(--hair); box-shadow: var(--lift), var(--shadow-2); }
+  .g-rel { color: var(--saffron); }
+}
+
+/* ---------- one signature: rows rise in, gently staggered */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes sheets-row-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  .sheets-table tbody tr[data-id] { animation: sheets-row-in 360ms var(--ease) both; }
+  .sheets-table tbody tr[data-id]:nth-child(3) { animation-delay: 40ms; }
+  .sheets-table tbody tr[data-id]:nth-child(4) { animation-delay: 80ms; }
+  .sheets-table tbody tr[data-id]:nth-child(5) { animation-delay: 120ms; }
+  .sheets-table tbody tr[data-id]:nth-child(6) { animation-delay: 160ms; }
+  .sheets-table tbody tr[data-id]:nth-child(n+7) { animation-delay: 200ms; }
+}
+
+@media print {
+  .sheets-page { background: #fff !important; }
+  .list-card, .sheets-table tbody tr[data-id] { box-shadow: none !important; background: #fff !important; }
+  .sheets-table tbody tr[data-id] { animation: none !important; }
 }

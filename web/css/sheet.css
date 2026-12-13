@@ -26,7 +26,7 @@
 .done-banner[data-tone="warn"] { --tone: var(--warn); --tone-tint: var(--warn-tint); }
 .done-banner[data-tone="bad"]  { --tone: var(--bad); --tone-tint: var(--bad-tint); border-color: var(--bad); }
 .done-banner[data-tone="wait"] { --tone: var(--ink-3); --tone-tint: var(--paper-sunk); }
-.done-banner::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 5px; background: var(--tone); }
+/* (no side stripe: the tone shows in the seal, the title and the icons) */
 .done-banner .seal { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; background: var(--tone-tint); color: var(--tone); }
 .done-banner .seal .ico { width: 28px; height: 28px; }
 .db-t { font-size: var(--t-20); font-weight: 750; line-height: 1.3; color: var(--ink); }
@@ -259,7 +259,7 @@
   #sheet .appbar-in { padding: 10px var(--s-4) 0; gap: var(--s-3); min-height: 56px; flex-wrap: wrap; }
   #sheet .appbar .wordmark { font-size: 18px; }
   #sheet .appbar .wordmark .hi, #sheet .appbar .wordmark .bar { display: none; }
-  #sheet .appbar .tabs { order: 3; width: 100%; overflow-x: auto; margin: 0 calc(-1 * var(--s-4)); padding: 0 var(--s-2); min-height: 44px; border-top: 1px solid var(--rule); scrollbar-width: none; }
+  #sheet .appbar .tabs { order: 3; width: calc(100% + 2 * var(--s-4)); overflow-x: auto; margin: 0 calc(-1 * var(--s-4)); padding: 0 var(--s-2); min-height: 44px; border-top: 1px solid var(--rule); scrollbar-width: none; }
   #sheet .appbar .tab { font-size: 13.5px; padding: 0 10px; }
   #sheet .appbar .tab .hi { display: none; }
   #sheet .appbar-end { display: none; }
@@ -337,3 +337,115 @@
    one rule (--lh), so the text stays on the ruling instead of a rule running through it. */
 .doc .line.para { margin-top: var(--lh); }
 .doc .line.para .txt { text-indent: 2em; }
+
+/* =============================================================================================
+   "Ink and Marigold, night edition" (screen only). The staff chrome around the booklet gets the
+   night atmosphere; the booklet itself stays a paper answer book (document tokens), now lifted
+   off the desk as a small stack of sheets. Print keeps the plain black-on-white rules above.
+   ============================================================================================= */
+@media screen {
+  .sheet-screen {
+    --hair: color-mix(in srgb, var(--ink) 10%, transparent);
+    --lift: inset 0 1px 0 rgba(255, 255, 255, .06);
+    background-color: var(--paper);
+    background-image:
+      radial-gradient(900px 560px at 4% -8%, color-mix(in srgb, var(--marigold) 9%, transparent), transparent 70%),
+      radial-gradient(820px 640px at 100% 2%, color-mix(in srgb, var(--info) 9%, transparent), transparent 72%);
+    background-repeat: no-repeat;
+    background-attachment: fixed;
+  }
+
+  /* the banner: a layered card whose edges line up with the booklet below */
+  .sheet-tools { max-width: 948px; padding-top: var(--s-8); }
+  .done-banner {
+    padding: var(--s-6) var(--s-6) var(--s-5);
+    border-radius: 20px; border-color: var(--hair);
+    background: linear-gradient(180deg, color-mix(in srgb, var(--paper-raise) 80%, var(--paper-card)), var(--paper-card));
+    background-color: var(--paper-card);
+    box-shadow: var(--lift), var(--shadow-2), 0 30px 64px -38px rgba(8, 12, 40, .55);
+    column-gap: var(--s-5);
+  }
+  .done-banner[data-tone="bad"] { border-color: var(--bad); }
+  .done-banner .seal {
+    width: 58px; height: 58px;
+    border: 1.5px solid color-mix(in srgb, var(--tone) 45%, transparent);
+    box-shadow: 0 0 0 6px color-mix(in srgb, var(--tone) 10%, transparent), 0 0 30px -6px color-mix(in srgb, var(--tone) 55%, transparent);
+  }
+  .done-banner .seal .ico { width: 30px; height: 30px; }
+  .db-t { font-size: clamp(22px, .8vw + 13px, 28px); font-weight: 800; letter-spacing: -.016em; line-height: 1.25; }
+  .db-d { font-size: var(--t-16); gap: 4px 18px; margin-top: 6px; }
+  .db-actions { border-top-color: var(--hair); margin-top: var(--s-4); padding-top: var(--s-5); gap: 12px; }
+  .db-actions .btn { transition: background var(--dur-2) var(--ease), border-color var(--dur-2) var(--ease), box-shadow var(--dur-2) var(--ease), transform var(--dur-1) var(--ease); }
+  .db-actions .btn-accent {
+    --b-bg: #F2A300; --b-fg: #141C44; --b-line: #E39A00;
+    background-image: linear-gradient(180deg, #FFC94D, #F2A300);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .38), 0 12px 26px -14px rgba(242, 163, 0, .75);
+  }
+  .db-actions .btn-accent:hover, .db-actions .btn-accent:focus-visible {
+    --b-bg: #FFC94D; --b-fg: #141C44; --b-line: #E39A00;
+    background-image: linear-gradient(180deg, #FFD36B, #F5AD18);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .42), 0 0 0 5px rgba(255, 201, 77, .2), 0 16px 32px -14px rgba(242, 163, 0, .85);
+  }
+  .db-actions .btn:not(.btn-accent):not(.btn-ghost):hover { --b-bg: color-mix(in srgb, var(--ink) 7%, var(--paper-card)); border-color: var(--ink-2); }
+  .db-actions .btn-ghost:hover { --b-bg: color-mix(in srgb, var(--ink) 8%, transparent); }
+
+  /* the booklet: warm paper with two sheets showing beneath it and a soft lamp-light halo */
+  .paper {
+    border-radius: 8px;
+    box-shadow:
+      0 0 0 1px rgba(20, 28, 68, .07),
+      0 7px 0 -3px #ECE5D5,
+      0 7px 0 -2px rgba(20, 28, 68, .10),
+      0 14px 0 -6px #DCD3C0,
+      0 14px 0 -5px rgba(20, 28, 68, .10),
+      0 40px 80px -36px rgba(6, 10, 34, .6),
+      0 0 120px -30px color-mix(in srgb, var(--marigold) 22%, transparent);
+  }
+
+  /* inside the booklet every control reads as ink on paper, whatever the staff theme */
+  .doc { --focus: #A34800; }   /* 6:1 on the paper */
+  .doc .btn { --b-bg: var(--d-paper); --b-fg: var(--d-ink); --b-line: #8A7F6B; }
+  .doc .btn:hover { --b-bg: var(--d-soft); --b-fg: var(--d-ink); }
+  .doc .btn-ghost { --b-bg: transparent; --b-line: transparent; }
+  .doc .btn-ghost:hover { --b-bg: var(--d-soft); --b-line: #D9CFBA; }
+
+  /* question headers: the number as a small ink tab */
+  .q-block { padding-top: 20px; }
+  .q-title .qn {
+    justify-self: start; align-self: start; display: inline-grid; place-items: center;
+    min-width: 36px; height: 26px; padding: 0 7px; margin-top: -1px;
+    border-radius: 7px; background: var(--d-ink); color: var(--d-paper);
+    font-size: 14px; line-height: 1; letter-spacing: .01em;
+  }
+  .q-title { grid-template-columns: 50px minmax(0, 1fr); font-size: 16px; }
+  .q-score { border-radius: 6px; }
+
+  /* instructions: a soft box instead of a side bar */
+  .paper-instructions { border-left: 0; border: 1px solid #E6DCC6; border-radius: 8px; padding: 12px 16px; }
+
+  /* audio: a 32px disc with a 46px hit area that never breaks the ruling */
+  .doc .line .play {
+    position: relative; width: 32px; height: 32px; margin-top: 0;
+    border-color: var(--d-ink);
+    transition: background var(--dur-2) var(--ease), color var(--dur-2) var(--ease), box-shadow var(--dur-2) var(--ease), transform var(--dur-1) var(--ease);
+  }
+  .doc .line .play::after { content: ""; position: absolute; inset: -7px; border-radius: 50%; }
+  .doc .line .play:hover { background: var(--d-ink); color: var(--d-paper); box-shadow: 0 0 0 4px rgba(242, 163, 0, .28); }
+  .doc .line .play:active { transform: scale(.94); }
+  .doc .line .play:focus-visible { outline: 3px solid var(--d-ink); outline-offset: 2px; box-shadow: 0 0 0 7px rgba(242, 163, 0, .3); }
+  .doc .line.has-clip:hover { background: rgba(255, 201, 77, .12); }
+  .doc .line.playing { background: linear-gradient(90deg, rgba(255, 201, 77, .42), rgba(255, 201, 77, .16)); border-radius: 4px; }
+  .doc .line.playing .play { background: #F2A300; border-color: #B87800; color: #141C44; box-shadow: 0 0 0 5px rgba(242, 163, 0, .24); }
+
+  /* seal check: real 44px controls */
+  .seal-check input, .seal-check button { min-height: 44px; border-radius: 8px; }
+  .seal-check input { border-width: 1.5px; padding: 6px 10px; }
+  .seal-check button { padding: 6px 16px; border-width: 1.5px; transition: background var(--dur-2) var(--ease); }
+  .seal-check button:hover { background: var(--d-soft); }
+}
+
+/* one signature: the booklet rises onto the desk */
+@media screen and (prefers-reduced-motion: no-preference) {
+  @keyframes paper-rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+  .sheet-screen:not([hidden]) .paper { animation: paper-rise 520ms var(--ease) both; }
+}
