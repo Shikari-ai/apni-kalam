@@ -810,6 +810,7 @@ function resetSetup() {
   setAutoSend(AUTO_SEND_DEFAULT_S * 1000);
   $('theme').value = 'yellow';
   $('text-size').value = '36';
+  if ($('focus-voice')) $('focus-voice').value = 'on';   // Noisy room: "Her voice only" is the default
   carried = false;
   $('carry').hidden = true;
   onPaperChange(true);   // the paper stays; its own time and language apply again
@@ -2922,7 +2923,7 @@ function clearPress() {
 
 function onKeyDown(e) {
   const space = e.code === 'Space' || e.key === ' ';
-  if (!exam && !$('home').hidden && space && document.activeElement?.id !== 'home-teacher') {
+  if (!exam && !$('home').hidden && space && !['home-teacher', 'home-new'].includes(document.activeElement?.id)) {
     e.preventDefault(); if (!e.repeat) goStudent(); return;
   }
   if (!exam && !$('join').hidden && space && document.activeElement?.id !== 'join-back') {

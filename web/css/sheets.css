@@ -305,6 +305,17 @@ main:focus { outline: none; }
 }
 
 @media print {
+  /* Paper is always light: undo the dark staff tokens (tokens.css applies them for any media). */
+  .sheets-page {
+    color-scheme: light;
+    --paper: #fff; --paper-card: #fff; --paper-sunk: #F0E9DA; --paper-raise: #fff;
+    --rule: #E3D9C6; --rule-strong: #CFC2AA; --field-line: #8A7F6B;
+    --ink: #141C44; --ink-2: #363D68; --ink-3: #585D7C; --ink-on: #FFFCF6;
+    --marigold: #F2A60C; --marigold-2: #E09400; --marigold-tint: #FCEFD0; --saffron: #9E4A00;
+    --ok: #16703E; --ok-tint: #E2F1E6; --warn: #875000; --warn-tint: #FBEED2;
+    --bad: #B0241C; --bad-tint: #FAE3E0; --info: #2B3FA0; --info-tint: #E6E9F7;
+    --hairline: rgba(20, 28, 68, .11); --on-primary: #FFFCF6; --on-accent: #141C44;
+  }
   .sheets-page { background: #fff !important; }
   .list-card, .sheets-table tbody tr[data-id] { box-shadow: none !important; background: #fff !important; }
   .sheets-table tbody tr[data-id] { animation: none !important; }

@@ -433,6 +433,17 @@ u.unsure { text-decoration: underline; text-decoration-color: var(--x-unsure); t
 /* pause console */
 .console .resume-hint kbd { font-size: 11px; }
 .console .reasons[hidden], .console .end-confirm[hidden], .console .overlay-actions[hidden] { display: none; }
+/* "Yes, end exam": dark --bad is a light coral, so cream text was 2:1; ink-on flips with the scheme
+   (navy on coral in dark, cream on brick in light). Hover keeps the fill so the text never vanishes. */
+.console .btn-danger-solid, .console .btn-danger-solid:hover { --b-bg: var(--bad); --b-fg: var(--ink-on); }
+/* The console wears staff colours: the student-theme ring (.exam :focus-visible, white on yellow
+   theme) vanished on the cream light-scheme console. */
+.console :focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+/* Phone width: the auto grid track took the long "Yes, end exam..." button's max-content and
+   pushed the reasons + end box past the console's right edge. */
+.console .c-body, .console .end-confirm { grid-template-columns: minmax(0, 1fr); }
+.console .overlay-actions .btn { max-width: 100%; }
+.console .end-confirm .btn { white-space: normal; }
 .reasons { border: 0; padding: 0; margin: 0; min-width: 0; }
 .reasons .lbl { float: left; padding: 0; }
 .waiting q { quotes: "“" "”" "‘" "’"; }

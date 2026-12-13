@@ -37,6 +37,12 @@ html { scroll-padding-bottom: calc(var(--bar-h) + 16px); scroll-padding-top: 16p
 .pi-meta .health[data-tone="warn"] { color: var(--warn); }
 .pi-actions { display: flex; gap: 6px; margin-top: 6px; align-items: center; }
 .pi-actions .menu { margin-left: auto; }
+/* A paper's "..." menu opens to the LEFT of its button, bottom-aligned, so it stays inside its own
+   tile: opening downward put Download/Delete under the scrolling list's edge (cut off by the
+   list and the footer) for the last paper. The phone list does not scroll, so it keeps the drop-down. */
+@media (min-width: 861px) {
+  .paper-list .menu-pop { top: auto; bottom: 0; right: calc(100% + 6px); min-width: 0; width: max-content; }
+}
 .menu-pop .danger { --b-fg: var(--bad); }
 .menu-pop .danger:hover { --b-bg: var(--bad-tint); }
 .lib-foot { padding: var(--s-4) var(--s-5); display: grid; gap: 8px; border-top: 1px solid var(--rule); }
