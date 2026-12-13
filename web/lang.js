@@ -497,6 +497,11 @@ export function parseReply(text, words) {
   // the first pause (the ear's word times); a clear yes / no there is her answer.
   const head = headBeforePause(words, 0, 3);
   if (head) { const h = parseReplyText(head); if (h === 'yes' || h === 'no') return h; }
+  // The Hindi ear gives no gaps between words ("सही है। मेरा नाम ..." back to back), but it ends her
+  // reply with a sentence mark: a short first sentence that is a clear yes / no is her answer.
+  const first = String(text ?? '').split(/[।॥.!?]+/u)[0];
+  const n = tokens(first).length;
+  if (n && n <= 3) { const h = parseReplyText(first); if (h === 'yes' || h === 'no') return h; }
   return r;
 }
 

@@ -2476,7 +2476,7 @@ test('a command, then the room talking: the command is kept, the rest is dropped
 
 test('a yes / no, then the room talking: still her reply (13 Dec venue)', () => {
   const yes = W([['Yes.', 0, 0.4], ['I', 1.2, 1.3], ['told', 1.3, 1.5], ['you', 1.5, 1.6], ['about', 1.6, 1.9], ['the', 1.9, 2.0], ['paper', 2.0, 2.4]]);
-  assert.equal(parseReply('Yes. I told you about the paper'), 'long', 'text alone: too long');
+  assert.equal(parseReply('Yes. I told you about the paper'), 'yes', 'its own sentence: a clear yes');
   assert.equal(parseReply('Yes. I told you about the paper', yes), 'yes');
   const no = W([['गलत।', 0, 0.5], ['वो', 1.3, 1.4], ['बोल', 1.4, 1.6], ['रहा', 1.6, 1.8], ['था', 1.8, 2.0], ['कि', 2.0, 2.1]]);
   assert.equal(parseReply('गलत। वो बोल रहा था कि', no), 'no');
@@ -2506,4 +2506,15 @@ test('she reads the question out and the ear drops it as the question: Kalam say
   k.step({ type: 'tts_done' });
   assert.equal(k.s.name, STATES.LISTENING);
   assert.equal(k.s.lines.length, 0);
+});
+
+test('a Hindi yes / no, then the room talking with no gap in the word times: still her reply (13 Dec re-test)', () => {
+  const back = (list) => list.map(([w, s, e]) => ({ w, start: s, end: e, p: 0.9 }));
+  const yes = back([['सही', 0.2, 0.9], ['है।', 0.9, 1.68], ['मेरा', 1.68, 1.9], ['नाम', 1.9, 2.1], ['हर्षवर्धन', 2.1, 2.8], ['है।', 2.8, 3.0]]);
+  assert.equal(parseReply('सही है। मेरा नाम हर्षवर्धन है।', yes), 'yes');
+  assert.equal(parseReply('गलत। वो बोल रहा था कि पेपर आसान है', []), 'no');
+  assert.equal(parseReply('नहीं। मेरा नाम हर्षवर्धन है।'), 'no');
+  assert.equal(parseReply('गलत। गलत।'), 'unclear', 'the ear repeating its own prompt stays unclear');
+  assert.equal(parseReply('पौधे सूर्य के प्रकाश से भोजन बनाते हैं। सही है।'), 'long', 'an answer first is not a reply');
+  assert.equal(parseReply('Yes and then the plants grow'), 'long', 'one sentence, no mark: as before');
 });

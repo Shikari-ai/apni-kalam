@@ -7,7 +7,7 @@ const params = new URLSearchParams(location.search);
 const DEBUG = params.has('debug') && params.get('debug') !== '0';
 const QUIET = DEBUG && params.get('quiet') === '1';   // debug only: no sound, speech "ends" at once
 
-const SAMPLE_PAPERS = ['science-hi', 'english', 'mixed-hinglish', 'maths-hi'];   // fallback when there is no /api/papers
+const SAMPLE_PAPERS = ['science-hi', 'english', 'mixed-hinglish'];   // fallback when there is no /api/papers
 const TICK_MS = 250;              // how often time goes into the machine
 const CALIBRATE_MS = 3000;        // "teen second chup rahiye"
 const WORK_TICK_MS = 900;         // soft tick while the ear is transcribing
